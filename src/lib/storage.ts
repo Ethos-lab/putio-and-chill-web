@@ -24,12 +24,15 @@ export function readString(key: string): string | null {
   }
 }
 
-export function writeString(key: string, value: string | null): void {
+/** False when the browser refused it (storage full or blocked). */
+export function writeString(key: string, value: string | null): boolean {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
+    return true;
   } catch {
-    // ignored, as above
+    // The app still works, it just forgets on reload.
+    return false;
   }
 }
 

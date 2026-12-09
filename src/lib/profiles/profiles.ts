@@ -142,6 +142,9 @@ export class Profiles {
     if (generation !== this.generation) return false;
     this.problem = undefined;
     this.unreadable = new Set(unreadable);
+    const remoteByID = new Map<string, Profile>();
+    for (const p of remote) if (!remoteByID.has(p.id)) remoteByID.set(p.id, p);
+    this.dropLostPhotos(remoteByID);
 
     const local = new Map<string, Profile>();
     for (const p of this.all) if (!local.has(p.id)) local.set(p.id, p);
@@ -251,8 +254,6 @@ export class Profiles {
         delete ordinary.unreadKidsPin;
         return ordinary;
       });
-      const remoteByID = new Map<string, Profile>();
-      for (const p of remote) if (!remoteByID.has(p.id)) remoteByID.set(p.id, p);
       unsent = unsent.filter((p) => !demoted.has(p.id));
       for (const p of merged) {
         if (!demoted.has(p.id) || this.deleted.has(p.id)) continue;
@@ -408,10 +409,13 @@ export class Profiles {
     return other ? `There's already a profile called ${other.name}.` : undefined;
   }
 
-  /** Sign-out: drops this account's copies, bookkeeping and pick from the browser. */
-  forgetAccount(): void {
+  /** Sign-out: drops this account's copies, bookkeeping and pick from the browser. The profiles deleted here (in the
+   * last 30 days) stay remembered, so a device that hadn't heard can't bring one back after the next sign-in. */
+  forgetAccount(now: number = Date.now()): void {
     if (this.account !== undefined) {
-      this.kv.write(profilesKey(this.account), null);
+      const deleted = new Map([...this.deleted].filter(([, at]) => now - at < DELETED_FOR_MS));
+      const key = profilesKey(this.account);
+      this.kv.write(key, deleted.size > 0 ? JSON.stringify(localFile([], { deleted })) : null);
       this.kv.write(activeProfileKey(this.account), null);
     }
     this.store = undefined;
@@ -489,6 +493,20 @@ export class Profiles {
     this.photoUnsent.delete(id);
     this.saveLocal();
     return true;
+  }
+
+  /** A new photo owed to put.io whose bytes this page no longer holds (set while put.io was unreachable, then the page
+   * reloaded): the profile can't point to it. put.io's picture stands, or with no copy there the icon alone; the
+   * name and `identityAt` stay, so a name changed here isn't lost. */
+  private dropLostPhotos(remoteByID: ReadonlyMap<string, Profile>): void {
+    for (const id of [...this.photoUnsent]) {
+      const mine = this.find(id);
+      if (!mine || this.photos.has(id) || mine.picture.photoAt === undefined) continue;
+      const theirs = remoteByID.get(id);
+      const picture = theirs ? structuredClone(theirs.picture) : { icon: mine.picture.icon };
+      this.all = this.all.map((p) => (p.id === id ? { ...p, picture } : p));
+      this.photoUnsent.delete(id);
+    }
   }
 
   /** Fetches the photos whose `photoAt` differs from the one held; drops the ones a profile no longer has. */
@@ -590,22 +608,17 @@ export class Profiles {
 
   private saveLocal(): void {
     if (this.account === undefined) return;
-    const profiles: string[] = [];
-    for (const p of this.all) {
-      try {
-        profiles.push(encodeProfile(p));
-      } catch {
-        // Not kept (put.io's copy is read again).
-      }
+    const key = profilesKey(this.account);
+    const book = { savedAt: this.savedAt, deleted: this.deleted, missingOnce: this.missingOnce, photoUnsent: this.photoUnsent };
+    if (this.kv.write(key, JSON.stringify(localFile(this.all, book)))) return;
+    // Too big for the browser's storage: the bookkeeping, and only the profiles put.io doesn't have yet (the others are
+    // read from put.io again).
+    const unsent = this.all.filter((p) => p.updatedAt > (this.savedAt.get(p.id) ?? -Infinity));
+    if (this.kv.write(key, JSON.stringify(localFile(unsent, book)))) return;
+    if (!warnedFull) {
+      warnedFull = true;
+      console.warn("Profiles: the browser's storage is full, so the profile copies here weren't updated.");
     }
-    const file: LocalFile = {
-      profiles,
-      savedAt: Object.fromEntries(this.savedAt),
-      deleted: Object.fromEntries(this.deleted),
-      missingOnce: [...this.missingOnce].sort(),
-      photoUnsent: [...this.photoUnsent].sort(),
-    };
-    this.kv.write(profilesKey(this.account), JSON.stringify(file));
   }
 
   private makeSnapshot(): ProfilesSnapshot {
@@ -640,6 +653,31 @@ export function sortProfiles(all: readonly Profile[]): Profile[] {
     if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
     return a.name.localeCompare(b.name, undefined, { sensitivity: "accent" });
   });
+}
+
+/** Said once per page load. */
+let warnedFull = false;
+
+/** The local copy of `profiles` (file text; one this build can't encode is left out) and the bookkeeping. */
+function localFile(
+  profiles: readonly Profile[],
+  book: { savedAt?: Map<string, number>; deleted?: Map<string, number>; missingOnce?: Set<string>; photoUnsent?: Set<string> },
+): LocalFile {
+  const texts: string[] = [];
+  for (const p of profiles) {
+    try {
+      texts.push(encodeProfile(p));
+    } catch {
+      // Not kept (put.io's copy is read again).
+    }
+  }
+  return {
+    profiles: texts,
+    savedAt: Object.fromEntries(book.savedAt ?? []),
+    deleted: Object.fromEntries(book.deleted ?? []),
+    missingOnce: [...(book.missingOnce ?? [])].sort(),
+    photoUnsent: [...(book.photoUnsent ?? [])].sort(),
+  };
 }
 
 const roundMs = (ms: number) => Math.sign(ms) * Math.round(Math.abs(ms));

@@ -75,6 +75,27 @@ function device(store: FakeStore, kv: KeyValue = memoryKeyValue(), account = "me
   return profiles;
 }
 
+/** A browser store that refuses values longer than `limit` (localStorage full). */
+function limitedKeyValue(limit = Infinity) {
+  const inner = memoryKeyValue();
+  const kv = {
+    limit,
+    data: inner.data,
+    read: inner.read,
+    write: (key: string, value: string | null) => (value !== null && value.length > kv.limit ? false : inner.write(key, value)),
+  };
+  return kv;
+}
+
+/** Repeatable "random" numbers in [0, 1). */
+function seeded(seed: number) {
+  let x = seed;
+  return () => {
+    x = (x * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return x / 2_147_483_648;
+  };
+}
+
 const names = (p: Profiles) => p.snapshot().all.map((x) => x.name);
 const jpeg = (n: number) => new Blob([new Uint8Array([0xff, 0xd8, n])], { type: "image/jpeg" });
 
@@ -306,6 +327,33 @@ describe("refresh", () => {
 });
 
 describe("save", () => {
+  it("a local edit doesn't bring back a profile deleted elsewhere; one never sent is still sent", async () => {
+    const store = new FakeStore();
+    const here = device(store);
+    const sara = make("Sara", { icon: "star" });
+    await here.add(sara);
+    here.setActive(sara.id);
+    store.files.delete(sara.id);
+    here.keep({ ...here.snapshot().all[0], name: "Sara K", identityAt: t0 + 60_000, updatedAt: t0 + 60_000 });
+    expect(await here.refresh(t0)).toBe(true);
+    expect(names(here)).toEqual([]);
+    expect(here.snapshot().activeID).toBeUndefined();
+    expect(store.names()).toEqual([]);
+
+    const kid = make("Kid", { icon: "paw" });
+    await here.add(kid);
+    store.files.delete(kid.id);
+    expect(await here.save({ ...kid, name: "Kid K" }, t0 + 70_000)).toBe(false);
+    expect(names(here)).toEqual([]);
+    expect(store.names()).toEqual([]);
+
+    store.fails = true;
+    await here.add(make("Sam", { icon: "moon" }));
+    store.fails = false;
+    expect(await here.refresh(t0)).toBe(true);
+    expect(store.names()).toEqual(["Sam"]);
+  });
+
   it("of a profile another device deleted drops it here and clears activeID", async () => {
     const store = new FakeStore();
     const here = device(store);
@@ -530,6 +578,63 @@ describe("accounts and the pick", () => {
     expect(names(device(store, kv, "a"))).toEqual([]);
   });
 
+  it("forgetAccount keeps the deletions made here (30 days), so a device that hadn't heard can't bring one back", async () => {
+    const store = new FakeStore();
+    const kv = memoryKeyValue();
+    const here = device(store, kv, "a");
+    const sara = make("Sara", { icon: "star" });
+    const kid = make("Kid", { icon: "paw" });
+    await here.add(sara);
+    await here.add(kid);
+    await here.delete(sara.id, t0);
+    here.forgetAccount(t0 + DAY);
+    expect(kv.read("pc.profile.active.a")).toBeNull();
+    const back = device(store, kv, "a");
+    expect(names(back)).toEqual([]);
+    store.put(sara);
+    expect(await back.refresh(t0 + 2 * DAY)).toBe(true);
+    expect(names(back)).toEqual(["Kid"]);
+    expect(store.names()).toEqual(["Kid"]);
+    // Older than 30 days: nothing is kept.
+    back.forgetAccount(t0 + DELETED_FOR_MS + DAY);
+    expect(kv.read("pc.profiles.a.v1")).toBeNull();
+  });
+
+  it("a full browser store keeps the bookkeeping and the profiles put.io doesn't have yet", async () => {
+    const store = new FakeStore();
+    const kv = limitedKeyValue();
+    const here = device(store, kv);
+    const sara = { ...make("Sara", { icon: "star" }), recentSearches: ["x".repeat(5000)] };
+    const kid = make("Kid", { icon: "paw" });
+    const gone = make("Gone");
+    await here.add(sara);
+    await here.add(kid);
+    await here.add(gone);
+    await here.delete(gone.id, t0);
+    store.fails = true;
+    await here.add(make("Sam", { icon: "moon" }));
+    store.fails = false;
+    kv.limit = 4000;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    here.setActive(kid.id);
+    here.keep({ ...here.snapshot().all.find((p) => p.name === "Kid")! });
+    expect(warn).not.toHaveBeenCalled();
+
+    const reloaded = device(store, kv);
+    expect(names(reloaded)).toEqual(["Sam"]);
+    store.put(gone);
+    expect(await reloaded.refresh(t0)).toBe(true);
+    expect(names(reloaded).sort()).toEqual(["Kid", "Sam", "Sara"]);
+    expect(store.names()).toEqual(["Kid", "Sam", "Sara"]);
+
+    // Not even that fits: said once, in the console only.
+    kv.limit = 10;
+    reloaded.keep({ ...reloaded.snapshot().all[0] });
+    reloaded.keep({ ...reloaded.snapshot().all[0] });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it("an account name is made safe for a key", () => {
     const kv = memoryKeyValue();
     const profiles = new Profiles({ kv });
@@ -610,6 +715,87 @@ describe("photos", () => {
     expect(store.photoFiles.get(kid.id)).toBe(theirs);
     expect(await here.refresh(t0 + 50_000)).toBe(true);
     expect(store.photoFiles.get(kid.id)).toBe(theirs);
+  });
+
+  it("an owed removal doesn't delete a newer photo from another device", async () => {
+    const store = new FakeStore();
+    const here = device(store);
+    const kid = make("Kid", { icon: "paw" });
+    await here.add(kid);
+    await here.setPhoto(kid.id, jpeg(1), t0 + 5_000.9);
+    const there = device(store);
+    expect(await there.refresh(t0)).toBe(true);
+    store.fails = true;
+    await here.setPhoto(kid.id, undefined, t0 + 10_000.4);
+    store.fails = false;
+    const theirs = jpeg(2);
+    await there.setPhoto(kid.id, theirs, t0 + 20_000.6);
+    expect(await here.refresh(t0 + 30_000)).toBe(true);
+    expect(here.snapshot().photos.get(kid.id)).toBe(theirs);
+    expect(store.photoFiles.get(kid.id)).toBe(theirs);
+    expect(store.list()[0].picture.photoAt).toBe(t0 + 20_001);
+  });
+
+  it("owed photos are sent whatever their date", async () => {
+    const store = new FakeStore();
+    const here = device(store);
+    const kid = make("Kid", { icon: "paw" });
+    await here.add(kid);
+    const there = device(store);
+    const random = seeded(7);
+    let at = t0;
+    for (let i = 0; i < 25; i++) {
+      // Real clocks: sub-millisecond dates.
+      at += 1000 + random() * 999_000;
+      const photo = jpeg(i);
+      store.fails = true;
+      await here.setPhoto(kid.id, photo, at);
+      store.fails = false;
+      expect(await here.refresh(at + 1000)).toBe(true);
+      expect(here.snapshot().photos.get(kid.id)).toBe(photo);
+      expect(store.photoFiles.get(kid.id)).toBe(photo);
+      expect(await there.refresh(at + 2000)).toBe(true);
+      expect(there.snapshot().photos.get(kid.id)).toBe(photo);
+    }
+  });
+
+  it("an owed photo lost on reload falls back to put.io's picture, keeping a name changed here", async () => {
+    const store = new FakeStore();
+    const kv = memoryKeyValue();
+    const here = device(store, kv);
+    const kid = make("Kid", { icon: "paw" });
+    await here.add(kid);
+    const first = jpeg(1);
+    await here.setPhoto(kid.id, first, t0 + 5_000);
+    store.fails = true;
+    await here.setPhoto(kid.id, jpeg(2), t0 + 10_000);
+    await here.save({ ...here.snapshot().all[0], name: "Kid K", identityAt: t0 + 12_000 }, t0 + 12_000);
+    store.fails = false;
+    const reloaded = device(store, kv);
+    expect(await reloaded.refresh(t0 + 20_000)).toBe(true);
+    expect(await reloaded.refresh(t0 + 30_000)).toBe(true);
+    const stored = store.list()[0];
+    expect(stored.name).toBe("Kid K");
+    expect(stored.picture).toEqual({ icon: "paw", photoAt: t0 + 5_000 });
+    expect(store.photoFiles.get(kid.id)).toBe(first);
+    expect(reloaded.snapshot().all[0].picture.photoAt).toBe(t0 + 5_000);
+    expect(reloaded.snapshot().photos.get(kid.id)).toBe(first);
+  });
+
+  it("an owed photo lost on reload with no copy in put.io leaves the icon", async () => {
+    const store = new FakeStore();
+    const kv = memoryKeyValue();
+    store.fails = true;
+    const here = device(store, kv);
+    const kid = make("Kid", { icon: "paw" });
+    await here.add(kid);
+    await here.setPhoto(kid.id, jpeg(1), t0 + 10_000);
+    store.fails = false;
+    const reloaded = device(store, kv);
+    expect(await reloaded.refresh(t0 + 20_000)).toBe(true);
+    expect(store.list()[0].picture).toEqual({ icon: "paw" });
+    expect(store.photoFiles.size).toBe(0);
+    expect(reloaded.snapshot().all[0].picture).toEqual({ icon: "paw" });
   });
 });
 

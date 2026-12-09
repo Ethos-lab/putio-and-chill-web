@@ -3,8 +3,8 @@ import { readString, writeString } from "../storage";
 
 export interface KeyValue {
   read(key: string): string | null;
-  /** null removes the key. */
-  write(key: string, value: string | null): void;
+  /** null removes the key. False when it couldn't be written (the browser's storage is full or blocked). */
+  write(key: string, value: string | null): boolean;
 }
 
 export const browserKeyValue: KeyValue = { read: readString, write: writeString };
@@ -17,6 +17,7 @@ export function memoryKeyValue(): KeyValue & { data: Map<string, string> } {
     write: (key, value) => {
       if (value === null) data.delete(key);
       else data.set(key, value);
+      return true;
     },
   };
 }
