@@ -113,7 +113,8 @@ describe("reloadSourcesFile", () => {
 });
 
 /** The token hash is real async work, so give it time. */
-const flush = () => new Promise((r) => setTimeout(r, 60));
+/** Lets every promise that can settle without a timer settle (the stubbed hash resolves at once). */
+const drain = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
 const deferred = () => {
   let resolve!: (v: { fileID: number; updatedAt: string; text: string } | undefined) => void;
   const promise = new Promise<{ fileID: number; updatedAt: string; text: string } | undefined>((r) => { resolve = r; });
@@ -124,8 +125,10 @@ describe("races and accounts", () => {
   let listeners: Map<string, () => void>;
   let lookup: ReturnType<typeof vi.fn>;
   beforeEach(() => {
+    // The account hash without real async work: tokens differ in their first bytes.
+    vi.stubGlobal("crypto", { subtle: { digest: async (_: string, data: Uint8Array) => { const out = new Uint8Array(32); out.set(data.slice(0, 32)); return out.buffer; } } });
     listeners = new Map();
-    lookup = vi.fn(found("u1", good));
+    lookup = vi.fn();
     vi.stubGlobal("document", {
       visibilityState: "visible",
       addEventListener: (e: string, l: () => void) => listeners.set(e, l),
@@ -140,18 +143,22 @@ describe("races and accounts", () => {
 
   it("start reads with a token and not without", async () => {
     const m = await load();
-    m.startSourcesFileLoader(() => undefined)();
-    await flush();
+    const stop = m.startSourcesFileLoader(() => "t");
+    await drain();
+    expect(lookup).toHaveBeenCalled(); // the same drain is long enough for a read to happen
+    stop();
+    lookup.mockClear();
+    vi.resetModules();
+    const none = await load();
+    none.startSourcesFileLoader(() => undefined)();
+    await drain();
     expect(lookup).not.toHaveBeenCalled();
-    m.startSourcesFileLoader(() => "t");
-    await flush();
-    expect(lookup).toHaveBeenCalled();
   });
 
   it("stop removes the visibility listener", async () => {
     const m = await load();
     const stop = m.startSourcesFileLoader(() => "t");
-    await flush();
+    await drain();
     expect(listeners.has("visibilitychange")).toBe(true);
     stop();
     expect(listeners.has("visibilitychange")).toBe(false);
@@ -162,24 +169,26 @@ describe("races and accounts", () => {
     vi.spyOn(Date, "now").mockImplementation(() => now);
     const m = await load();
     m.startSourcesFileLoader(() => "t");
-    await flush();
+    await drain();
     const first = lookup.mock.calls.length;
     expect(first).toBeGreaterThan(0);
     now += 30 * 60_000;
     listeners.get("visibilitychange")!();
-    await flush();
+    await drain();
     expect(lookup.mock.calls.length).toBe(first);
     now += 31 * 60_000;
     listeners.get("visibilitychange")!();
-    await flush();
+    await drain();
     expect(lookup.mock.calls.length).toBeGreaterThan(first);
   });
 
   it("sign-out during a read leaves it unknown and never saves the old file", async () => {
     const m = await load();
     const d = deferred();
-    const pending = m.reloadSourcesFile("t", { force: true, lookup: () => d.promise });
-    await flush();
+    const spy = vi.fn(() => d.promise);
+    const pending = m.reloadSourcesFile("t", { force: true, lookup: spy });
+    await drain();
+    expect(spy).toHaveBeenCalledTimes(1); // the lookup is pending when the sign-out comes
     m.clearSourcesFile();
     d.resolve({ fileID: 1, updatedAt: "u1", text: good });
     await pending;
@@ -193,25 +202,33 @@ describe("races and accounts", () => {
     const spy = vi.fn(() => d.promise);
     const a = m.reloadSourcesFile("t", { force: true, lookup: spy });
     const b = m.reloadSourcesFile("t", { force: true, lookup: spy });
-    await flush();
+    await drain();
     d.resolve({ fileID: 1, updatedAt: "u1", text: good });
     await Promise.all([a, b]);
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("a read begun before sign-out does not block the next account's read", async () => {
+  it("a read begun before sign-out does not end the next read's loading", async () => {
     const m = await load();
-    const d = deferred();
-    const old = m.reloadSourcesFile("a", { force: true, lookup: () => d.promise });
-    await flush();
+    const dOld = deferred();
+    const dNew = deferred();
+    const oldLookup = vi.fn(() => dOld.promise);
+    const newLookup = vi.fn(() => dNew.promise);
+    const old = m.reloadSourcesFile("a", { force: true, lookup: oldLookup });
+    await drain();
+    expect(oldLookup).toHaveBeenCalledTimes(1);
     m.clearSourcesFile();
-    const next = vi.fn(found("u9", good));
-    const reading = m.reloadSourcesFile("b", { force: true, lookup: next });
-    await flush();
-    d.resolve(undefined);
-    await Promise.all([old, reading]);
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(m.sourcesVersionHeader()).toBe("1:u9");
+    const next = m.reloadSourcesFile("b", { force: true, lookup: newLookup });
+    await drain();
+    expect(newLookup).toHaveBeenCalledTimes(1);
+    dOld.resolve({ fileID: 1, updatedAt: "old", text: good }); // the old read ends while the new one is pending
+    await old;
+    const third = vi.fn(found("x", good));
+    await m.reloadSourcesFile("b", { force: true, lookup: third });
+    expect(third).not.toHaveBeenCalled(); // the new read still holds the loading flag
+    dNew.resolve({ fileID: 2, updatedAt: "u9", text: good });
+    await next;
+    expect(m.sourcesVersionHeader()).toBe("2:u9");
   });
 
   it("another token reads at once, within the hour, and drops the old version", async () => {
@@ -219,8 +236,10 @@ describe("races and accounts", () => {
     await m.reloadSourcesFile("a", { lookup: found("u1", good) });
     expect(m.sourcesVersionHeader()).toBe("1:u1");
     const d = deferred();
-    const pending = m.reloadSourcesFile("b", { lookup: () => d.promise });
-    await flush();
+    const spy = vi.fn(() => d.promise);
+    const pending = m.reloadSourcesFile("b", { lookup: spy });
+    await drain();
+    expect(spy).toHaveBeenCalledTimes(1);
     expect(m.sourcesStatus()).toEqual({ state: "unknown" });
     expect(m.sourcesVersionHeader()).toBeUndefined();
     d.resolve({ fileID: 2, updatedAt: "u7", text: good });
@@ -234,7 +253,14 @@ describe("races and accounts", () => {
     vi.resetModules();
     const again = await load();
     expect(again.sourcesStatus().state).toBe("loaded");
-    const s = await again.reloadSourcesFile("b", { lookup: async () => undefined });
-    expect(s.state).toBe("none");
+    const d = deferred();
+    const spy = vi.fn(() => d.promise);
+    const pending = again.reloadSourcesFile("b", { lookup: spy });
+    await drain();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(again.sourcesVersionHeader()).toBeUndefined();
+    expect(again.sourcesStatus()).toEqual({ state: "unknown" });
+    d.resolve(undefined);
+    expect((await pending).state).toBe("none");
   });
 });
