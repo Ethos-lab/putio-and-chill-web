@@ -1,6 +1,7 @@
 /** put.io API v2 (port of the iPhone app's PutioClient). The token is sent as a header; only the HLS URL carries it
  * in the address, because the video element can't send headers. */
 const BASE = "https://api.put.io/v2";
+const UPLOAD_URL = "https://upload.put.io/v2/files/upload";
 
 export interface PutioFile {
   id: number;
@@ -139,6 +140,66 @@ export class PutioClient {
   /** A short-lived link to download the original file. */
   async originalURL(fileID: number): Promise<string> {
     return (await this.request<{ url: string }>(`files/${fileID}/url`)).url;
+  }
+
+  /** POST https://upload.put.io/v2/files/upload, multipart: parent_id, filename, file (name). put.io's `file` from the
+   * answer; an answer without one (put.io made a transfer of it) is an error. */
+  async upload(body: Blob, name: string, parentID: number): Promise<PutioFile> {
+    const form = new FormData();
+    form.set("parent_id", String(parentID));
+    form.set("filename", name);
+    form.set("file", body, name);
+    // No Content-Type: fetch adds the multipart one with its boundary.
+    const response = await fetch(UPLOAD_URL, { method: "POST", headers: { Authorization: `token ${this.token}` }, body: form, cache: "no-store" });
+    if (!response.ok) {
+      let message = `put.io ${response.status}`;
+      try { message = (await response.json()).error_message ?? message; } catch { /* not JSON */ }
+      throw new PutioError(response.status, message);
+    }
+    const answer = (await response.json()) as { file?: PutioFile | null };
+    if (!answer.file) throw new PutioError(502, "put.io didn't answer the upload with a file.");
+    return answer.file;
+  }
+
+  /** The file's bytes through files/<id>/url; undefined when bigger than `maxBytes` or put.io answers 404 (vanished). */
+  async fileBytes(id: number, maxBytes: number): Promise<Uint8Array | undefined> {
+    let url: string;
+    try {
+      url = await this.originalURL(id);
+    } catch (error) {
+      if (error instanceof PutioError && error.status === 404) return undefined;
+      throw error;
+    }
+    // The link carries its own access: the token stays with put.io's API.
+    const response = await fetch(url, { cache: "no-store" });
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw new PutioError(response.status, `put.io ${response.status}`);
+    const declared = Number(response.headers.get("content-length"));
+    if (declared > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    if (!response.body) {
+      const all = new Uint8Array(await response.arrayBuffer());
+      return all.byteLength > maxBytes ? undefined : all;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return undefined;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return bytes;
   }
 
   /** The folders from the top of put.io down to `folderID`, itself included (empty for the root). put.io has no

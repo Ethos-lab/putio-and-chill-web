@@ -142,6 +142,13 @@ describe("library scope", () => {
     expect(ids(await new LibraryIndex().walk(putio, inside))).toEqual([1, 111, 221]);
   });
 
+  it("never reads the profiles folder, even when picked or listed as a top-level folder", () => {
+    const scope = libraryScope({ moviesFolder: { id: 61, path: "Putio & Chill Profiles" }, tvFolder: { id: 62, path: "Media/putio & chill profiles" } });
+    expect(scope.pickedFolders).toEqual([]);
+    const named = { topLevelFolders: ["Putio & Chill Profiles"], pickedFolders: [] };
+    expect(includesTopLevelFolder(named, folder(6, "putio & chill PROFILES"))).toBe(false);
+  });
+
   it("matches top-level folders ignoring case only", () => {
     expect(includesTopLevelFolder(standardScope, folder(1, "movies"))).toBe(true);
     expect(includesTopLevelFolder(standardScope, folder(2, "TV SERIES "))).toBe(true);
