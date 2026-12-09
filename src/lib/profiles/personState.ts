@@ -84,10 +84,7 @@ function samePersonal(a: PersonalSettings, b: PersonalSettings): boolean {
   return JSON.stringify(s(a)) === JSON.stringify(s(b));
 }
 
-/** Picking `code` moves it to the front (others kept); null empties the list. */
-export function pickSubtitleLanguage(list: readonly string[], code: string | null): string[] {
-  return code === null ? [] : [code, ...list.filter((l) => l !== code)];
-}
+export { pickSubtitleLanguage } from "../settings";
 
 // MARK: Subtitle picks
 
@@ -186,11 +183,12 @@ export function applied(profile: Profile, current: AppSettings): Applied {
   };
 }
 
-/** Positions played here or by another device, watched marks, title marks, the log, My List or recent searches. */
+/** This browser's own history, worth giving to a profile (native `deviceHasHistory`): positions played here or on
+ * the person's other devices (put.io's alone are the main profile's anyway, and so are the marks made from them),
+ * recent plays, My List saves. (Followed shows aren't on the web.) */
 export function hasOwnHistory(state: PersonState): boolean {
-  return Object.values(state.watch.positions).some((p) => p.source !== "putio" || p.finishedAt !== undefined)
-    || Object.keys(state.watch.seen).length > 0 || state.watch.log.length > 0
-    || savedTitles(state.myList).length > 0 || state.recentSearches.length > 0;
+  return Object.values(state.watch.positions).some((p) => p.source !== "putio") || state.watch.log.length > 0
+    || savedTitles(state.myList).length > 0;
 }
 
 // MARK: The browser

@@ -226,14 +226,21 @@ describe("hasOwnHistory", () => {
     expect(hasOwnHistory(state({ myList: [{ title: { tmdbID: 1, kind: "movie", title: "X" }, at: t0, removed: true }] }))).toBe(false);
   });
 
-  it("positions played here or elsewhere, watched marks, title marks, plays, My List and searches are", () => {
+  it("put.io's finished positions and the seen marks built from them aren't this browser's history (native)", () => {
+    const finished = watch({ 1: position("putio", t0, { finishedAt: t0 }), 2: position("putio", t0, { seconds: 0, finishedAt: t0 }) });
+    expect(hasOwnHistory(state({ watch: { ...finished, seen: { "m:1": { watched: true, at: t0 }, "e:2:1:1": { watched: true, at: t0 } } } }))).toBe(false);
+    expect(hasOwnHistory(state({ watch: { ...watch({}), seen: { "m:1": { watched: true, at: t0 } } } }))).toBe(false);
+  });
+
+  it("recent searches alone aren't history (native)", () => {
+    expect(hasOwnHistory(state({ recentSearches: ["heat"] }))).toBe(false);
+  });
+
+  it("positions played here or elsewhere, plays and My List saves are", () => {
     expect(hasOwnHistory(state({ watch: watch({ 1: position("device", t0) }) }))).toBe(true);
     expect(hasOwnHistory(state({ watch: watch({ 1: position("otherDevice", t0) }) }))).toBe(true);
-    expect(hasOwnHistory(state({ watch: watch({ 1: position("putio", t0, { finishedAt: t0 }) }) }))).toBe(true);
-    expect(hasOwnHistory(state({ watch: { ...watch({}), seen: { "m:1": { watched: true, at: t0 } } } }))).toBe(true);
     expect(hasOwnHistory(state({ watch: { ...watch({}), log: [{ fileID: 1, seconds: 5, at: t0 }] } }))).toBe(true);
     expect(hasOwnHistory(state({ myList: [{ title: { tmdbID: 1, kind: "movie", title: "X" }, at: t0, removed: false }] }))).toBe(true);
-    expect(hasOwnHistory(state({ recentSearches: ["heat"] }))).toBe(true);
   });
 });
 

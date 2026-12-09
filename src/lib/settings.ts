@@ -98,6 +98,11 @@ export const PERSONAL_KEYS: readonly (keyof AppSettings)[] = [
   "defaultResolution", "oneTapGet", "smartGet",
 ];
 
+/** Picking `code` moves it to the front (others kept); null empties the list. */
+export function pickSubtitleLanguage(list: readonly string[], code: string | null): string[] {
+  return code === null ? [] : [code, ...list.filter((l) => l !== code)];
+}
+
 /** `subtitleLanguage` as the list's first entry. */
 const withFirstLanguage = (s: AppSettings): AppSettings => ({ ...s, subtitleLanguage: s.subtitleLanguages[0] ?? null });
 
