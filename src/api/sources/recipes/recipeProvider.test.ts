@@ -1,9 +1,12 @@
 /** The recipe engine with the repo's sources file (port of the native RecipeProviderTests, plus the web's own cases).
- * What each site's recipe finds is checked against the old providers in parity.test.ts. */
+ * "What each recipe finds" holds the canned answers the old built-in providers were tested with, and what they found
+ * from them (the parity check that came before they were removed). */
 import { describe, expect, it } from "vitest";
 import detailPage from "../fixtures/torrentgalaxy-detail.html?raw";
+import emptyPage from "../fixtures/torrentgalaxy-search-empty.html?raw";
 import moviePage from "../fixtures/torrentgalaxy-search-movie.html?raw";
-import { SourceError, type ReleaseQuery } from "../types";
+import tvPage from "../fixtures/torrentgalaxy-search-tv.html?raw";
+import { SourceError, type Release, type ReleaseQuery } from "../types";
 import { MAX_ANSWER_BYTES, type RecipeFetcher, type RecipeRequest, type RecipeResponse } from "./fetcher";
 import fileText from "./fixtures/search-sources.json?raw";
 import { providersFromFile, recipeProvider } from "./recipeProvider";
@@ -219,5 +222,187 @@ describe("providers from a file", () => {
     expect(providersFromFile(file, fetcher).map((p) => p.id)).toEqual(["yts", "eztv", "apibay", "knaben", "torrentscsv", "torrentgalaxy"]);
     const torznab = decodeSourcesFile(JSON.stringify({ version: 1, sources: [{ id: "mine", name: "P", type: "torznab", torznab: { url: "https://p.example/api" } }] }));
     expect(providersFromFile(torznab, fetcher).map((p) => p.id)).toEqual(["mine"]);
+  });
+});
+
+describe("what each recipe finds", () => {
+  const HASH = "2770fe270845674966e184be60ed1be0fe494f3a";
+  const json = (body: unknown) => JSON.stringify(body);
+  /** Answers by URL substring; anything else is a 404. */
+  const byURL = (map: Record<string, string>) => stub((request) => {
+    const text = Object.entries(map).find(([k]) => request.url.includes(k))?.[1];
+    return text === undefined ? { status: 404 } : { text };
+  });
+  /** The address a release's file list is read from, out of its proxy address. */
+  const fileListTarget = (r: Release) => (r.fileListURL === undefined ? undefined : new URL(r.fileListURL, "https://app.example").searchParams.get("url"));
+  const summary = (r: Release) => {
+    const out: Record<string, unknown> = { name: r.name, hash: r.infoHash, size: r.sizeBytes, seeders: r.seeders, sources: r.sources };
+    if (r.fileListURL !== undefined) out.fileList = fileListTarget(r);
+    if (r.files) out.files = r.files.map((f) => [f.name, f.sizeBytes]);
+    return out;
+  };
+  const dn = (r: Release) => new URLSearchParams(r.link.slice(r.link.indexOf("?") + 1)).get("dn");
+
+  it("YTS: one release per torrent, by IMDb id", async () => {
+    const answer = json({ data: { movies: [{ title: "Dune: Part Two", year: 2024, torrents: [{ hash: HASH.toUpperCase(), quality: "2160p", type: "web", video_codec: "x265", seeds: 40, size_bytes: 9 }] }] } });
+    const { fetcher, requests } = byURL({ list_movies: answer });
+    const found = await recipeProvider(recipe("yts"), fetcher).releases(dune);
+    expect(param(requests[0], "query_term")).toBe("tt15239678");
+    expect(found.map(summary)).toEqual([{ name: "Dune: Part Two (2024) [2160p] [WEB] [YTS]", hash: HASH, size: 9, seeders: 40, sources: ["YTS"] }]);
+    expect(found[0].link.startsWith(`magnet:?xt=urn:btih:${HASH}&dn=Dune%3A+Part+Two&tr=udp%3A%2F%2Ftracker.opentrackr.org`)).toBe(true);
+    expect(found[0].parsed).toMatchObject({ title: "Dune: Part Two", resolution: 2160, source: "WEB", codec: "H.265", year: 2024 });
+  });
+
+  it("YTS: nothing for a season, without asking", async () => {
+    const { fetcher, requests } = byURL({ list_movies: json({ data: { movies: [] } }) });
+    expect(await recipeProvider(recipe("yts"), fetcher).releases({ kind: "season", title: "X", season: 1 })).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it("YTS: by title, that title within a year", async () => {
+    const answer = json({ data: { movies: [
+      { title: "Heat", year: 1995, torrents: [{ hash: "0123456789ABCDEF0123456789ABCDEF01234567", quality: "1080p", seeds: 10, size_bytes: 1 }] },
+      { title: "Heat", year: 2013, torrents: [{ hash: "89ABCDEF0123456789ABCDEF0123456789ABCDEF", quality: "1080p", seeds: 5, size_bytes: 1 }] },
+      { title: "Heat Wave", year: 1995, torrents: [{ hash: "F".repeat(40), quality: "720p", seeds: 1, size_bytes: 1 }] },
+    ] } });
+    const { fetcher } = byURL({ list_movies: answer });
+    const found = await recipeProvider(recipe("yts"), fetcher).releases({ kind: "movie", title: "Heat", year: 1995 });
+    expect(found.map(summary)).toEqual([{ name: "Heat (1995) [1080p] [WEB] [YTS]", hash: "0123456789abcdef0123456789abcdef01234567", size: 1, seeders: 10, sources: ["YTS"] }]);
+    expect(found[0].parsed).toMatchObject({ title: "Heat", resolution: 1080, codec: "H.264", year: 1995 });
+  });
+
+  const eztvAnswer = json({ torrents: [
+    { hash: HASH, title: "Severance S02E04 1080p WEB EZTV", season: "2", episode: "4", seeds: 5, size_bytes: "100", magnet_url: "" },
+    { hash: "c".repeat(40), title: "Severance S02E05 1080p WEB EZTV", season: "2", episode: "5", seeds: 5 },
+    { hash: "d".repeat(40), title: "Severance S02 1080p", season: "2", episode: "0", seeds: 5 },
+  ] });
+
+  it("EZTV: the episode asked for, by IMDb id digits", async () => {
+    const { fetcher, requests } = byURL({ "get-torrents": eztvAnswer });
+    const found = await recipeProvider(recipe("eztv"), fetcher).releases(severanceE4);
+    expect(param(requests[0], "imdb_id")).toBe("11280740");
+    expect(found.map(summary)).toEqual([{ name: "Severance S02E04 1080p WEB EZTV", hash: HASH, size: 100, seeders: 5, sources: ["EZTV"] }]);
+    expect(dn(found[0])).toBe("Severance S02E04 1080p WEB EZTV");
+  });
+
+  it("EZTV: the season pack", async () => {
+    const { fetcher } = byURL({ "get-torrents": eztvAnswer });
+    const found = await recipeProvider(recipe("eztv"), fetcher).releases({ kind: "season", title: "Severance", imdbID: "tt11280740", season: 2 });
+    expect(found.map(summary)).toEqual([{ name: "Severance S02 1080p", hash: "d".repeat(40), size: undefined, seeders: 5, sources: ["EZTV"] }]);
+  });
+
+  it("The Pirate Bay: skips the no-results row, with a file list", async () => {
+    const answer = json([
+      { id: "1", name: "Dune Part Two (2024) [1080p] [WEBRip]", info_hash: HASH.toUpperCase(), seeders: "946", size: "2968337547" },
+      { id: "0", name: "No results returned", info_hash: "0".repeat(40), seeders: "0", size: "0" },
+    ]);
+    const { fetcher, requests } = byURL({ "q.php": answer });
+    const found = await recipeProvider(recipe("apibay"), fetcher).releases({ kind: "movie", title: "Dune: Part Two", year: 2024 });
+    expect(param(requests[0], "q")).toBe("Dune Part Two 2024");
+    expect(found.map(summary)).toEqual([{
+      name: "Dune Part Two (2024) [1080p] [WEBRip]", hash: HASH, size: 2968337547, seeders: 946, sources: ["TPB"], fileList: "https://apibay.org/f.php?id=1",
+    }]);
+  });
+
+  it("The Pirate Bay: by name, dropping other shows' episodes", async () => {
+    const answer = json([
+      { id: "1", name: "Monster The Ed Gein Story S01E01 1080p WEB h264-ETHEL", info_hash: "A".repeat(40), seeders: "900", size: "3000000000" },
+      { id: "2", name: "Monster S01E01 Herr Dr Tenma", info_hash: "B".repeat(40), seeders: "20", size: "900000000" },
+    ]);
+    const { fetcher, requests } = byURL({ "q.php": answer });
+    const found = await recipeProvider(recipe("apibay"), fetcher).releases({ kind: "episode", title: "Monster: The Ed Gein Story", season: 1, episode: 1 });
+    expect(param(requests[0], "q")).toBe("Monster The Ed Gein Story S01E01");
+    expect(found.map(summary)).toEqual([{
+      name: "Monster The Ed Gein Story S01E01 1080p WEB h264-ETHEL", hash: "a".repeat(40), size: 3000000000, seeders: 900, sources: ["TPB"], fileList: "https://apibay.org/f.php?id=1",
+    }]);
+  });
+
+  it("Knaben: a JSON POST", async () => {
+    const answer = json({ hits: [{ title: "Dune Part Two (2024) [1080p]", hash: HASH.toUpperCase(), magnetUrl: null, bytes: 7, seeders: 3 }] });
+    const { fetcher } = byURL({ knaben: answer });
+    const found = await recipeProvider(recipe("knaben"), fetcher).releases({ kind: "movie", title: "Dune: Part Two", year: 2024 });
+    expect(found.map(summary)).toEqual([{ name: "Dune Part Two (2024) [1080p]", hash: HASH, size: 7, seeders: 3, sources: ["Knaben"] }]);
+  });
+
+  it("Torrents.csv: builds magnet links from hashes", async () => {
+    const answer = json({ torrents: [{ infohash: HASH, name: "Dune Part Two (2024) [1080p] [BluRay]", size_bytes: 3, seeders: 536 }] });
+    const { fetcher } = byURL({ "service/search": answer });
+    const found = await recipeProvider(recipe("torrentscsv"), fetcher).releases({ kind: "movie", title: "Dune: Part Two", year: 2024 });
+    expect(found.map(summary)).toEqual([{ name: "Dune Part Two (2024) [1080p] [BluRay]", hash: HASH, size: 3, seeders: 536, sources: ["Torrents.csv"] }]);
+    expect(found[0].link.startsWith(`magnet:?xt=urn:btih:${HASH}&dn=Dune+Part+Two+%282024%29+%5B1080p%5D+%5BBluRay%5D&tr=`)).toBe(true);
+  });
+
+  describe("web pages", () => {
+    const DETAIL_HASH = "C2F364BA7F59B22A1845B16FD8A1FC1783568F8B";
+    /** Search pages answer with `search`; detail pages with `detail`, its hash swapped for the post's id padded with
+     * zeros; posts in `redirected` answer 302. */
+    const site = (search: string, redirected: string[] = [], detail = detailPage) => stub((request) => {
+      const id = /\/post-detail\/([^/]+)\//.exec(request.url)?.[1];
+      if (!id) return { text: search };
+      if (redirected.includes(id)) return { status: 302 };
+      return { text: detail.replaceAll(DETAIL_HASH, id.padEnd(40, "0").toUpperCase()) };
+    });
+    const details = (requests: RecipeRequest[]) => requests.map((r) => r.url).filter((url) => url.includes("/post-detail/"));
+    const tg = (name: string, hash: string, size: number, seeders: number) => ({ name, hash, size, seeders, sources: ["TorrentGalaxy"] });
+    const duneBluRay = tg("Dune Part Two (2024) [1080p] [BluRay]", "8a732c".padEnd(40, "0"), 3328599654, 527);
+    const dune2160 = tg("Dune: Part Two 2024 2160p web YTS", "89bee9".padEnd(40, "0"), 7945689498, 299);
+    const dune1080 = tg("Dune: Part Two 2024 1080p web YTS", "89beea".padEnd(40, "0"), 3006477107, 89);
+    const duneUHD = tg("Dune Part Two 2024 UHD BluRay 2160p TrueHD Atmos 7 1 DV HEVC REMU", "ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12", 69041599283, 251);
+
+    it("a movie search, magnets from detail-page hashes", async () => {
+      const { fetcher, requests } = site(moviePage);
+      const found = await recipeProvider(recipe("torrentgalaxy"), fetcher).releases(dune);
+      expect(requests[0].url).toBe("https://torrentgalaxy.info/get-posts/keywords:Dune%20Part%20Two%202024:order:-se/");
+      expect(found.map(summary)).toEqual([duneBluRay, dune2160, dune1080, duneUHD]);
+      expect(details(requests)).toHaveLength(3);
+      expect(found[3].parsed).toMatchObject({ resolution: 2160, hdr: ["DV"], source: "BluRay", codec: "H.265", audio: "Atmos", year: 2024 });
+    });
+
+    it("only the best seeded detail page with a limit of 1", async () => {
+      const one = { ...recipe("torrentgalaxy"), detail: { ...recipe("torrentgalaxy").detail!, limit: 1 } };
+      const { fetcher, requests } = site(moviePage);
+      const found = await recipeProvider(one, fetcher).releases(dune);
+      expect(details(requests)).toEqual(["https://torrentgalaxy.info/post-detail/8a732c/dune-part-two-2024-1080p-bluray/"]);
+      expect(found.map(summary)).toEqual([duneBluRay, duneUHD]);
+    });
+
+    it("a detail page the site redirects away is skipped", async () => {
+      const { fetcher } = site(moviePage, ["89bee9"]);
+      const found = await recipeProvider(recipe("torrentgalaxy"), fetcher).releases(dune);
+      expect(found.map(summary)).toEqual([duneBluRay, dune1080, duneUHD]);
+    });
+
+    it("a no-results page, with one request", async () => {
+      const { fetcher, requests } = site(emptyPage);
+      expect(await recipeProvider(recipe("torrentgalaxy"), fetcher).releases({ kind: "text", text: "zzqxjvwnotarealtitle 1987" })).toEqual([]);
+      expect(requests).toHaveLength(1);
+    });
+
+    it("the episode asked for", async () => {
+      const { fetcher } = site(tvPage);
+      const found = await recipeProvider(recipe("torrentgalaxy"), fetcher).releases({ kind: "episode", title: "The Last of Us", season: 2, episode: 2 });
+      expect(found.map(summary)).toEqual([
+        tg("The Last of Us S02E02 1080p WEB H264 SuccessfulCrab EZTV", "787df1".padEnd(40, "0"), 4187593114, 20330),
+        tg("The Last of Us S02E02 480p x264 mSD EZTV", "787df2".padEnd(40, "0"), 524602573, 1478),
+      ]);
+    });
+
+    it("the season pack asked for", async () => {
+      const { fetcher } = site(tvPage);
+      const found = await recipeProvider(recipe("torrentgalaxy"), fetcher).releases({ kind: "season", title: "The Last of Us", season: 2 });
+      expect(found.map(summary)).toEqual([tg("The Last of Us S02 1080p x265 ELiTE", "875a7e".padEnd(40, "0"), 6871947674, 162)]);
+    });
+
+    it("every detail page's file list comes along", async () => {
+      const table = `
+        <table><tbody><tr><td class="table_col1">Dune.Part.Two.2024.1080p.mp4</td><td class="table_col2">3.1 GB</td></tr>
+        <tr><td class="table_col1">www.YTS.MX.jpg</td><td class="table_col2">52.0 KB</td></tr>
+        <tr><td class="table_col1">notes.txt</td><td class="table_col2">584 bytes</td></tr></tbody></table>
+        <td class="table_col1">\${tracker.tracker}</td><td class="table_col2"><span>\${tracker.seeders}</span></td>`;
+      const { fetcher } = site(moviePage, [], detailPage + table);
+      const found = await recipeProvider(recipe("torrentgalaxy"), fetcher).releases(dune);
+      const files = [["Dune.Part.Two.2024.1080p.mp4", 3328599654], ["www.YTS.MX.jpg", 53248], ["notes.txt", 584]];
+      expect(found.map(summary)).toEqual([{ ...duneBluRay, files }, { ...dune2160, files }, { ...dune1080, files }, duneUHD]);
+    });
   });
 });
