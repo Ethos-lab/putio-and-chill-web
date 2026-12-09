@@ -34,6 +34,9 @@ function publish(value: Transfers) {
   listeners.forEach((l) => l());
 }
 
+/** The watcher's last value, for code outside React (making room reads which folders are busy). */
+export const currentTransfers = (): Transfers => current;
+
 export function useTransfers(): Transfers {
   return useSyncExternalStore(subscribe, () => current);
 }

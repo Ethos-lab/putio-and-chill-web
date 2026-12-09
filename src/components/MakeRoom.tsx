@@ -4,21 +4,25 @@ import { image, type CatalogItem } from "../api/tmdb";
 import type { PutioClient, PutioTransfer } from "../api/putio";
 import { bytes } from "../lib/format";
 import { library } from "../lib/library";
-import { candidateDetail, freedBy, requiredSpace, shortfall, type RoomCandidate, type RoomRules } from "../lib/makeRoom";
+import { candidateDetail, freedBy, requiredSpace, seenText, shortfall, type RoomCandidate, type RoomRules } from "../lib/makeRoom";
 import { canMakeRoom, deleteForRoom, freeSpace, neededFor, offerExplanation, offerMessage, offerTitle, planFor, purgeForRoom, type RoomOffer, type RoomStep } from "../lib/makeRoomRun";
+import { playingFileID } from "../lib/nowPlaying";
 import { loadSettings } from "../lib/settings";
 import { keys, readJSON } from "../lib/storage";
+import { busyFolders } from "../lib/transfers";
 import { refreshLibrary } from "../state/hooks";
+import { currentTransfers } from "../state/transfers";
 import { CloseIcon } from "./Icons";
 import "../styles/makeroom.css";
 
 /** A Get the user chose not to make room for (or couldn't): nothing was sent, and it was already said why. */
 export class NotEnoughSpace extends Error {}
 
-/** Folders running downloads save into (never deleted to make room). */
-async function busyFolders(putio: PutioClient): Promise<number[]> {
-  const transfers: PutioTransfer[] = await putio.transfers().catch(() => []);
-  return transfers.filter((t) => !["COMPLETED", "SEEDING", "ERROR"].includes(t.status ?? "") && t.save_parent_id !== undefined).map((t) => t.save_parent_id!);
+/** Folders queued or running downloads save into (never deleted to make room): put.io's list read fresh, else the
+ * app-wide watcher's last one. */
+async function savingFolders(putio: PutioClient): Promise<number[]> {
+  const live: PutioTransfer[] = await putio.transfers().catch(() => currentTransfers().live);
+  return busyFolders(live);
 }
 
 /** The offer for a download of `size` that doesn't fit (free space read fresh); undefined when it fits, or the size
@@ -33,7 +37,8 @@ export async function roomOffer(putio: PutioClient, size: number | undefined, ta
   const goal: RoomRules["target"] = { tmdbID: target.tmdbID, kind: target.kind, season: target.season };
   const plan = await planFor(putio, missing, {
     entries: library.entries, isWatched: (id) => library.isWatched(id), resumeSeconds: (e) => library.resumeSeconds(e),
-    myList: readJSON<CatalogItem[]>(keys.myList, []), target: goal, busyFolders: await busyFolders(putio),
+    myList: readJSON<CatalogItem[]>(keys.myList, []), target: goal, busyFolders: await savingFolders(putio),
+    lastSeen: (id) => library.lastSeen(id), playingFileID: playingFileID(),
   });
   return { title, size, avail, plan };
 }
@@ -137,7 +142,7 @@ function MakeRoomDialog({ offer, putio, run, onClose }: { offer: RoomOffer; puti
 
         {phase.kind === "choosing" && (
           <>
-            {explanation ? <p className="error-text">{explanation}</p> : <p className="muted">Delete these to make room? Watched titles go first, then the oldest.</p>}
+            {explanation ? <p className="error-text">{explanation}</p> : <p className="muted">Delete these to make room? The ones unseen longest go first.</p>}
             {!explanation && (
               <ul className="make-room-list">
                 {offer.plan!.candidates.map((c) => <CandidateRow key={c.id} candidate={c} selected={selection.has(c.id)} onToggle={() => toggle(c.id)} />)}
@@ -189,7 +194,6 @@ function MakeRoomDialog({ offer, putio, run, onClose }: { offer: RoomOffer; puti
 
 function CandidateRow({ candidate: c, selected, onToggle }: { candidate: RoomCandidate; selected: boolean; onToggle: () => void }) {
   const detail = candidateDetail(c);
-  const added = c.addedAt !== undefined ? ` · Added ${new Date(c.addedAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}` : "";
   return (
     <li>
       <label className="make-room-row">
@@ -198,7 +202,7 @@ function CandidateRow({ candidate: c, selected, onToggle }: { candidate: RoomCan
         <span className="make-room-text">
           <span className="strong clamp-1">{c.title}</span>
           {detail && <span className="small">{detail}</span>}
-          <span className="small muted">{c.watched ? "Watched" : "Not watched yet"}{added}</span>
+          <span className="small muted clamp-1">{seenText(c)}</span>
         </span>
         <span className="small strong">{bytes(c.size)}</span>
       </label>

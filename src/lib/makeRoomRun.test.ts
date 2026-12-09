@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PutioError, type PutioAccount, type PutioFile, type PutioTrash, type PutioTrashFile } from "../api/putio";
 import { requiredSpace } from "./makeRoom";
-import { deleteForRoom, neededFor, offerExplanation, offerMessage, planFor, purgeForRoom, readRoomFolders, type RoomOffer } from "./makeRoomRun";
+import { deleteForRoom, neededFor, offerExplanation, offerMessage, planFor, purgeForRoom, readRoomFolders, type PlanInputs, type RoomOffer } from "./makeRoomRun";
 import { entries, folders, rules } from "./makeRoom.fixture";
 
 /** put.io whose free space follows what's in it: `size` minus every file, and (with `trashCounts`) the Trash too. */
@@ -44,13 +44,13 @@ class SpacePutio {
   async emptyTrash() { throw new Error("the whole Trash must never be emptied"); }
 }
 
-async function rig(sizeOver: number) {
+async function rig(sizeOver: number, extra: Partial<PlanInputs> = {}) {
   const putio = new SpacePutio();
   const avail = (await putio.account()).disk!.avail;
   const size = avail + sizeOver;
   const plan = await planFor(putio, requiredSpace(size) - avail, {
     entries, isWatched: (id) => rules.watched.has(id), resumeSeconds: (e) => rules.positions.get(e.id) ?? 0,
-    myList: [{ tmdbID: 4, kind: "movie", title: "Movie 4" }],
+    myList: [{ tmdbID: 4, kind: "movie", title: "Movie 4" }], lastSeen: () => undefined, ...extra,
   });
   return { putio, avail, size, required: requiredSpace(size), plan };
 }
@@ -61,10 +61,24 @@ describe("making room", () => {
     expect(found.map((f) => f.id).sort((a, b) => a - b)).toEqual([10, 11, 13, 14, 15, 20, 21, 22, 23]);
   });
 
-  it("plans from the library with My List and positions", async () => {
+  it("plans from the library with My List and positions, longest unseen first", async () => {
     const { plan } = await rig(5000);
-    expect(plan.candidates.map((c) => c.id)).toEqual([22, 23, 11, 211, 212, 151, 152, 12]);
+    expect(plan.candidates.map((c) => c.id)).toEqual([22, 23, 211, 212, 15, 11, 12]);
     expect(plan.suggested).toEqual([22]);
+  });
+
+  it("orders by when each video was last seen, and keeps the download with the file playing", async () => {
+    const seen = Date.parse("2026-11-01T00:00:00Z");
+    const { plan } = await rig(5000, { lastSeen: (id) => (id === 221 ? seen : undefined), playingFileID: 151 });
+    expect(plan.candidates.map((c) => c.id)).toEqual([23, 211, 212, 11, 12, 22]);
+    expect(plan.candidates.find((c) => c.id === 22)?.seenAt).toBe(seen);
+  });
+
+  it("deletes a whole download it offered", async () => {
+    const { putio, plan, required } = await rig(100);
+    const step = await deleteForRoom(putio, plan, new Set([15]), required, "Dune");
+    expect(putio.deleteCalls).toEqual([[15]]);
+    expect(step.forgotten.sort()).toEqual([151, 152]);
   });
 
   it("deletes only the confirmed items, then is ready", async () => {

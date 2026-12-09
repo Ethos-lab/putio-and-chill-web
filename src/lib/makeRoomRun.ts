@@ -77,6 +77,10 @@ export interface PlanInputs {
   target?: RoomRules["target"];
   /** Folders running downloads save into. */
   busyFolders?: number[];
+  /** When a file was last watched (ms; LibraryIndex.lastSeen): the order goes longest unseen first. */
+  lastSeen: (fileID: number) => number | undefined;
+  /** The file playing now (its download is kept). */
+  playingFileID?: number;
 }
 
 /** What could go to free `needed` bytes. */
@@ -88,6 +92,8 @@ export async function planFor(putio: Pick<PutioClient, "list">, needed: number, 
     myList: new Set(inputs.myList.map((i) => myListKey(i.kind, i.tmdbID))),
     target: inputs.target,
     busyFolders: new Set(inputs.busyFolders ?? []),
+    lastSeen: new Map(inputs.entries.flatMap((e) => { const t = inputs.lastSeen(e.id); return t === undefined ? [] : [[e.id, t] as const]; })),
+    playing: inputs.playingFileID,
   });
 }
 

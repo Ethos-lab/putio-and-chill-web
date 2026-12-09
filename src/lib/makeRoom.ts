@@ -1,15 +1,20 @@
 /** Making room on put.io when a download doesn't fit (the native apps' MakeRoom.swift): the fit check, put.io's
  * out-of-space wording, and the plan of what could be deleted. Pure, so every rule is tested without put.io.
  *
- * Rules: only what's inside the top-level Movies and TV Series folders; never a title being watched (a position of
- * 30 s or more and not watched to the end), on My List, or the one being got (for a show, the season being got);
- * never a folder a download is saving into. A folder goes whole only when all the library's videos in it are one
- * movie or one season (and it holds no folder the library knows nothing about); otherwise each video goes alone.
- * Watched ones go first, then unwatched; oldest added first within each. */
+ * Rules: only what's inside the top-level Movies and TV Series folders; never a download with a video being watched
+ * in it (a position of 30 s or more and not watched to the end), on My List, playing now, or the one being got (for a
+ * show, the season being got); never a folder a download is saving into.
+ *
+ * What goes is a download: the folder a Get made (below Movies, or below TV Series/<show>/[Season N]), whatever it
+ * holds. A video outside such a folder, or in one a download is saving into or holding a folder the library knows
+ * nothing about, goes with the highest folder that is all one movie or one season, or alone. The one unseen longest
+ * goes first: last watched, or when put.io got it if it never was. */
 import type { PutioFile } from "../api/putio";
 import type { MediaKind } from "../api/tmdb";
 import { defaultFolders, sameName } from "./folders";
+import { relativeTime } from "./format";
 import type { LibraryEntry } from "./library";
+import { downloadFolder, type CopyPlaces } from "./versionReplacer";
 import { STARTED_SECONDS } from "./watched";
 
 /** Free space must cover the download plus this many percent of it: release sizes are rounded, and a torrent
@@ -39,8 +44,8 @@ export const isOutOfSpace = (message?: string | null) => Boolean(message) && OUT
 
 export type CandidateKind = "movie" | "season" | "episode" | "other";
 
-/** One thing that can go: a movie (its folder, or the file when it sits loose), a season (its folder), or one
- * episode (when its season has no folder of its own). */
+/** One thing that can go: a download (a movie's or a season's folder, a whole-series pack, a collection), or a video
+ * that sits loose (a movie file, or one episode when its season has no folder of its own). */
 export interface RoomCandidate {
   /** The put.io file or folder that is deleted. */
   id: number;
@@ -59,6 +64,12 @@ export interface RoomCandidate {
   addedAt?: number;
   /** The library's videos inside (checked again before deleting). */
   fileIDs: number[];
+  /** When any video in it was last watched (ms); undefined when none ever was, as far as the app knows. */
+  seenAt?: number;
+  /** What the order goes by: `seenAt`, else `addedAt`. */
+  lastSeen?: number;
+  /** The seasons a show's download holds, sorted (one for a season, several for a whole-series download). */
+  seasons: number[];
 }
 
 export interface RoomPlan {
@@ -82,6 +93,10 @@ export interface RoomRules {
   /** Folders downloads are saving into: they, and the folders holding them, are kept. */
   busyFolders?: ReadonlySet<number>;
   topLevelFolders?: string[];
+  /** When each file was last watched (ms): its watch position's time or when it was finished (LibraryIndex.lastSeen). */
+  lastSeen: ReadonlyMap<number, number>;
+  /** The file playing now: its download is kept. */
+  playing?: number;
 }
 
 const SKIPPED_FOLDERS = new Set(["subs", "subtitles", "sub", "sample", "samples", "screens", "screenshots", "proof", "artwork", "covers"]);
@@ -115,12 +130,11 @@ function isTarget(entry: LibraryEntry, rules: RoomRules) {
   return t.season === m.season;
 }
 
-/** Watched before unwatched; within each, oldest added first (no date: last); then by id. */
+/** The one unseen longest first: last watched, or when put.io got it if never (no date: last); then by id. */
 function deletedFirst(a: RoomCandidate, b: RoomCandidate): number {
-  if (a.watched !== b.watched) return a.watched ? -1 : 1;
-  if (a.addedAt !== undefined && b.addedAt !== undefined && a.addedAt !== b.addedAt) return a.addedAt - b.addedAt;
-  if (a.addedAt !== undefined && b.addedAt === undefined) return -1;
-  if (a.addedAt === undefined && b.addedAt !== undefined) return 1;
+  if (a.lastSeen !== undefined && b.lastSeen !== undefined && a.lastSeen !== b.lastSeen) return a.lastSeen - b.lastSeen;
+  if (a.lastSeen !== undefined && b.lastSeen === undefined) return -1;
+  if (a.lastSeen === undefined && b.lastSeen !== undefined) return 1;
   return a.id - b.id;
 }
 
@@ -133,7 +147,16 @@ export function roomCandidates(entries: LibraryEntry[], folders: PutioFile[], ru
     childFolders.set(f.parent_id, [...(childFolders.get(f.parent_id) ?? []), f]);
   }
   const topLevel = rules.topLevelFolders ?? [defaultFolders.movies, defaultFolders.tv];
-  const roots = new Set(folders.filter((f) => (f.parent_id ?? 0) === 0 && topLevel.some((n) => sameName(n, f.name))).map((f) => f.id));
+  const rootFolders = folders.filter((f) => (f.parent_id ?? 0) === 0 && topLevel.some((n) => sameName(n, f.name)));
+  const roots = new Set(rootFolders.map((f) => f.id));
+  const tvRoots = rootFolders.filter((f) => sameName(defaultFolders.tv, f.name)).map((f) => f.id);
+  // The folder tree as Keep one version reads it, to find the download each video came in.
+  const places: CopyPlaces = {
+    parents: Object.fromEntries(folders.map((f) => [f.id, f.parent_id ?? 0])),
+    names: Object.fromEntries(folders.map((f) => [f.id, f.name])),
+    movieRoots: [...roots].filter((id) => !tvRoots.includes(id)),
+    tvRoots,
+  };
 
   // Each video's folders below Movies / TV Series, nearest first; undefined when it isn't inside one of them.
   const chain = (entry: LibraryEntry): number[] | undefined => {
@@ -172,13 +195,17 @@ export function roomCandidates(entries: LibraryEntry[], folders: PutioFile[], ru
   const onlyKnownFolders = (id: number, depth = 0): boolean =>
     depth < 32 && (childFolders.get(id) ?? []).every((child) => isSkippedFolder(child.name) || (keysUnder.has(child.id) && onlyKnownFolders(child.id, depth + 1)));
   const wholeFolder = (id: number) => keysUnder.get(id)?.size === 1 && !busy.has(id) && onlyKnownFolders(id);
+  // A download's folder goes whole unless a download is saving into it or it holds a folder the library doesn't know.
+  const wholeDownload = (id: number) => !busy.has(id) && onlyKnownFolders(id);
 
-  // Group: the highest folder that is wholly this one movie or season, else the video itself.
+  // Group: the download the video came in, else the highest folder that is wholly this one movie or season, else the
+  // video itself.
   const groups = new Map<number, { isFolder: boolean; entries: LibraryEntry[] }>();
   for (const entry of entries) {
     const path = chains.get(entry.id);
     if (!path) continue;
-    const folder = [...path].reverse().find(wholeFolder);
+    const download = downloadFolder(entry.parentID, places);
+    const folder = download !== undefined && wholeDownload(download) ? download : [...path].reverse().find(wholeFolder);
     const id = folder ?? entry.id;
     if (!groups.has(id)) groups.set(id, { isFolder: folder !== undefined, entries: [] });
     groups.get(id)!.entries.push(entry);
@@ -187,25 +214,34 @@ export function roomCandidates(entries: LibraryEntry[], folders: PutioFile[], ru
   const candidates: RoomCandidate[] = [];
   for (const [id, group] of groups) {
     const items = group.entries;
-    if (items.some((e) => isInProgress(e, rules) || isTarget(e, rules) || (e.match && rules.myList.has(myListKey(e.match.kind, e.match.tmdbID))))) continue;
+    // What's kept.
+    if (items.some((e) => e.id === rules.playing || isInProgress(e, rules) || isTarget(e, rules)
+      || (e.match && rules.myList.has(myListKey(e.match.kind, e.match.tmdbID))))) continue;
     const folder = group.isFolder ? byID.get(id) : undefined;
     const file = items[0];
     const videos = items.reduce((sum, e) => sum + (e.size ?? 0), 0);
     const size = group.isFolder ? Math.max(folder?.size ?? 0, videos) : (file.size ?? 0);
     // Unknown size: deleting it can't be promised to help.
     if (!(size > 0)) continue;
-    const match = items.find((e) => e.match)?.match;
-    const kind: CandidateKind = match?.kind === "movie" ? "movie" : match?.kind === "tv" ? (group.isFolder ? "season" : "episode") : "other";
+    const matches = items.flatMap((e) => (e.match ? [e.match] : []));
+    const match = matches[0];
+    // One title (a movie, or one show) or several (a collection: named by its folder).
+    const oneTitle = matches.length === items.length && new Set(matches.map((m) => `${m.kind}-${m.tmdbID}`)).size === 1;
+    const kind: CandidateKind = !oneTitle ? "other" : match.kind === "movie" ? "movie" : group.isFolder ? "season" : "episode";
+    const seasons = kind === "season" ? [...new Set(matches.flatMap((m) => (m.season === undefined ? [] : [m.season])))].sort((a, b) => a - b) : [];
     const name = group.isFolder ? folder?.name ?? "" : file.name;
+    const fallbackTitle = group.isFolder ? name : name.replace(/\.[^.]+$/, "");
+    const seen = items.flatMap((e) => { const t = rules.lastSeen.get(e.id); return t === undefined ? [] : [t]; });
+    const seenAt = seen.length ? Math.max(...seen) : undefined;
+    const addedAt = putioDate(group.isFolder ? folder?.created_at : file.createdAt);
     candidates.push({
       id, isFolder: group.isFolder, name,
-      title: match?.title ?? (group.isFolder ? name : name.replace(/\.[^.]+$/, "")),
-      posterPath: match?.posterPath, kind,
-      season: kind === "season" || kind === "episode" ? match?.season : undefined,
+      title: oneTitle ? match.title : fallbackTitle,
+      posterPath: oneTitle ? match.posterPath : undefined, kind,
+      season: kind === "episode" || seasons.length === 1 ? match?.season : undefined,
       episode: kind === "episode" ? match?.episode : undefined,
       size, watched: items.every((e) => rules.watched.has(e.id)),
-      addedAt: putioDate(group.isFolder ? folder?.created_at : file.createdAt),
-      fileIDs: items.map((e) => e.id),
+      addedAt, fileIDs: items.map((e) => e.id), seenAt, lastSeen: seenAt ?? addedAt, seasons,
     });
   }
   return candidates.sort(deletedFirst);
@@ -229,9 +265,23 @@ export const availableToFree = (plan: RoomPlan) => plan.candidates.reduce((sum, 
 export const chosen = (plan: RoomPlan, selection: ReadonlySet<number>) => plan.candidates.filter((c) => selection.has(c.id));
 export const freedBy = (plan: RoomPlan, selection: ReadonlySet<number>) => chosen(plan, selection).reduce((sum, c) => sum + c.size, 0);
 
-/** "Season 2", "S2 E4", undefined for a movie. */
-export function candidateDetail(c: Pick<RoomCandidate, "season" | "episode">): string | undefined {
+/** "Season 2", "Seasons 1–10", "3 seasons" (not consecutive), "S2 E4", undefined for a movie. */
+export function candidateDetail(c: Pick<RoomCandidate, "season" | "episode" | "seasons">): string | undefined {
+  const seasons = c.seasons;
+  if (seasons.length > 1) {
+    const consecutive = seasons.every((n, i) => i === 0 || n === seasons[i - 1] + 1);
+    return consecutive ? `Seasons ${seasons[0]}–${seasons[seasons.length - 1]}` : `${seasons.length} seasons`;
+  }
   if (c.season !== undefined && c.episode !== undefined) return `S${c.season} E${c.episode}`;
   if (c.season !== undefined) return `Season ${c.season}`;
   return undefined;
+}
+
+/** "Last watched 3 months ago", "Never watched · added 12 Mar" (the year when it isn't this one), "Never watched". */
+export function seenText(c: Pick<RoomCandidate, "seenAt" | "addedAt">, now = Date.now(), locale?: string): string {
+  if (c.seenAt !== undefined) return `Last watched ${relativeTime(c.seenAt, now, locale)}`;
+  if (c.addedAt === undefined) return "Never watched";
+  const added = new Date(c.addedAt);
+  const sameYear = added.getFullYear() === new Date(now).getFullYear();
+  return `Never watched · added ${added.toLocaleDateString(locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })}`;
 }

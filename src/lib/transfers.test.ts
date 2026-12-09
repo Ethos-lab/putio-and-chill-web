@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PutioTransfer } from "../api/putio";
 import type { PendingTransfer } from "./smartGet";
 import {
-  accountKey, airedEpisodes, episodeMark, wholeSeasonInPutio, hashOf, markFor, markText, pollInterval, POLL_IDLE_MS, POLL_RUNNING_MS, seasonMark, seasonTransfer, STALL_MS,
+  accountKey, airedEpisodes, busyFolders, episodeMark, wholeSeasonInPutio, hashOf, markFor, markText, pollInterval, POLL_IDLE_MS, POLL_RUNNING_MS, seasonMark, seasonTransfer, STALL_MS,
   stallStep, statusText, transferFor,
 } from "./transfers";
 
@@ -228,5 +228,13 @@ describe("wholeSeasonInPutio", () => {
     expect(wholeSeasonInPutio([1, 2, 3, 9], [1, 2, 3])).toBe(true);
     expect(wholeSeasonInPutio([1, 3], [1, 2, 3])).toBe(false);
     expect(wholeSeasonInPutio([1], [])).toBe(false);
+  });
+});
+
+describe("busyFolders", () => {
+  it("names the folders queued or running downloads save into, never finished or failed ones", () => {
+    const list = [live(1, { save_parent_id: 21 }), live(2, { status: "IN_QUEUE", save_parent_id: 22 }), live(3, { status: "COMPLETED", save_parent_id: 23 }),
+      live(4, { status: "seeding", save_parent_id: 24 }), live(5, { status: "ERROR", save_parent_id: 25 }), live(6)];
+    expect(busyFolders(list)).toEqual([21, 22]);
   });
 });

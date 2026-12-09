@@ -224,6 +224,20 @@ describe("watch positions across devices", () => {
     expect(putio.positions[9]).toBe(1500);
   });
 
+  it("Make Room: last seen is the latest of the watch position's time and the finish time", () => {
+    cachedLibrary();
+    const index = new LibraryIndex();
+    expect(index.lastSeen(1)).toBeUndefined();
+    index.noteProgress(1, 1500);
+    expect(index.lastSeen(1)).toBe(T);
+    at(60);
+    index.noteWatched(2);
+    expect(index.lastSeen(2)).toBe(T + 60_000);
+    // put.io's position with no watch time of its own (read unchanged) gives none.
+    index.notePutioPosition(3, 0, T + 120_000);
+    expect(index.lastSeen(3)).toBeUndefined();
+  });
+
   it("Keep one version: a new copy watched after the old one keeps its own state", () => {
     cachedLibrary();
     const index = new LibraryIndex();

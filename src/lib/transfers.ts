@@ -13,6 +13,10 @@ export const isFailed = (t: PutioTransfer) => (t.status ?? "").toUpperCase() ===
 /** Queued, downloading or finishing: neither finished nor failed. */
 export const isRunning = (t: PutioTransfer) => !isDone(t) && !isFailed(t);
 
+/** Folders queued or running downloads save into: making room never deletes them, or the folders holding them. */
+export const busyFolders = (live: PutioTransfer[]): number[] =>
+  live.filter((t) => isRunning(t) && t.save_parent_id !== undefined).map((t) => t.save_parent_id!);
+
 /** "42% · 5.1 MB/s" (no speed when unknown or 0), or "Stalled: no peers". */
 export function markText(mark: Extract<MarkState, { kind: "downloading" }>): string {
   if (mark.stalled) return "Stalled: no peers";

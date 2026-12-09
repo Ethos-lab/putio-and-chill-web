@@ -171,6 +171,13 @@ export class LibraryIndex {
   /** When it was watched (ms), if it is. */
   watchedAt(fileID: number): number | undefined { return this.watched[fileID]; }
 
+  /** When it was last seen (ms): the latest of its watch position's time and when it was finished; undefined when
+   * neither is known (Make Room's order). */
+  lastSeen(fileID: number): number | undefined {
+    const times = [this.positions[fileID]?.watchedAt, this.watched[fileID]].filter((t): t is number => t !== undefined);
+    return times.length ? Math.max(...times) : undefined;
+  }
+
   /** Started and watched videos, last watched (anywhere) first; when that's unknown, by put.io's last change. */
   private activity(): ContinueItem[] {
     const items = this.entries.flatMap((e): ContinueItem[] => {

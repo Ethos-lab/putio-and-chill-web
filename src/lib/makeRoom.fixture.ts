@@ -21,7 +21,12 @@ export const folder = (id: number, name: string, parent: number, size?: number, 
   ({ id, name, file_type: "FOLDER", parent_id: parent, size, created_at: added });
 
 const movie = (id: number): LibraryMatch => ({ tmdbID: id, kind: "movie", title: `Movie ${id}`, posterPath: `/m${id}.jpg` });
-const episode = (season: number, ep: number): LibraryMatch => ({ tmdbID: 100, kind: "tv", season, episode: ep, title: "Show", posterPath: "/show.jpg" });
+export const episode = (season: number, ep: number): LibraryMatch => ({ tmdbID: 100, kind: "tv", season, episode: ep, title: "Show", posterPath: "/show.jpg" });
+/** Friends, a whole-series download: TV Series/Friends (40)/Friends.Complete (41, 5000)/ S01E01 (411), S02E01 (412). */
+export const friendsFolders: PutioFile[] = [folder(40, "Friends", 20), folder(41, "Friends.Complete", 40, 5000)];
+export const friend = (id: number, season: number): LibraryEntry =>
+  video(id, `Friends.S0${season}E01.mkv`, 41, 2000, "2025-05-01T00:00:00", { tmdbID: 1668, kind: "tv", season, episode: 1, title: "Friends", confidence: 1 });
+
 export const video = (id: number, name: string, parent: number, size: number | undefined, added: string, match?: LibraryMatch): LibraryEntry =>
   ({ id, name, parentID: parent, size, createdAt: added, startFrom: 0, match });
 
@@ -54,4 +59,4 @@ export const entries: LibraryEntry[] = [
   video(5, "top.mkv", 0, 800, "2020-01-01T00:00:00", movie(8)),
 ];
 
-export const rules: RoomRules = { watched: new Set([111, 221, 222, 231]), positions: new Map([[131, 600]]), myList: new Set(["movie-4"]) };
+export const rules: RoomRules = { watched: new Set([111, 221, 222, 231]), positions: new Map([[131, 600]]), myList: new Set(["movie-4"]), lastSeen: new Map() };
