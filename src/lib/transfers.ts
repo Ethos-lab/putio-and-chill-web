@@ -101,11 +101,39 @@ export const POLL_IDLE_MS = 60_000;
 /** A download just sent may not be in put.io's list yet: it counts as running this long. */
 const JUST_SENT_MS = 60_000;
 
-/** Every 5 s while a download the app sent is still running, else every 60 s. */
-export function pollInterval(pending: PendingTransfer[], live: PutioTransfer[], now: number): number {
+/** Every 5 s while a download the app sent is still running (with the Library open, `watchingAll`: any transfer),
+ * else every 60 s. */
+export function pollInterval(pending: PendingTransfer[], live: PutioTransfer[], now: number, watchingAll = false): number {
+  if (watchingAll && live.some(isRunning)) return POLL_RUNNING_MS;
   const running = pending.some((p) => {
     const t = live.find((x) => x.id === p.transferID);
     return t ? isRunning(t) : now - p.addedAt < JUST_SENT_MS;
   });
   return running ? POLL_RUNNING_MS : POLL_IDLE_MS;
+}
+
+/** Which put.io account the transfer list belongs to, for its cache key: a short hash of the token (never the token
+ * itself), so another account never sees this one's list. */
+export function accountKey(token: string | undefined): string {
+  if (!token) return "signed-out";
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < token.length; i++) hash = Math.imul(hash ^ token.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+// MARK: Whole season in put.io
+
+/** A season's aired episode numbers: from its episode list when loaded (aired today or earlier, or undated), else
+ * from TMDB's last aired episode and the season's episode count (every episode when TMDB doesn't say). */
+export function airedEpisodes(season: number, o: { episodes?: { number: number; airDate?: string | null }[]; episodeCount?: number; lastAired?: { season: number; episode: number }; today: string }): number[] {
+  if (o.episodes) return o.episodes.filter((e) => !e.airDate || e.airDate <= o.today).map((e) => e.number);
+  const count = o.episodeCount ?? 0;
+  const upTo = !o.lastAired || season < o.lastAired.season ? count : season === o.lastAired.season ? Math.min(o.lastAired.episode, count || o.lastAired.episode) : 0;
+  return Array.from({ length: upTo }, (_, i) => i + 1);
+}
+
+/** Every aired episode (at least one) is among `have`. */
+export function wholeSeasonInPutio(have: Iterable<number>, aired: number[]): boolean {
+  const got = new Set(have);
+  return aired.length > 0 && aired.every((n) => got.has(n));
 }

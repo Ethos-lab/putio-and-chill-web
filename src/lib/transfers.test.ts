@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PutioTransfer } from "../api/putio";
 import type { PendingTransfer } from "./smartGet";
 import {
-  episodeMark, hashOf, markFor, markText, pollInterval, POLL_IDLE_MS, POLL_RUNNING_MS, seasonMark, seasonTransfer, STALL_MS,
+  accountKey, airedEpisodes, episodeMark, wholeSeasonInPutio, hashOf, markFor, markText, pollInterval, POLL_IDLE_MS, POLL_RUNNING_MS, seasonMark, seasonTransfer, STALL_MS,
   stallStep, statusText, transferFor,
 } from "./transfers";
 
@@ -147,6 +147,10 @@ describe("pollInterval", () => {
     expect(pollInterval([pend(1)], [live(1, { status: "COMPLETED" })], 5000)).toBe(POLL_IDLE_MS);
     expect(pollInterval([], [live(1)], 5000)).toBe(POLL_IDLE_MS);
   });
+  it("with the Library open, is 5 s while any transfer runs, the app's or not", () => {
+    expect(pollInterval([], [live(1)], 5000, true)).toBe(POLL_RUNNING_MS);
+    expect(pollInterval([], [live(1, { status: "SEEDING" })], 5000, true)).toBe(POLL_IDLE_MS);
+  });
   it("counts one just sent that put.io doesn't list yet", () => {
     expect(pollInterval([pend(1, { addedAt: 1000 })], [], 1000 + 30_000)).toBe(POLL_RUNNING_MS);
     expect(pollInterval([pend(1, { addedAt: 1000 })], [], 1000 + 120_000)).toBe(POLL_IDLE_MS);
@@ -189,5 +193,40 @@ describe("seasonMark", () => {
   it("is nothing otherwise (a finished or failed episode download doesn't count)", () => {
     expect(seasonMark([pend(2, { season: 3, episode: 1 })], [live(2, { status: "ERROR" })], 7, 3, false)).toBeUndefined();
     expect(seasonMark([], [], 7, 3, false)).toBeUndefined();
+  });
+});
+
+describe("accountKey", () => {
+  it("is the same for the same token and differs between accounts, without the token in it", () => {
+    expect(accountKey("token-a")).toBe(accountKey("token-a"));
+    expect(accountKey("token-a")).not.toBe(accountKey("token-b"));
+    expect(accountKey("token-a")).not.toContain("token");
+    expect(accountKey(undefined)).toBe("signed-out");
+  });
+});
+
+describe("airedEpisodes", () => {
+  const today = "2026-12-09";
+  it("takes the loaded episode list: aired today or earlier, or with no date", () => {
+    const episodes = [{ number: 1, airDate: "2026-01-01" }, { number: 2, airDate: today }, { number: 3 }, { number: 4, airDate: "2027-01-01" }];
+    expect(airedEpisodes(3, { episodes, today })).toEqual([1, 2, 3]);
+  });
+  it("else uses TMDB's last aired episode and the season's episode count", () => {
+    const lastAired = { season: 3, episode: 4 };
+    expect(airedEpisodes(2, { episodeCount: 8, lastAired, today })).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(airedEpisodes(3, { episodeCount: 10, lastAired, today })).toEqual([1, 2, 3, 4]);
+    expect(airedEpisodes(4, { episodeCount: 10, lastAired, today })).toEqual([]);
+  });
+  it("counts every episode when TMDB says nothing aired-wise", () => {
+    expect(airedEpisodes(2, { episodeCount: 3, today })).toEqual([1, 2, 3]);
+    expect(airedEpisodes(2, { today })).toEqual([]);
+  });
+});
+
+describe("wholeSeasonInPutio", () => {
+  it("needs every aired episode, and at least one", () => {
+    expect(wholeSeasonInPutio([1, 2, 3, 9], [1, 2, 3])).toBe(true);
+    expect(wholeSeasonInPutio([1, 3], [1, 2, 3])).toBe(false);
+    expect(wholeSeasonInPutio([1], [])).toBe(false);
   });
 });

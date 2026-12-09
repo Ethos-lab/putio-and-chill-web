@@ -20,7 +20,7 @@ import { pendingTransfers, savePendingTransfers, type PendingTransfer } from "..
 import { isDone, isFailed, statusText } from "../lib/transfers";
 import { refreshLibrary, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
 import { usePutio } from "../state/session";
-import { useTransfers } from "../state/transfers";
+import { useEveryTransfer, useTransfers } from "../state/transfers";
 
 type Filter = "all" | "movie" | "tv" | "other";
 
@@ -151,6 +151,8 @@ function Transfers() {
   const toast = useToast();
   const client = useQueryClient();
   const transfers = useTransfers();
+  // Fresh when the Library opens; every 5 s while anything downloads.
+  useEveryTransfer();
   const { pending, stalled } = transfers;
   const bad = badReleases();
 

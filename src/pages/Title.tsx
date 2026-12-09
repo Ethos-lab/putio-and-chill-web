@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { image, tmdb, type Episode, type MediaKind, type TitleDetail } from "../api/tmdb";
@@ -12,7 +12,7 @@ import { badReleases } from "../lib/badReleases";
 import { isFakeTransfer } from "../lib/fakeDownloads";
 import type { LibraryEntry } from "../lib/library";
 import { settledPacks } from "../lib/seasonPack";
-import { episodeMark, markFor, seasonMark, seasonTransfer, statusText, transferFor, type MarkState } from "../lib/transfers";
+import { airedEpisodes, episodeMark, markFor, seasonMark, seasonTransfer, statusText, transferFor, wholeSeasonInPutio, type MarkState } from "../lib/transfers";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList } from "../state/hooks";
 import { useTransfers } from "../state/transfers";
@@ -145,20 +145,23 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
     document.getElementById(`episode-${askedEpisode}`)?.scrollIntoView({ block: "center" });
   }, [askedEpisode, asked, season, episodes.data]);
   const inSeason = lib.matching(item.tmdbID, season);
-  const aired = (episodes.data ?? []).filter((e) => !e.airDate || e.airDate <= new Date().toISOString().slice(0, 10));
-  const haveAll = aired.length > 0 && aired.every((e) => inSeason.some((f) => f.match?.episode === e.number));
+  // One rule for every season: each aired episode is in put.io. The shown season's episode list says what aired
+  // (another's when loaded before), else TMDB's last aired episode and the season's episode count.
+  const queryClient = useQueryClient();
+  const today = new Date().toISOString().slice(0, 10);
+  const wholeSeason = (n: number) => {
+    const list = n === season ? episodes.data : queryClient.getQueryData<Episode[]>(["season", item.tmdbID, n]);
+    const aired = airedEpisodes(n, { episodes: list, episodeCount: detail.seasons.find((s) => s.number === n)?.episodeCount, lastAired: detail.lastEpisode, today });
+    const have = lib.matching(item.tmdbID, n).flatMap((f) => (f.match?.episode !== undefined ? [f.match.episode] : []));
+    return wholeSeasonInPutio(have, aired);
+  };
+  const haveAll = wholeSeason(season);
   const best = Math.max(...(episodes.data ?? []).map((e) => e.rating ?? 0));
   const target: GetTarget = { item, imdbID: detail.imdbID, season };
   // Marks: where each season and episode is with put.io.
   const { live, pending, stalled } = useTransfers();
   const packs = settledPacks();
   const bad = badReleases();
-  // The season shown: every aired episode in put.io; another: as many episodes as TMDB lists.
-  const wholeSeason = (n: number) => {
-    if (n === season) return haveAll;
-    const count = detail.seasons.find((s) => s.number === n)?.episodeCount ?? 0;
-    return count > 0 && new Set(lib.matching(item.tmdbID, n).flatMap((f) => (f.match?.episode !== undefined ? [f.match.episode] : []))).size >= count;
-  };
   const seasonMarks = new Map(detail.seasons.map((s) => [s.number, seasonMark(pending, live, item.tmdbID, s.number, wholeSeason(s.number), stalled)]));
   const optionText = (n: number, name: string) => {
     const mark = seasonMarks.get(n);

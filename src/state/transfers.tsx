@@ -1,14 +1,14 @@
-/** The app's one transfer watcher: put.io's transfer list, read every 5 s while a download the app sent is running
- * and every 60 s otherwise (signed in only). Finished downloads the app sent are looked through once (a fake is
+/** The app's one transfer watcher: put.io's transfer list (cached per account), read every 5 s while a download the
+ * app sent is running (with the Library open, any transfer) and every 60 s otherwise (signed in only). Finished downloads the app sent are looked through once (a fake is
  * removed) and season and episode downloads are settled, whichever page is open. Marks read it with useTransfers. */
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PutioTransfer } from "../api/putio";
 import { normalizeHash } from "../api/sources/magnet";
 import { badReleases } from "../lib/badReleases";
 import { fakeMessage, isFakeTransfer, reviewFinishedDownload } from "../lib/fakeDownloads";
 import { pendingTransfers, type PendingTransfer } from "../lib/smartGet";
-import { isDone, pollInterval, stallStep, type StallState } from "../lib/transfers";
+import { accountKey, isDone, pollInterval, stallStep, type StallState } from "../lib/transfers";
 import { refreshLibrary, settlePacks, useToast } from "./hooks";
 import { useSession } from "./session";
 
@@ -37,14 +37,30 @@ export function useTransfers(): Transfers {
   return useSyncExternalStore(subscribe, () => current);
 }
 
+/** Pages showing every transfer (the Library) while mounted. */
+let watchingAll = 0;
+
+/** For the Library: reads put.io's list when it opens, and every 5 s while any transfer runs (not only the app's). */
+export function useEveryTransfer() {
+  const client = useQueryClient();
+  useEffect(() => {
+    watchingAll += 1;
+    // A fresh read; the poll that follows picks the faster pace.
+    void client.invalidateQueries({ queryKey: ["transfers"] });
+    return () => { watchingAll -= 1; };
+  }, [client]);
+}
+
 export function TransfersProvider({ children }: { children: ReactNode }) {
-  const { putio } = useSession();
+  const { putio, putioToken } = useSession();
   const toast = useToast();
+  // One cache entry per account: another account never sees this one's list (invalidating ["transfers"] hits it).
+  const account = accountKey(putioToken);
   const transfers = useQuery({
-    queryKey: ["transfers"],
+    queryKey: ["transfers", account],
     queryFn: () => putio!.transfers(),
     enabled: Boolean(putio),
-    refetchInterval: (query) => pollInterval(pendingTransfers(), query.state.data ?? [], Date.now()),
+    refetchInterval: (query) => pollInterval(pendingTransfers(), query.state.data ?? [], Date.now(), watchingAll > 0),
   });
   const data = putio ? transfers.data : undefined;
   const finished = useRef(new Set<number>());
@@ -58,13 +74,12 @@ export function TransfersProvider({ children }: { children: ReactNode }) {
   // Bumped when a review or a settle changes what the marks and the Library show.
   const [reviews, setReviews] = useState(0);
 
-  // Signing out forgets what was seen, so another account starts afresh.
-  useEffect(() => {
-    if (putio) return;
+  // Another account (or signing out) forgets what was seen, so finished ids of one never count for the other.
+  useEffect(() => () => {
     [finished, reviewing, reviewed, genuine].forEach((r) => r.current.clear());
     doneSince.current.clear();
     stalls.current.clear();
-  }, [putio]);
+  }, [account]);
 
   // A transfer that finishes adds files: read the library again (once per transfer).
   useEffect(() => {

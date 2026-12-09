@@ -48,6 +48,8 @@ export interface TitleDetail {
   trailerKey?: string;
   recommendations: CatalogItem[];
   nextEpisode?: { season: number; episode: number; name: string; airDate?: string };
+  /** The latest episode that aired (shows). */
+  lastEpisode?: { season: number; episode: number };
   numberOfSeasons?: number;
 }
 
@@ -125,6 +127,7 @@ export const tmdb = {
       videos?: { results?: { key: string; site: string; type: string }[] };
       recommendations?: { results: RawItem[] };
       next_episode_to_air?: { season_number: number; episode_number: number; name: string; air_date?: string } | null;
+      last_episode_to_air?: { season_number: number; episode_number: number } | null;
       number_of_seasons?: number;
     }>(`${kind}/${id}`, { append_to_response: "credits,videos,external_ids,recommendations" });
     const directors = (raw.credits?.crew ?? []).filter((c) => c.job === "Director" || c.job === "Creator").slice(0, 2);
@@ -143,6 +146,7 @@ export const tmdb = {
       nextEpisode: raw.next_episode_to_air
         ? { season: raw.next_episode_to_air.season_number, episode: raw.next_episode_to_air.episode_number, name: raw.next_episode_to_air.name, airDate: raw.next_episode_to_air.air_date }
         : undefined,
+      lastEpisode: raw.last_episode_to_air ? { season: raw.last_episode_to_air.season_number, episode: raw.last_episode_to_air.episode_number } : undefined,
       numberOfSeasons: raw.number_of_seasons,
     };
   },
