@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { PutioClient } from "../api/putio";
-import { library } from "../lib/library";
-import { clearSourcesFile, startSourcesFileLoader } from "../lib/sourcesFile";
+import { forgetAccount } from "../lib/signOut";
+import { startSourcesFileLoader } from "../lib/sourcesFile";
 import { keys, readString, writeString } from "../lib/storage";
 
 interface Session {
@@ -26,9 +26,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
   const signOut = useCallback(() => {
     setPutioToken(null);
-    // Another account must never see this one's library.
-    library.clear();
-    clearSourcesFile();
+    // Another account must never see this one's library, sources or sent downloads.
+    forgetAccount();
   }, [setPutioToken]);
 
   // Reads the user's search-sources.json while a put.io token exists.

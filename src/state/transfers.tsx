@@ -106,8 +106,11 @@ export function TransfersProvider({ children }: { children: ReactNode }) {
       if (!p || reviewed.current.has(t.id) || reviewing.current.has(t.id) || isFakeTransfer(t, p, bad)) continue;
       if (!doneSince.current.has(t.id)) doneSince.current.set(t.id, Date.now());
       reviewing.current.add(t.id);
+      const started = account;
       void reviewFinishedDownload(putio, t, p, doneSince.current.get(t.id)!).then((result) => {
         reviewing.current.delete(t.id);
+        // Signed out or into another account meanwhile: the old client must not read into the new library.
+        if (accountNow.current !== started) return;
         if (result === "wait") return;
         reviewed.current.add(t.id);
         if (result === "ok") genuine.current.add(t.id);
@@ -118,6 +121,8 @@ export function TransfersProvider({ children }: { children: ReactNode }) {
         setReviews((n) => n + 1);
       });
     }
+    // `account` changes with `putio`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, putio, toast]);
 
   useEffect(() => {
@@ -125,7 +130,8 @@ export function TransfersProvider({ children }: { children: ReactNode }) {
     const pending = pendingTransfers();
     const items = data.filter((t) => genuine.current.has(t.id))
       .flatMap((t) => { const p = pending.find((x) => x.transferID === t.id); return p ? [{ transfer: t, pending: p }] : []; });
-    if (items.length) void settlePacks(putio, items, toast).then((n) => { if (n) setReviews((x) => x + 1); });
+    const started = account;
+    if (items.length) void settlePacks(putio, items, toast, () => accountNow.current === started).then((n) => { if (n) setReviews((x) => x + 1); });
     // Reviews and every poll (a failed read tries again) drive this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transfers.dataUpdatedAt, reviews, putio]);

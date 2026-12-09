@@ -34,6 +34,9 @@ const lastSourceErrors = new Map<SourceID, string>();
 
 export const lastSourceError = (id: SourceID): string | undefined => lastSourceErrors.get(id);
 
+/** Sign-out: another account's sources aren't these. */
+export const clearLastSourceErrors = () => lastSourceErrors.clear();
+
 export interface SourceFailure { source: SourceID; message: string }
 
 export interface ReleaseSnapshot {

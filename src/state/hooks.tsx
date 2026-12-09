@@ -59,10 +59,11 @@ export function refreshLibrary(putio: NonNullable<ReturnType<typeof useSession>[
 }
 
 /** Settles finished season and episode downloads the app sent, each once (lib/seasonPack.ts): packs go into the
- * library under their show, with one library read per call, and a pack without its episode says so. */
-export function settlePacks(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, items: { transfer: { id: number; file_id?: number; name?: string }; pending: PendingTransfer }[], toast: (message: string) => void) {
+ * library under their show, with one library read per call, and a pack without its episode says so. `stillCurrent`:
+ * the account that asked is still signed in. */
+export function settlePacks(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, items: { transfer: { id: number; file_id?: number; name?: string }; pending: PendingTransfer }[], toast: (message: string) => void, stillCurrent: () => boolean) {
   return settleFinishedPacks(items, {
-    putio, toast,
+    putio, toast, stillCurrent,
     recordPack: (folder, show) => library.recordPack(folder, show),
     refresh: () => void refreshLibrary(putio, true),
   });

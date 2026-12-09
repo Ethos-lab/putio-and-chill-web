@@ -110,6 +110,9 @@ export interface PackSettleDeps {
   /** Reads the library again (once per call, when anything was recorded). */
   refresh: () => void;
   toast: (message: string) => void;
+  /** The account that asked is still signed in (default: yes). After a switch nothing is recorded or read again: the
+   * old client would put the old account's files into the new one's library. */
+  stillCurrent?: () => boolean;
 }
 
 /** Settles finished downloads the app sent for a TV season or episode, each once (kept across loads): a pack's
@@ -119,6 +122,7 @@ export async function settleFinishedPacks(items: { transfer: { id: number; file_
   const done = settledPacks();
   const todo = items.filter(({ transfer: t, pending: p }) => t.file_id && p.kind === "tv" && p.season !== undefined && !(t.id in done) && !settling.has(t.id));
   todo.forEach(({ transfer }) => settling.add(transfer.id));
+  const stillCurrent = deps.stillCurrent ?? (() => true);
   let recorded = false;
   let settled = 0;
   for (const { transfer: t, pending: p } of todo) {
@@ -130,12 +134,13 @@ export async function settleFinishedPacks(items: { transfer: { id: number; file_
     } finally {
       settling.delete(t.id);
     }
+    if (!stillCurrent()) continue;
     saveSettled(t.id, play);
     settled += 1;
     if (play.kind === "notPack") continue;
     if (p.tmdbID > 0 && deps.recordPack({ id: t.file_id!, name: t.name ?? p.title }, p)) recorded = true;
     if (play.kind === "missing") deps.toast(play.message);
   }
-  if (recorded) deps.refresh();
+  if (recorded && stillCurrent()) deps.refresh();
   return settled;
 }

@@ -118,6 +118,8 @@ async function handle(t: PutioTransfer, p: PendingTransfer, deps: ReplaceDeps, f
   const known = new Set(entries.map((e) => e.id));
   if (!listed.every((id) => known.has(id))) {
     // The library was read before the download finished: read it again, and act once it shows the new files.
+    // Not after a switch to another account: the old client would read the old account into the new one's library.
+    if (!deps.stillCurrent()) return wait;
     if (!refreshAsked.has(t.id)) { refreshAsked.add(t.id); deps.refresh(); }
     return wait;
   }

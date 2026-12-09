@@ -10,7 +10,7 @@ import type { ReleaseSnapshot } from "../api/sources";
 import { explain, userMessage, type NoMatchReason } from "./getReasons";
 import type { GetTarget } from "./releaseQuery";
 import { isDiscImage, type ReleaseRejection } from "./releaseSafety";
-import { readJSON, writeJSON } from "./storage";
+import { readJSON, writeJSON, writeString } from "./storage";
 import { bytes } from "./format";
 import { normalizeHash } from "../api/sources/magnet";
 import { hashOf, isFailed, isDone, isRunning } from "./transfers";
@@ -120,6 +120,8 @@ export interface PendingTransfer {
 const PENDING_KEY = "pc.transfers.v1";
 export const pendingTransfers = (): PendingTransfer[] => readJSON<PendingTransfer[]>(PENDING_KEY, []);
 export const savePendingTransfers = (list: PendingTransfer[]) => writeJSON(PENDING_KEY, list);
+/** Sign-out: the next account starts with none. */
+export const clearPendingTransfers = () => writeString(PENDING_KEY, null);
 
 /** put.io already has this version: running (`downloading`) or finished (`inPutio`). */
 export class AlreadyAdded extends Error {

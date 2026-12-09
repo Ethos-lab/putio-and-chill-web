@@ -128,6 +128,14 @@ describe("settleFinishedPacks", () => {
     expect(again.calls).toMatchObject({ file: 0, recorded: 0, refresh: 0, toasts: [] });
   });
 
+  it("after a switch to another account, records nothing and doesn't read the library again", async () => {
+    const { settleFinishedPacks, settledPacks } = await import("./seasonPack");
+    const { deps, calls } = setup();
+    expect(await settleFinishedPacks([{ transfer: { ...transfer, id: 60 }, pending: { ...pending, transferID: 60 } }], { ...deps, stillCurrent: () => false })).toBe(0);
+    expect(calls).toMatchObject({ recorded: 0, refresh: 0, toasts: [] });
+    expect(settledPacks()[60]).toBeUndefined();
+  });
+
   it("never replaces a match choice already made for the folder", async () => {
     const { settleFinishedPacks } = await import("./seasonPack");
     const { deps, calls } = setup(new Set([600]));

@@ -85,6 +85,15 @@ describe("replaceOldVersions", () => {
     expect(on.log.deleted).toEqual([]);
   });
 
+  it("after a switch to another account, the old account's library isn't read again", async () => {
+    const other = { ...dune, transferID: 502 };
+    const { deps, log, setEntries } = rig({ stillCurrent: () => false, tracked: () => [{ pending: other, transfer: { ...done, id: 502 } }] });
+    setEntries([entry(111, 11, movie(1))]);
+    expect(await replaceOldVersions([{ transfer: { ...done, id: 502 }, pending: other }], deps)).toBe(0);
+    expect(log.refreshed).toBe(0);
+    expect(log.deleted).toEqual([]);
+  });
+
   it("waits while the library doesn't know the new files: reads it again, deletes nothing", async () => {
     const { deps, log, setEntries } = rig();
     setEntries([entry(111, 11, movie(1))]);
