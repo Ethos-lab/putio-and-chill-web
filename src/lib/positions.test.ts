@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceSave, mergePosition, putioRead, type Position } from "./positions";
+import { carriedPosition, deviceSave, mergePosition, putioRead, type Position } from "./positions";
 
 describe("mergePosition (newest wins, as in the native apps)", () => {
   const synced = (seconds: number, at: number, watchedAt?: number): Position => ({ seconds, at, source: "device", watchedAt, pending: false });
@@ -32,5 +32,22 @@ describe("mergePosition (newest wins, as in the native apps)", () => {
 
   it("finished elsewhere (0) replaces a synced position", () => {
     expect(mergePosition(synced(300, 20, 20), putioRead(0, 30))).toMatchObject({ seconds: 0, source: "putio" });
+  });
+});
+
+describe("carriedPosition (Keep one version)", () => {
+  it("the new copy takes the old one's position, pending for put.io, watched when the old one was", () => {
+    expect(carriedPosition(putioRead(1200, 50, 40), undefined, 100)).toEqual({ seconds: 1200, at: 100, source: "device", watchedAt: 40, pending: true });
+    expect(carriedPosition(deviceSave(600, 60), undefined, 100)).toMatchObject({ seconds: 600, watchedAt: 60, pending: true });
+  });
+  it("a new copy watched later keeps its own", () => {
+    expect(carriedPosition(putioRead(1200, 50, 40), deviceSave(30, 80), 100)).toBeUndefined();
+  });
+  it("an older position on the new copy is replaced", () => {
+    expect(carriedPosition(deviceSave(1200, 80), putioRead(30, 20, 20), 100)).toMatchObject({ seconds: 1200 });
+  });
+  it("nothing to carry from a copy never started", () => {
+    expect(carriedPosition(undefined, undefined, 100)).toBeUndefined();
+    expect(carriedPosition(putioRead(0, 50), undefined, 100)).toBeUndefined();
   });
 });

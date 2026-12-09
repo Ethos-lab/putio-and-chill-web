@@ -3,11 +3,14 @@ import { createContext, useCallback, useContext, useEffect, useState, useSyncExt
 import { tmdb, type CatalogItem, type MediaKind } from "../api/tmdb";
 import { library, type LibraryEntry } from "../lib/library";
 import { libraryScope } from "../lib/libraryScope";
+import { playingFileID } from "../lib/nowPlaying";
 import { settleFinishedPacks } from "../lib/seasonPack";
 import type { PendingTransfer } from "../lib/smartGet";
 import { positionSync } from "../lib/positionSync";
 import { loadSettings, useSettings } from "../lib/settings";
 import { keys, readJSON, writeJSON } from "../lib/storage";
+import { placesFrom, replaceOldVersions } from "../lib/versionReplacer";
+import type { PutioTransfer } from "../api/putio";
 import { mergeOldFoldersOnce } from "./oldFolderMerge";
 import { useSession } from "./session";
 
@@ -60,6 +63,24 @@ export function settlePacks(putio: NonNullable<ReturnType<typeof useSession>["pu
   return settleFinishedPacks(items, {
     putio, toast,
     recordPack: (folder, show) => library.recordPack(folder, show),
+    refresh: () => void refreshLibrary(putio, true),
+  });
+}
+
+/** Keep one version (lib/versionReplacer.ts): once a finished download the app sent is in the library, its old copies
+ * go to put.io's Trash (each transfer once), their watch state carried over. `stillCurrent`: the account that asked
+ * is still signed in. */
+export function replaceVersions(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, items: { transfer: PutioTransfer; pending: PendingTransfer }[], toast: (message: string) => void, stillCurrent: () => boolean) {
+  return replaceOldVersions(items, {
+    putio, toast, stillCurrent,
+    keepOneVersion: () => loadSettings().keepOneVersion,
+    entries: () => library.entries,
+    isRefreshing: () => library.isRefreshing,
+    places: () => placesFrom(library.folderTree, loadSettings()),
+    playingFileID,
+    carry: (from, to) => library.carryWatchState(from, to),
+    forget: (ids) => library.forget(ids),
+    sendPositions: () => void positionSync.sendPending(putio),
     refresh: () => void refreshLibrary(putio, true),
   });
 }

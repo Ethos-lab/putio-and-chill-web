@@ -6,7 +6,7 @@ import type { MediaKind } from "../api/tmdb";
 import { includesTopLevelFolder, scopeSignature, standardScope, type LibraryScope } from "./libraryScope";
 import { folderChain, noOverrides, overrideFor, withOverride, withoutOverrides, type FixMatchTarget, type MatchOverride, type MatchOverrides } from "./matchOverrides";
 import { normalizeTitle, pickMatch, pickShow } from "./matcher";
-import { deviceSave, mergePosition, putioRead, samePosition, type Position } from "./positions";
+import { carriedPosition, deviceSave, lastWatched, mergePosition, putioRead, samePosition, type Position } from "./positions";
 import { parseReleaseName } from "./releaseName";
 import { keys, readJSON, writeJSON } from "./storage";
 import { markAfter, STARTED_SECONDS } from "./watched";
@@ -49,6 +49,8 @@ interface Snapshot {
   progress?: Record<string, number>;
   /** Folder id → the folder it's in, for the folders the walk read (Fix Match by folder). */
   folders?: Record<string, number>;
+  /** Folder id → its name, for the same folders (Keep one version finds a video's download). */
+  folderNames?: Record<string, string>;
 }
 
 /** A Continue Watching card before Up Next is worked out: a video to resume, or a show whose latest episode was
@@ -144,6 +146,10 @@ export class LibraryIndex {
 
   get entries(): LibraryEntry[] { return this.snapshot.entries; }
   get updatedAt(): number { return this.snapshot.updatedAt; }
+  /** The folders the last walk read: id → the folder it's in (0: the top of put.io), and their names. */
+  get folderTree(): { parents: Record<number, number>; names: Record<number, string> } {
+    return { parents: this.snapshot.folders ?? {}, names: this.snapshot.folderNames ?? {} };
+  }
   isStale(maxAgeMs = 15 * 60_000) { return Date.now() - this.snapshot.updatedAt > maxAgeMs; }
   /** The entries were read with a different scope (an older build, or a folder picked since): read put.io again. */
   needsRescan(scope: LibraryScope) { return this.snapshot.updatedAt > 0 && this.snapshot.scope !== scopeSignature(scope); }
@@ -309,6 +315,16 @@ export class LibraryIndex {
     return Object.fromEntries(old.map(([id, seconds]) => [id, { seconds, at: this.snapshot.updatedAt, source: "device", pending: false } satisfies Position]));
   }
 
+  /** Keep one version: the new copy `to` takes a later position and the watched mark of the old copy `from` (pending,
+   * so put.io gets it); a new copy watched at or after them keeps its own. */
+  carryWatchState(from: number, to: number, now = Date.now()) {
+    const mark = this.watched[from];
+    const mine = lastWatched(this.positions[to]);
+    const carried = carriedPosition(this.positions[from], this.positions[to], now);
+    if (carried) this.setPosition(to, carried);
+    if (mark !== undefined && this.watched[to] === undefined && !(mine !== undefined && mine >= mark)) this.setMark(to, mark);
+  }
+
   forget(ids: number[]) {
     const gone = new Set(ids);
     this.snapshot = { ...this.snapshot, entries: this.entries.filter((e) => !gone.has(e.id)) };
@@ -354,8 +370,9 @@ export class LibraryIndex {
     this.emit();
     let videos: Awaited<ReturnType<LibraryIndex["walk"]>>;
     const folders: Record<string, number> = {};
+    const folderNames: Record<string, string> = {};
     try {
-      videos = await this.walk(putio, scope, folders);
+      videos = await this.walk(putio, scope, folders, folderNames);
     } catch {
       return; // put.io couldn't be read: keep the library from last time.
     }
@@ -379,7 +396,7 @@ export class LibraryIndex {
     await Promise.all(Array.from({ length: 4 }, worker));
     this.notePositionsFromList(entries, startedAt, refreshedBefore);
     // A Fix Match made while this update ran wins too.
-    this.snapshot = { entries: this.withOverrides(entries, folders), updatedAt: Date.now(), scope: scopeSignature(scope), folders };
+    this.snapshot = { entries: this.withOverrides(entries, folders), updatedAt: Date.now(), scope: scopeSignature(scope), folders, folderNames };
     writeJSON(keys.library, this.snapshot);
     writeJSON(keys.matches, this.matches);
   }
@@ -407,7 +424,7 @@ export class LibraryIndex {
 
   /** Breadth-first through what `scope` covers: the top of put.io (its loose videos and in-scope folders), everything
    * below those, and the folders picked in Settings. */
-  async walk(putio: Pick<PutioClient, "list">, scope: LibraryScope = standardScope, folders: Record<string, number> = {}) {
+  async walk(putio: Pick<PutioClient, "list">, scope: LibraryScope = standardScope, folders: Record<string, number> = {}, names: Record<string, string> = {}) {
     const found: { file: PutioFile; folder?: string; grandparent?: string }[] = [];
     let queue: { id: number; name?: string; parentName?: string }[] = [
       { id: 0 },
@@ -430,6 +447,7 @@ export class LibraryIndex {
             if (reads && !queued.has(file.id)) {
               queued.add(file.id);
               folders[file.id] = batch[i].id;
+              names[file.id] = file.name;
               queue.push({ id: file.id, name: file.name, parentName: batch[i].name });
             }
           } else if (isVideo(file) && !/\bsample\b/i.test(file.name) && !seen.has(file.id)) {

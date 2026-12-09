@@ -13,7 +13,8 @@ import { isDiscImage, type ReleaseRejection } from "./releaseSafety";
 import { readJSON, writeJSON } from "./storage";
 import { bytes } from "./format";
 import { normalizeHash } from "../api/sources/magnet";
-import { hashOf, isFailed, isDone } from "./transfers";
+import { hashOf, isFailed, isDone, isRunning } from "./transfers";
+import { transfersToCancel, type Coverage } from "./versionReplacer";
 
 /** The preferred quality with the most seeders; else the nearest lower one; else the nearest higher one; unknown
  * quality last. Never a camera recording, never one bigger than the size cap (unknown sizes are allowed), never a
@@ -50,6 +51,8 @@ export async function pickCheckedRelease(
 }
 
 type FolderSettings = Pick<AppSettings, "moviesFolder" | "tvFolder" | "seasonFolders">;
+/** What a send reads from the settings: the folders, and Keep one version (off when not given). */
+type SendSettings = FolderSettings & Partial<Pick<AppSettings, "keepOneVersion">>;
 
 export const defaultMoviesPath: string[] = [defaultFolders.movies];
 export const defaultTVPath: string[] = [defaultFolders.tv];
@@ -128,13 +131,41 @@ export class GetRefused extends Error {
 }
 
 /** Throws `AlreadyAdded` when put.io has a transfer with this info-hash (or one followed here with it): running or
- * finished. A failed one doesn't count. A transfer list that can't be read means no check. */
-export async function checkAlreadyAdded(putio: Pick<PutioClient, "transfers">, hash: string | undefined, tracked: PendingTransfer[]): Promise<void> {
+ * finished. A failed one doesn't count. A transfer list that can't be read means no check. Returns the list it read
+ * (undefined when it read none). */
+export async function checkAlreadyAdded(putio: Pick<PutioClient, "transfers">, hash: string | undefined, tracked: PendingTransfer[]): Promise<PutioTransfer[] | undefined> {
   const want = normalizeHash(hash);
-  if (!want) return;
+  if (!want) return undefined;
   let list: PutioTransfer[];
-  try { list = await putio.transfers(); } catch { return; }
+  try { list = await putio.transfers(); } catch { return undefined; }
   throwIfListed(list, want, tracked);
+  return list;
+}
+
+/** Keep one version, as a Get is sent: the running downloads the app follows that `target` replaces are cancelled,
+ * and anything they saved so far is deleted; they are no longer followed. `live` is put.io's transfer list, read
+ * just now; without it nothing is cancelled (a finished download must never be taken for a running one). A cancel
+ * put.io refuses leaves that download as it is. Returns the transfers cancelled. */
+export async function cancelReplaced(putio: Pick<PutioClient, "cancelTransfers" | "deleteFiles">, target: Coverage, live: PutioTransfer[] | undefined): Promise<number[]> {
+  if (!live) return [];
+  const running = pendingTransfers().filter((p) => live.some((t) => t.id === p.transferID && isRunning(t)));
+  const cancelled: number[] = [];
+  for (const p of transfersToCancel(target, running)) {
+    const t = live.find((x) => x.id === p.transferID)!;
+    try {
+      await putio.cancelTransfers([t.id]);
+    } catch (error) {
+      console.warn(`Keep one version: couldn't cancel transfer ${t.id}`, error);
+      continue;
+    }
+    cancelled.push(t.id);
+    // What it saved so far (never the folder it was saving into).
+    if (t.file_id && t.file_id !== t.save_parent_id) {
+      await putio.deleteFiles([t.file_id]).catch((error) => console.warn(`Keep one version: couldn't delete the partial download ${t.file_id}`, error));
+    }
+  }
+  if (cancelled.length) savePendingTransfers(pendingTransfers().filter((p) => !cancelled.includes(p.transferID)));
+  return cancelled;
 }
 
 function throwIfListed(list: PutioTransfer[], want: string, tracked: PendingTransfer[]): void {
@@ -148,13 +179,14 @@ export async function sendToPutio(
   putio: PutioClient,
   release: Release,
   target: Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt">,
-  folders: FolderSettings = loadSettings(),
+  folders: SendSettings = loadSettings(),
 ): Promise<PutioTransfer> {
   const { rootID, path } = destination(folders, target.kind, target.title, target.season);
   const hash = hashOf(release.link) ?? normalizeHash(release.infoHash);
   const tracked = pendingTransfers();
+  let live: PutioTransfer[] | undefined;
   try {
-    await checkAlreadyAdded(putio, hash, tracked);
+    live = await checkAlreadyAdded(putio, hash, tracked);
   } catch (error) {
     follow(error, tracked, target, release, hash);
     throw error;
@@ -168,6 +200,13 @@ export async function sendToPutio(
       throw new Error(`The ${target.kind === "tv" ? "TV" : "Movies"} folder picked in Settings is gone. Pick another in Settings → put.io Folders.`);
     }
     throw error;
+  }
+  // The space check (the page, before sending) and the already-added check passed: the old version still
+  // downloading goes now, right before the new one is added.
+  if (folders.keepOneVersion === true) {
+    // The already-added check read the list unless the release has no hash (a failed read isn't tried again).
+    if (!live && !normalizeHash(hash)) live = await putio.transfers().catch(() => undefined);
+    await cancelReplaced(putio, target, live);
   }
   let transfer: PutioTransfer;
   try {

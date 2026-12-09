@@ -55,6 +55,15 @@ describe("LibraryIndex", () => {
     expect(index.continueWatching().map((e) => e.id)).toEqual([2, 1]);
   });
 
+  it("keeps the folders it read, with their names, so a video's download can be found", async () => {
+    const index = new LibraryIndex();
+    await index.refresh(putio, search);
+    expect(index.folderTree.parents[10]).toBe(9);
+    expect(index.folderTree.parents[9]).toBe(0);
+    expect(index.folderTree.names[10]).toBe("Severance.S02.1080p");
+    expect(new LibraryIndex().folderTree.names[9]).toBe("TV Series");
+  });
+
   it("records every episode of a finished season pack for the show it was sent for", async () => {
     const packTree: Record<number, PutioFile[]> = {
       0: [{ id: 9, name: "TV Series", file_type: "FOLDER" }],
@@ -196,6 +205,39 @@ describe("watch positions across devices", () => {
     };
   }
   const resume = (index: LibraryIndex, id: number) => index.resumeSeconds(index.entries.find((e) => e.id === id)!);
+
+  it("Keep one version: carries a later position and the watched mark to the new copy, pending for put.io", async () => {
+    const newHeat: LibraryEntry = { ...heat, id: 9 };
+    cachedLibrary([heat, ep4, newHeat]);
+    const index = new LibraryIndex();
+    index.noteProgress(1, 1500);
+    index.noteWatched(2);
+    at(60);
+    index.carryWatchState(1, 9);
+    index.carryWatchState(2, 9 + 100);
+    expect(index.position(9)).toMatchObject({ seconds: 1500, pending: true, watchedAt: T });
+    expect(index.isWatched(109)).toBe(true);
+    expect(index.watchedAt(109)).toBe(index.watchedAt(2));
+    expect(index.pendingPositions()).toContain(9);
+    const putio = fakePutio();
+    await new PositionSync(index, 0).sendPending(putio);
+    expect(putio.positions[9]).toBe(1500);
+  });
+
+  it("Keep one version: a new copy watched after the old one keeps its own state", () => {
+    cachedLibrary();
+    const index = new LibraryIndex();
+    index.noteProgress(1, 1500);
+    at(60);
+    index.noteProgress(9, 40);
+    index.carryWatchState(1, 9);
+    expect(index.position(9)?.seconds).toBe(40);
+    index.noteWatched(2);
+    at(120);
+    index.noteProgress(3, 300);
+    index.carryWatchState(2, 3); // the new copy was started after the old one was watched: kept as it is
+    expect(index.isWatched(3)).toBe(false);
+  });
 
   it("shows a position saved on another device after a foreground check, without reading all of put.io", async () => {
     cachedLibrary();

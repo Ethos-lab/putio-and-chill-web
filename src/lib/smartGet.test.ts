@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PutioError, type PutioFile, type PutioTransfer } from "../api/putio";
 import type { ReleaseSnapshot } from "../api/sources";
 import type { Release } from "../api/sources/types";
 import { parseReleaseName } from "./releaseName";
 import { defaultSettings, withoutOldFolderPicks } from "./settings";
 import type { GetTarget } from "./releaseQuery";
-import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pendingTransfers, pickRelease, seasonDecision, seasonQuestionText, sendToPutio, smartGet, AlreadyAdded, GetRefused, checkAlreadyAdded, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
+import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pendingTransfers, pickRelease, seasonDecision, seasonQuestionText, sendToPutio, savePendingTransfers, smartGet, AlreadyAdded, GetRefused, checkAlreadyAdded, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
 import type { PutioClient } from "../api/putio";
 
 const GB = 1_000_000_000;
@@ -371,5 +371,90 @@ describe("already added", () => {
     const tracked = [{ transferID: 3, infoHash: hex, tmdbID: 1, kind: "movie" as const, title: "x", releaseName: "x", addedAt: 0 }];
     await expect(checkAlreadyAdded(putio, hex, tracked)).rejects.toMatchObject({ state: "downloading" });
     await expect(checkAlreadyAdded(putio, undefined, tracked)).resolves.toBeUndefined();
+  });
+});
+
+describe("keep one version when sending", () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k), clear: () => store.clear(), key: () => null, length: 0,
+    } as Storage;
+  });
+  const hex = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a";
+  const rel = { ...release("Dune.Part.Two.2160p", 9), link: `magnet:?xt=urn:btih:${hex}&dn=x` };
+  const dune = { tmdbID: 5, kind: "movie" as const, title: "Dune" };
+  const settings = { moviesFolder: null, tvFolder: null, seasonFolders: true, keepOneVersion: true };
+  const tracked = (transferID: number, tmdbID: number, kind: "movie" | "tv" = "movie", season?: number, episode?: number) =>
+    ({ transferID, tmdbID, kind, title: "T", season, episode, releaseName: "old", addedAt: 1 });
+  const fake = (live: PutioTransfer[] | (() => Promise<PutioTransfer[]>), fail: { cancel?: boolean } = {}) => {
+    const calls: string[] = [];
+    const client = {
+      list: async () => ({ files: [] }), createFolder: async (name: string) => ({ id: name.length, name, file_type: "FOLDER" }),
+      transfers: async () => { calls.push("transfers"); return typeof live === "function" ? live() : live; },
+      cancelTransfers: async (ids: number[]) => { calls.push(`cancel ${ids}`); if (fail.cancel) throw new Error("offline"); },
+      deleteFiles: async (ids: number[]) => { calls.push(`delete ${ids}`); },
+      addTransfer: async () => { calls.push("add"); return { id: 99 }; },
+    } as unknown as PutioClient;
+    return { client, calls };
+  };
+
+  it("cancels the same title's running download and deletes what it saved, right before sending", async () => {
+    savePendingTransfers([tracked(70, 5), tracked(71, 6)]);
+    const { client, calls } = fake([
+      { id: 70, status: "DOWNLOADING", file_id: 700, save_parent_id: 10 },
+      { id: 71, status: "DOWNLOADING", file_id: 710 },
+    ]);
+    await sendToPutio(client, rel, dune, settings);
+    expect(calls).toEqual(["transfers", "cancel 70", "delete 700", "add"]);
+    expect(pendingTransfers().map((p) => p.transferID)).toEqual([99, 71]);
+  });
+
+  it("turned off, nothing is cancelled", async () => {
+    savePendingTransfers([tracked(70, 5)]);
+    const { client, calls } = fake([{ id: 70, status: "DOWNLOADING", file_id: 700 }]);
+    await sendToPutio(client, rel, dune, { ...settings, keepOneVersion: false });
+    expect(calls).toEqual(["transfers", "add"]);
+    expect(pendingTransfers().map((p) => p.transferID)).toEqual([99, 70]);
+  });
+
+  it("a refused Get cancels nothing", async () => {
+    savePendingTransfers([tracked(70, 5)]);
+    const { client, calls } = fake([{ id: 70, status: "DOWNLOADING", file_id: 700 }, { id: 72, status: "COMPLETED", hash: hex }]);
+    await expect(sendToPutio(client, rel, dune, settings)).rejects.toBeInstanceOf(AlreadyAdded);
+    expect(calls).toEqual(["transfers"]);
+  });
+
+  it("a finished download is never cancelled or deleted, nor a running one it doesn't cover", async () => {
+    savePendingTransfers([tracked(70, 5), tracked(73, 9, "tv", 2)]);
+    const { client, calls } = fake([{ id: 70, status: "COMPLETED", file_id: 700 }, { id: 73, status: "DOWNLOADING", file_id: 730 }]);
+    await sendToPutio(client, rel, dune, settings);
+    await sendToPutio(client, rel, { tmdbID: 9, kind: "tv", title: "Show", season: 2, episode: 3 }, settings);
+    expect(calls.filter((c) => c.startsWith("cancel") || c.startsWith("delete"))).toEqual([]);
+  });
+
+  it("with put.io's transfer list unreadable, nothing is cancelled and the Get still goes", async () => {
+    savePendingTransfers([tracked(70, 5)]);
+    const { client, calls } = fake(async () => { throw new Error("offline"); });
+    await sendToPutio(client, rel, dune, settings);
+    expect(calls).toEqual(["transfers", "add"]);
+  });
+
+  it("a cancel put.io refuses leaves that download as it is", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    savePendingTransfers([tracked(70, 5)]);
+    const { client, calls } = fake([{ id: 70, status: "DOWNLOADING", file_id: 700 }], { cancel: true });
+    await sendToPutio(client, rel, dune, settings);
+    expect(calls).toEqual(["transfers", "cancel 70", "add"]);
+    expect(pendingTransfers().map((p) => p.transferID)).toEqual([99, 70]);
+    warn.mockRestore();
+  });
+
+  it("a release without a hash still reads the list once to cancel", async () => {
+    savePendingTransfers([tracked(70, 5)]);
+    const { client, calls } = fake([{ id: 70, status: "IN_QUEUE" }]);
+    await sendToPutio(client, { ...rel, link: "https://example.com/x.torrent" }, dune, settings);
+    expect(calls).toEqual(["transfers", "cancel 70", "add"]);
   });
 });

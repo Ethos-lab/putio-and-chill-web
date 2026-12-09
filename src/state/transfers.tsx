@@ -9,7 +9,8 @@ import { badReleases } from "../lib/badReleases";
 import { fakeMessage, isFakeTransfer, reviewFinishedDownload } from "../lib/fakeDownloads";
 import { pendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { accountKey, isDone, pollInterval, stallStep, type StallState } from "../lib/transfers";
-import { refreshLibrary, settlePacks, useToast } from "./hooks";
+import { seedReplaced } from "../lib/versionReplacer";
+import { refreshLibrary, replaceVersions, settlePacks, useToast } from "./hooks";
 import { useSession } from "./session";
 
 export interface Transfers {
@@ -56,6 +57,8 @@ export function TransfersProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
   // One cache entry per account: another account never sees this one's list (invalidating ["transfers"] hits it).
   const account = accountKey(putioToken);
+  const accountNow = useRef(account);
+  accountNow.current = account;
   const transfers = useQuery({
     queryKey: ["transfers", account],
     queryFn: () => putio!.transfers(),
@@ -121,6 +124,21 @@ export function TransfersProvider({ children }: { children: ReactNode }) {
       .flatMap((t) => { const p = pending.find((x) => x.transferID === t.id); return p ? [{ transfer: t, pending: p }] : []; });
     if (items.length) void settlePacks(putio, items, toast).then((n) => { if (n) setReviews((x) => x + 1); });
     // Reviews and every poll (a failed read tries again) drive this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transfers.dataUpdatedAt, reviews, putio]);
+
+  // Keep one version: once a genuine finished download is in the library (packs settled first), its old copies go to
+  // put.io's Trash, each once. Guarded by the account it started with: a run ending after a switch acts on nothing.
+  useEffect(() => {
+    if (!putio || !data) return;
+    seedReplaced(data.filter(isDone).map((t) => t.id));
+    const pending = pendingTransfers();
+    const items = data.filter((t) => genuine.current.has(t.id))
+      .flatMap((t) => { const p = pending.find((x) => x.transferID === t.id); return p ? [{ transfer: t, pending: p }] : []; });
+    if (!items.length) return;
+    const started = account;
+    void replaceVersions(putio, items, toast, () => accountNow.current === started).then((n) => { if (n) setReviews((x) => x + 1); });
+    // Reviews, settles and every poll drive this, like the settle above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transfers.dataUpdatedAt, reviews, putio]);
 

@@ -32,3 +32,17 @@ export function mergePosition(current: Position | undefined, incoming: Position)
 
 export const samePosition = (a: Position | undefined, b: Position) =>
   a !== undefined && a.seconds === b.seconds && a.at === b.at && a.source === b.source && a.watchedAt === b.watchedAt && a.pending === b.pending;
+
+/** When a position was last watched: its watchedAt, else when it was known (only for a started one). */
+export const lastWatched = (p: Position | undefined): number | undefined =>
+  p?.watchedAt ?? (p && p.seconds > 0 ? p.at : undefined);
+
+/** Keep one version: the position a new copy takes from the old one it replaces, pending so put.io gets it. Nothing
+ * when the old copy was never started, or the new one was watched at or after it. */
+export function carriedPosition(old: Position | undefined, current: Position | undefined, now: number): Position | undefined {
+  if (!old || old.seconds <= 0) return undefined;
+  const when = old.watchedAt ?? old.at;
+  const mine = lastWatched(current);
+  if (mine !== undefined && mine >= when) return undefined;
+  return { seconds: old.seconds, at: now, source: "device", watchedAt: when, pending: true };
+}

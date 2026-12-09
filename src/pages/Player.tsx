@@ -14,6 +14,7 @@ import { useSubtitles } from "../components/player/useSubtitles";
 import { clock } from "../lib/format";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
+import { notePlaying } from "../lib/nowPlaying";
 import { useSettings } from "../lib/settings";
 import { entryItem, useLibrary } from "../state/hooks";
 import { usePutio } from "../state/session";
@@ -54,6 +55,8 @@ function PlayerScreen({ id }: { id: number }) {
   const lib = useLibrary();
   const entry = lib.entries.find((e) => e.id === id);
   const file = useQuery({ queryKey: ["file", id], queryFn: () => putio.file(id), staleTime: 0 });
+  // Keep one version never deletes the file open here.
+  useEffect(() => notePlaying(id), [id]);
 
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
