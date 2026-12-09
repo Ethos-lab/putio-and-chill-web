@@ -84,6 +84,8 @@ export class PositionSync {
 
   /** Tries twice, a second apart; a save that still fails stays pending for the next chance. */
   private async deliver(putio: StartFromClient, fileID: number): Promise<void> {
+    // Queued while main was active and run after a switch: the position is another profile's now.
+    if (!this.lib.followsSharedWatchState) return;
     const position = this.lib.position(fileID);
     if (!position?.pending) return;
     const put = () => (position.seconds > 0 ? putio.setStartFrom(fileID, position.seconds) : putio.resetStartFrom(fileID));

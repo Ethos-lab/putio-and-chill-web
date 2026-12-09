@@ -51,4 +51,29 @@ describe("PositionSync and profiles", () => {
     expect(index.isFileWatched(1)).toBe(true);
     expect(index.pendingPositions()).toEqual([]);
   });
+
+  it("a send queued while main was active never pushes another profile's position after a switch", async () => {
+    localStorage.setItem("pc.library.v1", JSON.stringify({ entries: [heat], updatedAt: 1, scope: "standard" }));
+    const index = new LibraryIndex();
+    const calls: string[] = [];
+    let release = () => {};
+    const slow = {
+      getStartFrom: async () => 0,
+      setStartFrom: (id: number, seconds: number) => {
+        calls.push(`set ${id} ${seconds}`);
+        // Only the first send waits (until the switch has happened).
+        return calls.length > 1 ? Promise.resolve() : new Promise<void>((resolve) => { release = resolve; });
+      },
+      resetStartFrom: async (id: number) => { calls.push(`reset ${id}`); },
+    };
+    const sync = new PositionSync(index, 0);
+    const first = sync.save(slow, 1, 500, 6000);
+    const second = sync.save(slow, 1, 600, 6000); // Queued behind the first.
+    while (!calls.length) await Promise.resolve(); // The first send is out, waiting for put.io.
+    index.adoptWatchState({ positions: { 1: { seconds: 900, at: 5, source: "device", pending: true } }, hiddenCards: {}, log: [], seen: {} }, false);
+    release();
+    await Promise.all([first, second]);
+    // The first send reads the newest save (600); the queued one, run after the switch, sends nothing.
+    expect(calls).toEqual(["set 1 600"]);
+  });
 });

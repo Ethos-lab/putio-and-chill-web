@@ -626,6 +626,15 @@ describe("seen per title, other devices' plays, files gone, and only main follow
     expect(index.position(5)).toBeUndefined();
   });
 
+  it("a peek from another device at a file watched with no position changes nothing", () => {
+    localStorage.setItem("pc.watched.v1", JSON.stringify({ 1: T }));
+    const index = withLibrary([heat(1)]);
+    at(60_000);
+    index.noteOtherDevices([logged(1, { seconds: 10, at: T + 60_000, watched: false, name: "Heat.1.mkv", tmdbID: 949, kind: "movie" })]);
+    expect(index.position(1)).toBeUndefined();
+    expect(index.isFileWatched(1)).toBe(true);
+  });
+
   it("a profile copy's positions merge like another device's; its marks by title", () => {
     const index = withLibrary([ep(1, 2), ep(2, 2)]);
     index.noteWatched(1);

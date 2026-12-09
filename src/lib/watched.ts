@@ -36,9 +36,10 @@ export function markAfter(mark: number | undefined, previous: Position | undefin
 
 /** Another device's position and whether it was finished there (`finishedAt`, native's), against this file's
  * position and mark (native's `WatchProgress.merged`): a peek at a watched file (under 30 s, not finished) changes
- * nothing; otherwise the newer `at` wins, and its watched state with it. */
-export function mergeOtherDevice(current: Position | undefined, mark: number | undefined, incoming: Position, finishedAt?: number): { position: Position; mark: number | undefined } {
-  if (mark !== undefined && finishedAt === undefined && incoming.seconds < STARTED_SECONDS) return { position: current ?? incoming, mark };
+ * nothing (`position` is the current one, undefined when there is none); otherwise the newer `at` wins, and its watched state with it. */
+export function mergeOtherDevice(current: Position | undefined, mark: number | undefined, incoming: Position, finishedAt?: number): { position: Position | undefined; mark: number | undefined } {
+  // Nothing changes, not even a position where there was none.
+  if (mark !== undefined && finishedAt === undefined && incoming.seconds < STARTED_SECONDS) return { position: current, mark };
   const wins = !current || incoming.at > current.at;
   return { position: mergePosition(current, incoming), mark: wins ? finishedAt : mark };
 }

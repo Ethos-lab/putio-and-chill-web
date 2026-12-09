@@ -64,7 +64,7 @@ export function refreshLibrary(putio: NonNullable<ReturnType<typeof useSession>[
     library.recordTitleMarks();
     await library.confirmGone(putio);
     library.pruneLongGone();
-  }).catch(() => {}); // The returned promise reports a failed update.
+  }).catch((error: unknown) => console.warn("After the library update:", error));
   return refreshed.then(() => {});
 }
 

@@ -421,10 +421,10 @@ export class LibraryIndex {
         if (gone.has(item.fileID)) continue;
         const incoming = otherDevicePosition(item.seconds, item.at, item.at);
         const { position, mark } = mergeOtherDevice(this.positions[item.fileID], this.watched[item.fileID], incoming, item.watched ? item.at : undefined);
-        this.commit(item.fileID, position, mark, { play: true, title: logTitle(item) });
+        if (position) this.commit(item.fileID, position, mark, { play: true, title: logTitle(item) });
         if (item.duration && item.duration > 0 && this.durations[item.fileID] === undefined) {
           this.durations[item.fileID] = item.duration;
-          writeJSON(keys.durations, this.durations);
+          this.dirty.add("durations");
         }
       }
       this.recordTitleMarksFromLog(log);
@@ -446,7 +446,7 @@ export class LibraryIndex {
         if (gone.has(id)) continue;
         const incoming: Position = { ...fromRecord(record), source: "otherDevice", pending: false };
         const { position, mark } = mergeOtherDevice(this.positions[id], this.watched[id], incoming, record.finishedAt);
-        this.commit(id, position, mark);
+        if (position) this.commit(id, position, mark);
       }
       for (const [key, card] of Object.entries(state.hiddenCards)) {
         if (gone.has(Number(key)) || this.hiddenCards[key] === card) continue;
@@ -541,7 +541,7 @@ export class LibraryIndex {
 
   // Writes wait for the end of a batch (a library update notes many files at once), then go out together.
   private batching = 0;
-  private dirty = new Set<"positions" | "watched" | "marks" | "log" | "gone" | "hiddenCards">();
+  private dirty = new Set<"positions" | "watched" | "marks" | "log" | "gone" | "hiddenCards" | "durations">();
 
   private batch(run: () => void) {
     this.batching++;
@@ -565,6 +565,7 @@ export class LibraryIndex {
         case "log": writeJSON(keys.watchLog, this.log); break;
         case "gone": writeJSON(keys.goneFiles, this.goneRecord); break;
         case "hiddenCards": writeJSON(keys.hiddenCards, this.hiddenCards); break;
+        case "durations": writeJSON(keys.durations, this.durations); break;
       }
     }
     this.emit();
