@@ -1,19 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PutioFile, PutioTransfer } from "../api/putio";
-import type { LibraryEntry, LibraryMatch } from "./library";
+import { describe, expect, it } from "vitest";
 import type { PendingTransfer } from "./smartGet";
-import { oldCopies, placesFrom, replaceOldVersions, seedReplaced, transfersToCancel, versionsReplaced, type CopyPlaces, type ReplaceDeps } from "./versionReplacer";
+import { coverageOf, isPack, oldCopies, placesFrom, transfersToCancel } from "./versionReplacer";
+import { entry, episode, folderNames, movie, places } from "./versionReplacer.fixture";
 
-beforeEach(() => {
-  const store = new Map<string, string>();
-  globalThis.localStorage = {
-    getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k), clear: () => store.clear(), key: () => null, length: 0,
-  } as Storage;
-});
-
-const running = (transferID: number, kind: "movie" | "tv", tmdbID: number, season?: number, episode?: number): PendingTransfer =>
-  ({ transferID, tmdbID, kind, title: "T", season, episode, releaseName: "r", addedAt: 0 });
+/** A download the app follows; its release name says whether it's one episode or the season. */
+const running = (transferID: number, kind: "movie" | "tv", tmdbID: number, season?: number, episode?: number, extra: Partial<PendingTransfer> = {}): PendingTransfer =>
+  ({ transferID, tmdbID, kind, title: "T", season, episode, releaseName: kind === "movie" ? "T.2024.1080p" : episode !== undefined ? `T.S0${season}E0${episode}.1080p` : `T.S0${season}.1080p`, addedAt: 0, ...extra });
 
 describe("transfersToCancel", () => {
   const all = [running(1, "movie", 5), running(2, "movie", 6), running(3, "tv", 9, 2), running(4, "tv", 9, 2, 3), running(5, "tv", 9, 3, 1)];
@@ -39,20 +31,31 @@ describe("transfersToCancel", () => {
   it("an unknown title (tmdb 0) replaces nothing", () => {
     expect(transfersToCancel({ tmdbID: 0, kind: "movie" }, [running(7, "movie", 0)])).toEqual([]);
   });
+  it("a pack sent for an episode (the season offer) is a season download: another E2 cancels nothing", () => {
+    const pack = running(8, "tv", 9, 2, 2, { releaseName: "T.S02.1080p", pack: true });
+    expect(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2, episode: 2 }, [pack])).toEqual([]);
+  });
+  it("a season Get cancels that pack", () => {
+    const pack = running(8, "tv", 9, 2, 2, { releaseName: "T.S02.1080p", pack: true });
+    expect(ids(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2 }, [pack]))).toEqual([8]);
+  });
+  it("an older record without `pack` is one when its release names no episode", () => {
+    const old = running(8, "tv", 9, 2, 2, { releaseName: "T.S02.1080p.WEB" });
+    expect(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2, episode: 2 }, [old])).toEqual([]);
+    expect(ids(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2, episode: 2 }, [running(9, "tv", 9, 2, 2)]))).toEqual([9]);
+  });
 });
 
-// put.io: Movies (10) / Dune.1080p (11) / 111; Movies / 112 loose; Movies / Dune.2160p (90) / new 901.
-// TV Series (20) / Show (21) / Season 1 (22) / Show.S01.720p (28), Show.S01.1080p (29).
-const folderNames: Record<number, string> = {
-  10: "Movies", 11: "Dune.1080p", 90: "Dune.2160p", 20: "TV Series", 21: "Show", 22: "Season 1", 28: "Show.S01.720p", 29: "Show.S01.1080p", 40: "Elsewhere", 41: "Old.Movie",
-};
-const folderParents: Record<number, number> = { 10: 0, 11: 10, 90: 10, 20: 0, 21: 20, 22: 21, 28: 22, 29: 22, 40: 0, 41: 40 };
-const places: CopyPlaces = { parents: folderParents, names: folderNames, movieRoots: [10], tvRoots: [20] };
-
-const movie = (tmdbID: number, confidence = 1): LibraryMatch => ({ tmdbID, kind: "movie", title: "Dune", confidence });
-const episode = (season: number, ep: number): LibraryMatch => ({ tmdbID: 77, kind: "tv", title: "Show", season, episode: ep, confidence: 1 });
-const entry = (id: number, parentID: number, match?: LibraryMatch): LibraryEntry =>
-  ({ id, name: `${id}.mkv`, startFrom: 0, parentID, folderName: folderNames[parentID], match });
+describe("isPack / coverageOf", () => {
+  it("a pack covers its season, whatever episode it was sent for", () => {
+    const pack = running(1, "tv", 9, 2, 2, { pack: true, releaseName: "T.S02E02.1080p" });
+    expect(isPack(pack)).toBe(true);
+    expect(coverageOf(pack)).toEqual({ tmdbID: 9, kind: "tv", season: 2, episode: undefined });
+    expect(coverageOf(running(2, "tv", 9, 2, 2))).toEqual({ tmdbID: 9, kind: "tv", season: 2, episode: 2 });
+    expect(isPack(running(3, "tv", 9, 2, 2, { pack: false, releaseName: "T.S02.1080p" }))).toBe(false);
+    expect(isPack(running(4, "movie", 9))).toBe(false);
+  });
+});
 
 describe("oldCopies", () => {
   const dune = { tmdbID: 1, kind: "movie" as const };
@@ -81,9 +84,29 @@ describe("oldCopies", () => {
     ]);
   });
 
-  it("a pack sent for one episode replaces every episode it brings", () => {
+  it("a pack sent for one episode replaces every episode it brings (its coverage is the season)", () => {
     const library = [entry(281, 28, episode(1, 1)), entry(282, 28, episode(1, 2)), entry(291, 29, episode(1, 1)), entry(292, 29, episode(1, 2))];
-    expect(oldCopies([291, 292], { tmdbID: 77, kind: "tv", season: 1, episode: 2 }, library, undefined, places).map((c) => c.deleteID)).toEqual([28, 28]);
+    const pack = running(600, "tv", 77, 1, 2, { pack: true });
+    expect(oldCopies([291, 292], coverageOf(pack), library, undefined, places).map((c) => c.deleteID)).toEqual([28, 28]);
+  });
+
+  it("an episode download bringing several files replaces only that episode", () => {
+    const library = [entry(281, 28, episode(1, 1)), entry(282, 28, episode(1, 2)), entry(291, 29, episode(1, 1)), entry(292, 29, episode(1, 2))];
+    expect(oldCopies([291, 292], { tmdbID: 77, kind: "tv", season: 1, episode: 2 }, library, undefined, places))
+      .toEqual([{ fileID: 282, deleteID: 282, wholeDownload: false, newFileID: 292 }]);
+  });
+
+  it("nothing in a newer or running download is an old copy, and its folder never goes whole", () => {
+    const library = [entry(111, 11, movie(1)), entry(901, 90, movie(1))];
+    expect(oldCopies([111], { tmdbID: 1, kind: "movie" }, library, undefined, { ...places, newer: [90] })).toEqual([]);
+    expect(oldCopies([111], { tmdbID: 1, kind: "movie" }, library, undefined, { ...places, newer: [901] })).toEqual([]);
+  });
+
+  it("a folder without a known name on the way: only the file goes", () => {
+    const library = [entry(111, 11, movie(1)), entry(901, 90, movie(1))];
+    const names = { ...folderNames } as Record<number, string>;
+    delete names[11];
+    expect(oldCopies([901], { tmdbID: 1, kind: "movie" }, library, undefined, { ...places, names })[0]).toMatchObject({ deleteID: 111, wholeDownload: false });
   });
 
   it("never the season or show folder: episodes sitting in them go one by one", () => {
@@ -155,149 +178,12 @@ describe("placesFrom", () => {
     expect(placesFrom(tree, { moviesFolder: null, tvFolder: null })).toMatchObject({ movieRoots: [10], tvRoots: [20] });
     expect(placesFrom(tree, { moviesFolder: { id: 31, path: "Mine/Films" }, tvFolder: null })).toMatchObject({ movieRoots: [10, 31], tvRoots: [20] });
   });
-});
-
-describe("replaceOldVersions", () => {
-  const dune: PendingTransfer = { transferID: 500, tmdbID: 1, kind: "movie", title: "Dune", releaseName: "Dune.2160p", addedAt: 0 };
-  const done: PutioTransfer = { id: 500, status: "COMPLETED", file_id: 90, save_parent_id: 10 };
-  const file = (id: number, name: string, type: string, parent: number): PutioFile => ({ id, name, file_type: type, parent_id: parent });
-  const tree: Record<number, PutioFile[]> = {
-    90: [file(901, "Dune.2160p.mkv", "VIDEO", 90)],
-    11: [file(111, "old.mkv", "VIDEO", 11), file(119, "subs", "FOLDER", 11)],
-    119: [],
-  };
-  const files: Record<number, PutioFile> = { 90: file(90, "Dune.2160p", "FOLDER", 10), 11: file(11, "Dune.1080p", "FOLDER", 10) };
-
-  function rig(overrides: Partial<ReplaceDeps> = {}) {
-    let entries = [entry(111, 11, movie(1)), entry(901, 90, movie(1))];
-    const log = { deleted: [] as number[][], carried: [] as [number, number][], forgotten: [] as number[][], toasts: [] as string[], refreshed: 0, sent: 0 };
-    const deps: ReplaceDeps = {
-      putio: {
-        file: async (id: number) => files[id] ?? file(id, `${id}.mkv`, "VIDEO", 0),
-        list: async (id: number) => ({ files: tree[id] ?? [] }),
-        deleteFiles: async (ids: number[]) => { log.deleted.push(ids); },
-      },
-      keepOneVersion: () => true,
-      entries: () => entries,
-      isRefreshing: () => false,
-      places: () => places,
-      playingFileID: () => undefined,
-      carry: (from, to) => { log.carried.push([from, to]); },
-      forget: (ids) => { log.forgotten.push(ids); entries = entries.filter((e) => !ids.includes(e.id)); },
-      sendPositions: () => { log.sent += 1; },
-      refresh: () => { log.refreshed += 1; },
-      toast: (m) => { log.toasts.push(m); },
-      stillCurrent: () => true,
-      ...overrides,
-    };
-    return { deps, log, setEntries: (e: LibraryEntry[]) => { entries = e; } };
-  }
-
-  it("once the new one is ready: carries the watch state, sends the old download to the Trash, says so once", async () => {
-    const { deps, log } = rig();
-    expect(await replaceOldVersions([{ transfer: done, pending: dune }], deps)).toBe(1);
-    expect(log.carried).toEqual([[111, 901]]);
-    expect(log.deleted).toEqual([[11]]);
-    expect(log.forgotten).toEqual([[111]]);
-    expect(log.sent).toBe(1);
-    expect(log.toasts).toEqual(["Replaced the old version. It's in put.io's Trash."]);
-    expect(versionsReplaced()).toContain(500);
-    // Once per transfer.
-    expect(await replaceOldVersions([{ transfer: done, pending: dune }], deps)).toBe(0);
-    expect(log.deleted).toHaveLength(1);
-  });
-
-  it("an extra inside the new download, matched as the movie, is new too, never an old copy", async () => {
-    const withExtras = { ...places, parents: { ...places.parents, 95: 90 }, names: { ...places.names, 95: "Featurettes" } };
-    const { deps, log, setEntries } = rig({ places: () => withExtras });
-    setEntries([entry(111, 11, movie(1)), entry(901, 90, movie(1)), entry(905, 95, movie(1))]);
-    await replaceOldVersions([{ transfer: done, pending: dune }], deps);
-    expect(log.deleted).toEqual([[11]]);
-    expect(log.forgotten).toEqual([[111]]);
-  });
-
-  it("setting off at that moment: nothing goes, and it isn't done later either", async () => {
-    const off = rig({ keepOneVersion: () => false });
-    await replaceOldVersions([{ transfer: done, pending: dune }], off.deps);
-    expect(off.log.deleted).toEqual([]);
-    expect(off.log.carried).toEqual([]);
-    const on = rig();
-    await replaceOldVersions([{ transfer: done, pending: dune }], on.deps);
-    expect(on.log.deleted).toEqual([]);
-  });
-
-  it("waits while the library doesn't know the new files: reads it again, deletes nothing", async () => {
-    const { deps, log, setEntries } = rig();
-    setEntries([entry(111, 11, movie(1))]);
-    expect(await replaceOldVersions([{ transfer: done, pending: dune }], deps)).toBe(0);
-    expect(log.refreshed).toBe(1);
-    expect(log.deleted).toEqual([]);
-    expect(versionsReplaced()).not.toContain(500);
-    await replaceOldVersions([{ transfer: done, pending: dune }], deps);
-    expect(log.refreshed).toBe(1); // asked once
-    setEntries([entry(111, 11, movie(1)), entry(901, 90, movie(1))]);
-    expect(await replaceOldVersions([{ transfer: done, pending: dune }], deps)).toBe(1);
-    expect(log.deleted).toEqual([[11]]);
-  });
-
-  it("waits while the library is being read", async () => {
-    const { deps, log } = rig({ isRefreshing: () => true });
-    await replaceOldVersions([{ transfer: done, pending: dune }], deps);
-    expect(log.deleted).toEqual([]);
-    expect(versionsReplaced()).not.toContain(500);
-  });
-
-  it("a season download waits until its pack is settled", async () => {
-    const season: PendingTransfer = { transferID: 600, tmdbID: 77, kind: "tv", title: "Show", season: 1, releaseName: "Show.S01", addedAt: 0 };
-    const { deps, log } = rig();
-    await replaceOldVersions([{ transfer: { id: 600, status: "COMPLETED", file_id: 29 }, pending: season }], deps);
-    expect(log.deleted).toEqual([]);
-    expect(versionsReplaced()).not.toContain(600);
-  });
-
-  it("a folder put.io says holds another video goes file by file", async () => {
-    const { deps, log } = rig({
-      putio: {
-        file: async (id: number) => files[id] ?? file(id, `${id}.mkv`, "VIDEO", 0),
-        list: async (id: number) => ({ files: id === 11 ? [...tree[11], file(115, "other.mkv", "VIDEO", 11)] : tree[id] ?? [] }),
-        deleteFiles: async (ids: number[]) => { log.deleted.push(ids); },
-      },
-    });
-    await replaceOldVersions([{ transfer: done, pending: dune }], deps);
-    expect(log.deleted).toEqual([[111]]);
-  });
-
-  it("errors while deleting are logged and don't stop the rest", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { deps, log } = rig({
-      putio: {
-        file: async (id: number) => files[id] ?? file(id, `${id}.mkv`, "VIDEO", 0),
-        list: async (id: number) => ({ files: tree[id] ?? [] }),
-        deleteFiles: async () => { throw new Error("put.io down"); },
-      },
-    });
-    expect(await replaceOldVersions([{ transfer: done, pending: dune }], deps)).toBe(0);
-    expect(warn).toHaveBeenCalled();
-    expect(log.forgotten).toEqual([]);
-    expect(log.toasts).toEqual([]);
-    expect(versionsReplaced()).toContain(500);
-  });
-
-  it("another account by the time it acts: nothing is deleted", async () => {
-    const { deps, log } = rig({ stillCurrent: () => false });
-    await replaceOldVersions([{ transfer: done, pending: dune }], deps);
-    expect(log.deleted).toEqual([]);
-    expect(log.carried).toEqual([]);
-  });
-
-  it("downloads that finished before Keep one version existed are left alone", async () => {
-    seedReplaced([500]);
-    seedReplaced([501]); // only the first seed counts
-    const { deps, log } = rig();
-    await replaceOldVersions([{ transfer: done, pending: dune }], deps);
-    expect(log.deleted).toEqual([]);
-    expect(versionsReplaced()).not.toContain(501);
+  it("a cache without folder names has no roots, not even a picked one: files go one by one", () => {
+    const tree = { parents: { 10: 0, 11: 10 }, names: {} };
+    const picked = placesFrom(tree, { moviesFolder: { id: 10, path: "Movies" }, tvFolder: null });
+    expect(picked).toMatchObject({ movieRoots: [], tvRoots: [] });
+    const library = [entry(111, 11, movie(1)), entry(901, 90, movie(1))];
+    expect(oldCopies([901], { tmdbID: 1, kind: "movie" }, library, undefined, picked)[0]).toMatchObject({ deleteID: 111, wholeDownload: false });
   });
 });
 
-afterEach(() => { vi.restoreAllMocks(); });

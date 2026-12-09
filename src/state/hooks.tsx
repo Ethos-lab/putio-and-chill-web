@@ -5,11 +5,12 @@ import { library, type LibraryEntry } from "../lib/library";
 import { libraryScope } from "../lib/libraryScope";
 import { playingFileID } from "../lib/nowPlaying";
 import { settleFinishedPacks } from "../lib/seasonPack";
-import type { PendingTransfer } from "../lib/smartGet";
+import { pendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { positionSync } from "../lib/positionSync";
 import { loadSettings, useSettings } from "../lib/settings";
 import { keys, readJSON, writeJSON } from "../lib/storage";
-import { placesFrom, replaceOldVersions } from "../lib/versionReplacer";
+import { placesFrom } from "../lib/versionReplacer";
+import { replaceOldVersions } from "../lib/versionReplaceRun";
 import type { PutioTransfer } from "../api/putio";
 import { mergeOldFoldersOnce } from "./oldFolderMerge";
 import { useSession } from "./session";
@@ -67,12 +68,13 @@ export function settlePacks(putio: NonNullable<ReturnType<typeof useSession>["pu
   });
 }
 
-/** Keep one version (lib/versionReplacer.ts): once a finished download the app sent is in the library, its old copies
- * go to put.io's Trash (each transfer once), their watch state carried over. `stillCurrent`: the account that asked
- * is still signed in. */
-export function replaceVersions(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, items: { transfer: PutioTransfer; pending: PendingTransfer }[], toast: (message: string) => void, stillCurrent: () => boolean) {
+/** Keep one version (lib/versionReplaceRun.ts): once a finished download the app sent is in the library, its old
+ * copies go to put.io's Trash (each transfer once per account), their watch state carried over. `live`: put.io's
+ * transfer list; `stillCurrent`: the account that asked is still signed in. */
+export function replaceVersions(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, account: string, live: PutioTransfer[], items: { transfer: PutioTransfer; pending: PendingTransfer }[], toast: (message: string) => void, stillCurrent: () => boolean) {
   return replaceOldVersions(items, {
-    putio, toast, stillCurrent,
+    putio, account, toast, stillCurrent,
+    tracked: () => pendingTransfers().map((pending) => ({ pending, transfer: live.find((t) => t.id === pending.transferID) })),
     keepOneVersion: () => loadSettings().keepOneVersion,
     entries: () => library.entries,
     isRefreshing: () => library.isRefreshing,

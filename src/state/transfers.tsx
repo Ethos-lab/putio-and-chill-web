@@ -9,7 +9,7 @@ import { badReleases } from "../lib/badReleases";
 import { fakeMessage, isFakeTransfer, reviewFinishedDownload } from "../lib/fakeDownloads";
 import { pendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { accountKey, isDone, pollInterval, stallStep, type StallState } from "../lib/transfers";
-import { seedReplaced } from "../lib/versionReplacer";
+import { seedReplaced } from "../lib/versionReplaceRun";
 import { refreshLibrary, replaceVersions, settlePacks, useToast } from "./hooks";
 import { useSession } from "./session";
 
@@ -131,13 +131,15 @@ export function TransfersProvider({ children }: { children: ReactNode }) {
   // put.io's Trash, each once. Guarded by the account it started with: a run ending after a switch acts on nothing.
   useEffect(() => {
     if (!putio || !data) return;
-    seedReplaced(data.filter(isDone).map((t) => t.id));
     const pending = pendingTransfers();
+    seedReplaced(account, data.filter(isDone).map((t) => t.id), pending.map((p) => p.transferID));
     const items = data.filter((t) => genuine.current.has(t.id))
       .flatMap((t) => { const p = pending.find((x) => x.transferID === t.id); return p ? [{ transfer: t, pending: p }] : []; });
     if (!items.length) return;
     const started = account;
-    void replaceVersions(putio, items, toast, () => accountNow.current === started).then((n) => { if (n) setReviews((x) => x + 1); });
+    void replaceVersions(putio, started, data, items, toast, () => accountNow.current === started)
+      .then((n) => { if (n) setReviews((x) => x + 1); })
+      .catch((error) => console.warn("Keep one version: the check failed", error));
     // Reviews, settles and every poll drive this, like the settle above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transfers.dataUpdatedAt, reviews, putio]);

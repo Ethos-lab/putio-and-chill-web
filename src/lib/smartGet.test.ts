@@ -430,8 +430,25 @@ describe("keep one version when sending", () => {
     savePendingTransfers([tracked(70, 5), tracked(73, 9, "tv", 2)]);
     const { client, calls } = fake([{ id: 70, status: "COMPLETED", file_id: 700 }, { id: 73, status: "DOWNLOADING", file_id: 730 }]);
     await sendToPutio(client, rel, dune, settings);
-    await sendToPutio(client, rel, { tmdbID: 9, kind: "tv", title: "Show", season: 2, episode: 3 }, settings);
+    await sendToPutio(client, { ...release("Show.S02E03.1080p", 9), link: "magnet:?xt=urn:btih:aaaa&dn=e" }, { tmdbID: 9, kind: "tv", title: "Show", season: 2, episode: 3 }, settings);
     expect(calls.filter((c) => c.startsWith("cancel") || c.startsWith("delete"))).toEqual([]);
+  });
+
+  it("a season pack sent for an episode is recorded as a pack; a single episode isn't", async () => {
+    const { client } = fake([]);
+    await sendToPutio(client, { ...release("Show.S02.1080p", 9), link: "magnet:?xt=urn:btih:bbbb&dn=p" }, { tmdbID: 9, kind: "tv", title: "Show", season: 2, episode: 2 }, settings);
+    expect(pendingTransfers()[0]).toMatchObject({ season: 2, episode: 2, pack: true });
+    await sendToPutio(client, { ...release("Show.S02E02.1080p", 9), link: "magnet:?xt=urn:btih:cccc&dn=e" }, { tmdbID: 9, kind: "tv", title: "Show", season: 2, episode: 2 }, settings);
+    expect(pendingTransfers()[0].pack).toBeUndefined();
+  });
+
+  it("another E2 while a pack sent for E2 runs cancels nothing; a season Get cancels that pack", async () => {
+    savePendingTransfers([{ ...tracked(80, 9, "tv", 2, 2), releaseName: "Show.S02.1080p", pack: true }]);
+    const { client, calls } = fake([{ id: 80, status: "DOWNLOADING", file_id: 800 }]);
+    await sendToPutio(client, { ...release("Show.S02E02.720p", 9), link: "magnet:?xt=urn:btih:dddd&dn=e" }, { tmdbID: 9, kind: "tv", title: "Show", season: 2, episode: 2 }, settings);
+    expect(calls.filter((c) => c.startsWith("cancel") || c.startsWith("delete"))).toEqual([]);
+    await sendToPutio(client, { ...release("Show.S02.2160p", 9), link: "magnet:?xt=urn:btih:eeee&dn=p" }, { tmdbID: 9, kind: "tv", title: "Show", season: 2 }, settings);
+    expect(calls.filter((c) => c.startsWith("cancel") || c.startsWith("delete"))).toEqual(["cancel 80", "delete 800"]);
   });
 
   it("with put.io's transfer list unreadable, nothing is cancelled and the Get still goes", async () => {

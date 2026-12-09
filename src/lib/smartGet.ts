@@ -14,7 +14,7 @@ import { readJSON, writeJSON } from "./storage";
 import { bytes } from "./format";
 import { normalizeHash } from "../api/sources/magnet";
 import { hashOf, isFailed, isDone, isRunning } from "./transfers";
-import { transfersToCancel, type Coverage } from "./versionReplacer";
+import { coverageOf, transfersToCancel, type Coverage } from "./versionReplacer";
 
 /** The preferred quality with the most seeders; else the nearest lower one; else the nearest higher one; unknown
  * quality last. Never a camera recording, never one bigger than the size cap (unknown sizes are allowed), never a
@@ -111,6 +111,9 @@ export interface PendingTransfer {
   link?: string;
   /** The release's info-hash (lowercase hex when read from a magnet link), so marks match it by hash. */
   infoHash?: string;
+  /** A whole season's download, even when sent for one episode (the season offer): it covers the season. Older saves
+   * lack it (versionReplacer's isPack reads the release name then). */
+  pack?: boolean;
   addedAt: number;
 }
 
@@ -142,7 +145,8 @@ export async function checkAlreadyAdded(putio: Pick<PutioClient, "transfers">, h
   return list;
 }
 
-/** Keep one version, as a Get is sent: the running downloads the app follows that `target` replaces are cancelled,
+/** Keep one version, as a Get is sent: the running downloads the app follows that `target` (the new download's
+ * coverage, `coverageOf`: a pack covers its season) replaces are cancelled,
  * and anything they saved so far is deleted; they are no longer followed. `live` is put.io's transfer list, read
  * just now; without it nothing is cancelled (a finished download must never be taken for a running one). A cancel
  * put.io refuses leaves that download as it is. Returns the transfers cancelled. */
@@ -178,17 +182,19 @@ function throwIfListed(list: PutioTransfer[], want: string, tracked: PendingTran
 export async function sendToPutio(
   putio: PutioClient,
   release: Release,
-  target: Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt">,
+  target: Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt" | "pack">,
   folders: SendSettings = loadSettings(),
 ): Promise<PutioTransfer> {
   const { rootID, path } = destination(folders, target.kind, target.title, target.season);
   const hash = hashOf(release.link) ?? normalizeHash(release.infoHash);
+  // A season pack (its name has no episode) covers the season, even when it was sent for one episode.
+  const pack = target.kind === "tv" && target.season !== undefined && release.parsed?.episode === undefined;
   const tracked = pendingTransfers();
   let live: PutioTransfer[] | undefined;
   try {
     live = await checkAlreadyAdded(putio, hash, tracked);
   } catch (error) {
-    follow(error, tracked, target, release, hash);
+    follow(error, tracked, target, release, hash, pack);
     throw error;
   }
   let parent: number;
@@ -206,7 +212,7 @@ export async function sendToPutio(
   if (folders.keepOneVersion === true) {
     // The already-added check read the list unless the release has no hash (a failed read isn't tried again).
     if (!live && !normalizeHash(hash)) live = await putio.transfers().catch(() => undefined);
-    await cancelReplaced(putio, target, live);
+    await cancelReplaced(putio, coverageOf({ ...target, releaseName: release.name, pack }), live);
   }
   let transfer: PutioTransfer;
   try {
@@ -219,21 +225,21 @@ export async function sendToPutio(
       try {
         throwIfListed(list, hash, tracked);
       } catch (already) {
-        follow(already, tracked, target, release, hash);
+        follow(already, tracked, target, release, hash, pack);
         throw already;
       }
     }
     throw new GetRefused();
   }
   const infoHash = hash ?? release.infoHash;
-  savePendingTransfers([{ ...target, transferID: transfer.id, releaseName: release.name, link: release.link, infoHash, addedAt: Date.now() }, ...pendingTransfers()].slice(0, 50));
+  savePendingTransfers([{ ...target, transferID: transfer.id, releaseName: release.name, link: release.link, infoHash, ...(pack ? { pack } : {}), addedAt: Date.now() }, ...pendingTransfers()].slice(0, 50));
   return transfer;
 }
 
 /** A running transfer from another device starts being followed here (marks, pack settling) with this target. */
-function follow(error: unknown, tracked: PendingTransfer[], target: GetTargetForSend, release: Release, hash: string | undefined) {
+function follow(error: unknown, tracked: PendingTransfer[], target: GetTargetForSend, release: Release, hash: string | undefined, pack: boolean) {
   if (!(error instanceof AlreadyAdded) || error.state !== "downloading" || tracked.some((p) => p.transferID === error.transfer.id)) return;
-  savePendingTransfers([{ ...target, transferID: error.transfer.id, releaseName: release.name, link: release.link, infoHash: hash, addedAt: Date.now() }, ...tracked].slice(0, 50));
+  savePendingTransfers([{ ...target, transferID: error.transfer.id, releaseName: release.name, link: release.link, infoHash: hash, ...(pack ? { pack } : {}), addedAt: Date.now() }, ...tracked].slice(0, 50));
 }
 
 /** Fewer seeders than this and an episode may never finish: its season is searched too. */
@@ -262,7 +268,7 @@ export function seasonDecision(episode: Release | undefined, packs: Release[], r
 
 /** What a send records for a download: the title, and the season and episode it was asked for (a pack sent for one
  * episode keeps the episode, so Continue Watching and next-up find it). */
-export type GetTargetForSend = Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt">;
+export type GetTargetForSend = Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt" | "pack">;
 
 /** The send half: one release to put.io for the target. The page asks to make room first (MakeRoom.tsx). */
 export function sendRelease(putio: PutioClient, release: Release, target: GetTargetForSend): Promise<PutioTransfer> {
