@@ -50,4 +50,6 @@ export const keys = {
   recentSearches: "pc.search.recent.v1",
   /** The last good search-sources.json read from put.io (lib/sourcesFile.ts). */
   sourcesFile: "pc.sourcesFile.v1",
+  /** Wrong PIN tries on this device (lib/kids/kidsPin.ts). */
+  kidsPinAttempts: "pc.kids.pinAttempts.v1",
 } as const;
