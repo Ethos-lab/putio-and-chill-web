@@ -34,13 +34,16 @@ export function episodeCode(season?: number, episode?: number): string {
 }
 
 const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["year", 365 * 86_400], ["month", 30 * 86_400], ["week", 7 * 86_400], ["day", 86_400], ["hour", 3600], ["minute", 60],
+  ["month", 30 * 86_400], ["week", 7 * 86_400], ["day", 86_400], ["hour", 3600], ["minute", 60],
 ];
 
-/** "3 months ago", "1 week ago", "5 minutes ago": the largest whole unit, as the native apps' relative dates. */
+/** "3 months ago", "1 week ago", "5 minutes ago": the largest whole unit, as the native apps' relative dates. Under a
+ * second (or a time to come) is "just now"; from 360 days it's years, never "12 months ago". */
 export function relativeTime(time: number, now = Date.now(), locale?: string): string {
-  const seconds = Math.max(0, Math.floor((now - time) / 1000));
+  const seconds = Math.floor((now - time) / 1000);
+  if (seconds < 1) return "just now";
   const format = new Intl.RelativeTimeFormat(locale, { numeric: "always" });
+  if (seconds >= 360 * 86_400) return format.format(-Math.max(1, Math.floor(seconds / (365 * 86_400))), "year");
   for (const [unit, size] of RELATIVE_UNITS) if (seconds >= size) return format.format(-Math.floor(seconds / size), unit);
   return format.format(-seconds, "second");
 }

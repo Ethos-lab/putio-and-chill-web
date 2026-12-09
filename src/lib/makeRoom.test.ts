@@ -35,6 +35,13 @@ describe("what can go", () => {
     expect(ids()).toEqual([22, 23, 211, 212, 15, 11, 12]);
   });
 
+  it("puts what has no date at all (never watched, no added date) last, by id", () => {
+    const undated = folders.map((f) => (f.id === 22 || f.id === 23 ? { ...f, created_at: undefined } : f));
+    const list = roomCandidates(entries, undated, rules);
+    expect(list.map((c) => c.id)).toEqual([211, 212, 15, 11, 12, 22, 23]);
+    expect(list.find((c) => c.id === 22)).toMatchObject({ lastSeen: undefined });
+  });
+
   it("orders by when it was last watched, whether it was finished or not", () => {
     // Season 1 watched recently goes last; the never-watched loose movie (Feb '26) is now before it.
     const list = roomCandidates(entries, folders, { ...rules, lastSeen: new Map([[222, T]]) });

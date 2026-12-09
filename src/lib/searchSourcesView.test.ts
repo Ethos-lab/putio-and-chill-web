@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeSourcesFile } from "../api/sources/recipes/sourcesFile";
-import { lineText, NO_FILE_TEXT, problemText, readAgo, sourcesSummary } from "./searchSourcesView";
+import { lineUnder, NO_FILE_TEXT, problemText, readAgo, sourcesSummary } from "./searchSourcesView";
 
 const MIN = 60_000;
 const recipe = (id: string) => ({ id, name: id, type: "json", request: { url: "https://x.example/s" }, fields: { name: "n", infoHash: "h" } });
@@ -27,8 +27,10 @@ describe("Search Sources page text", () => {
   });
 
   it("gives a line, and a bad recipe with its id", () => {
-    expect(lineText(12)).toBe("Line 12 of search-sources.json");
-    expect(lineText(undefined)).toBeUndefined();
+    expect(lineUnder("Unknown key “x”.", 12)).toBe("Line 12 of search-sources.json");
+    expect(lineUnder("Unknown key “x”.", undefined)).toBeUndefined();
+    // Named once: a message that already gives the line gets no second one.
+    expect(lineUnder("search-sources.json isn't valid JSON (line 3).", 3)).toBeUndefined();
     expect(problemText({ sourceID: "mine", message: "“url” must be an https:// address.", line: 4 })).toBe("mine: “url” must be an https:// address. (line 4)");
     expect(problemText({ message: "A source has no id." })).toBe("A source has no id.");
   });

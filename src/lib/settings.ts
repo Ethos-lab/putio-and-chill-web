@@ -57,8 +57,8 @@ export interface AppSettings {
   autoCleanDays: number | null;
   /** IMDb watchlist link, shown on Home. */
   imdbWatchlist: string | null;
-  /** A download that doesn't fit in put.io offers to delete the oldest titles in Movies and TV Series (always asking
-   * first). Off: just says there isn't enough space. */
+  /** A download that doesn't fit in put.io offers to delete whole downloads in Movies and TV Series, the ones unseen
+   * longest first (always asking first). Off: just says there isn't enough space. */
   makeRoom: boolean;
   /** A new download replaces an older version of the same title (the old one goes to put.io's Trash). */
   keepOneVersion: boolean;

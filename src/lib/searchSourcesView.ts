@@ -23,8 +23,11 @@ export function sourcesSummary(status: Extract<SourcesStatus, { state: "loaded" 
   return `${count} source${count === 1 ? "" : "s"} from ${SOURCES_FILE_NAME} · read ${readAgo(status.readAt, now)}`;
 }
 
-/** "Line 12 of search-sources.json", for an error that has one. */
-export const lineText = (line: number | undefined) => (line === undefined ? undefined : `Line ${line} of ${SOURCES_FILE_NAME}`);
+/** "Line 12 of search-sources.json", for an error that has one and doesn't already say "line 12". */
+export function lineUnder(message: string, line: number | undefined): string | undefined {
+  if (line === undefined || new RegExp(`\\bline ${line}\\b`, "i").test(message)) return undefined;
+  return `Line ${line} of ${SOURCES_FILE_NAME}`;
+}
 
 /** A recipe that was left out: its id, why, and where it starts. */
 export const problemText = (p: SourceProblem) => `${p.sourceID ? `${p.sourceID}: ` : ""}${p.message}${p.line === undefined ? "" : ` (line ${p.line})`}`;

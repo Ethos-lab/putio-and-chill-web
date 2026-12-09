@@ -3,7 +3,7 @@ import { useState } from "react";
 import { parseIMDbRef } from "../../api/lists/imdb";
 import { lastSourceError } from "../../api/sources";
 import { hasTMDB } from "../../api/tmdb";
-import { lineText, NO_FILE_TEXT, problemText, sourcesSummary } from "../../lib/searchSourcesView";
+import { lineUnder, NO_FILE_TEXT, problemText, sourcesSummary } from "../../lib/searchSourcesView";
 import { isSourceOn, languages, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
 import { reloadSourcesFile, useSearchSources } from "../../lib/sourcesFile";
 import { defaultMoviesPath, defaultTVPath, displayPath } from "../../lib/smartGet";
@@ -67,7 +67,7 @@ export function SmartGetPage() {
       <Group title="Versions" footer="The quality Versions shows first. The others are one tap away.">
         <SelectRow label="Versions list shows" value={s.defaultResolution} options={resolutionOptions("All")} onChange={(defaultResolution) => updateSettings({ defaultResolution })} />
       </Group>
-      <Group footer="Offers to delete the oldest titles in Movies and TV Series, watched ones first, and always asks first. Nothing you're watching or saved to My List is ever offered. Off: just says there isn't enough space.">
+      <Group footer="Offers to delete whole downloads in Movies and TV Series, the ones unseen longest first, and always asks first. Nothing you're watching or saved to My List is ever offered. Off: just says there isn't enough space.">
         <ToggleRow label="Make room on put.io when a download doesn't fit" checked={s.makeRoom} onChange={(makeRoom) => updateSettings({ makeRoom })} />
       </Group>
       <Group>
@@ -77,9 +77,9 @@ export function SmartGetPage() {
   );
 }
 
-/** A message with the line of search-sources.json it's about under it. */
+/** A message with the line of search-sources.json it's about under it (unless the message already names it). */
 function WithLine({ message, line }: { message: string; line?: number }) {
-  const where = lineText(line);
+  const where = lineUnder(message, line);
   return <span className="error-text">{message}{where && <><br />{where}</>}</span>;
 }
 
