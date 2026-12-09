@@ -4,6 +4,7 @@
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { deleteMessage, firstFreeIcon, historyLine } from "../../lib/profiles/editorRules";
 import { HISTORY_PROBLEM } from "../../lib/profiles/controller";
+import { claimOutcome, updateProblem } from "../../lib/profiles/editorSave";
 import { iconNamed, PROFILE_ICONS, type ProfileIconName } from "../../lib/profiles/iconNames";
 import { jpegFromFile } from "../../lib/profiles/photo";
 import { isKidsProfile, type Profile } from "../../lib/profiles/profileFile";
@@ -98,13 +99,18 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
     setHistoryProblem(undefined);
     try {
       if (current) {
-        if (await controller.update(current.id, { name, icon, photo: photoChanged ? newPhoto ?? null : undefined })) onClose();
+        const said = updateProblem(await controller.update(current.id, { name, icon, photo: photoChanged ? newPhoto ?? null : undefined }));
+        if (said) setProblem(said);
+        else onClose();
         return;
       }
       if (addedID !== undefined) {
-        // Picked only once it really has the history; otherwise the editor stays, and Save tries again.
-        if (await controller.claimHistory(addedID)) finishAdding(addedID, true);
-        else setHistoryProblem(HISTORY_PROBLEM);
+        // Picked only once it really has the history; otherwise the editor stays, and Save tries again (unless
+        // nothing is held any more: it went elsewhere meanwhile).
+        const claimed = await controller.claimHistory(addedID);
+        const outcome = claimOutcome({ claimed, stillHeld: controller.hasUnclaimedHistory() });
+        if (outcome.done) finishAdding(addedID, outcome.tookHistory);
+        else setHistoryProblem(outcome.problem);
         return;
       }
       const takes = unclaimed && takesHistory;
@@ -173,7 +179,7 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
             data-autofocus={current ? undefined : true} disabled={saving}
             aria-invalid={showsNameProblem || undefined} aria-describedby={showsNameProblem ? nameProblemID : undefined}
             onChange={(e) => { setName(e.target.value); setNameEdited(true); }} />
-          {showsNameProblem && <p id={nameProblemID} className="error-text small profile-editor-note">{nameProblem}</p>}
+          <p id={nameProblemID} className="error-text small profile-editor-note" aria-live="polite">{showsNameProblem ? nameProblem : null}</p>
         </div>
 
         {showsHistorySwitch && (
@@ -183,7 +189,7 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
               <input id={historyID} type="checkbox" role="switch" className="switch" checked={takesHistory || addedID !== undefined}
                 disabled={saving || addedID !== undefined} onChange={(e) => setTakesHistory(e.target.checked)} />
             </div>
-            <p className="muted small profile-editor-note">{historyLine(main?.name ?? "the main profile")}</p>
+            {main && <p className="muted small profile-editor-note">{historyLine(main.name)}</p>}
             {historyProblem && <p className="error-text small profile-editor-note" role="alert">{historyProblem}</p>}
           </div>
         )}

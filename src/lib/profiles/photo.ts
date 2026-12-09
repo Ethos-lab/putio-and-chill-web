@@ -29,8 +29,14 @@ export async function jpegFromFile(file: File): Promise<Blob | undefined> {
   try {
     // Upright as the camera took it (EXIF orientation).
     image = await createImageBitmap(file, { imageOrientation: "from-image" });
-  } catch {
-    return undefined;
+  } catch (error) {
+    // A browser that doesn't take the option (a TypeError) decodes without it; one that can't read the file is done.
+    if (!(error instanceof TypeError)) return undefined;
+    try {
+      image = await createImageBitmap(file);
+    } catch {
+      return undefined;
+    }
   }
   try {
     if (image.width === 0 || image.height === 0) return undefined;

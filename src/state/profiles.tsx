@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { readApplied } from "../lib/profiles/appliedRecord";
 import type { ProfileController, ProfilesView } from "../lib/profiles/controller";
+import { waitingView } from "../lib/profiles/waitingView";
 import type { Profile } from "../lib/profiles/profileFile";
 import type { ProfilesSnapshot } from "../lib/profiles/profiles";
 import { setLeaveAccount } from "../lib/signOut";
@@ -12,9 +13,7 @@ interface ProfilesContextValue {
   waiting: ProfilesView;
 }
 
-const noProfiles: ProfilesSnapshot = { all: [], unreadable: new Set(), photos: new Map(), version: 0 };
-const signedOut: ProfilesView = { profiles: noProfiles, needsPicker: false, unclaimed: false, ready: true };
-const ProfilesContext = createContext<ProfilesContextValue>({ waiting: signedOut });
+const ProfilesContext = createContext<ProfilesContextValue>({ waiting: waitingView({ putio: undefined, failedFor: undefined, appliedKids: false }) });
 const noSubscription = () => () => {};
 
 /** The profile controller for the signed-in put.io (its code loaded on demand): started at once; a save check every
@@ -23,16 +22,11 @@ const noSubscription = () => () => {};
 export function ProfilesProvider({ children }: { children: ReactNode }) {
   const { putio } = useSession();
   const [controller, setController] = useState<ProfileController>();
-  // The profile code couldn't load: the app goes on as one person.
-  const [failed, setFailed] = useState(false);
+  // The put.io the profile code couldn't load for: the app goes on as one person (a later sign-in tries again).
+  const [failedFor, setFailedFor] = useState<unknown>();
   // While the profile code loads, a Kids profile applied last fails closed (age 0), and the player waits
   // (`playerMayOpen`).
-  const waiting = useMemo<ProfilesView>(() => {
-    if (!putio) return signedOut;
-    const view: ProfilesView = { ...signedOut, ready: failed };
-    if (readApplied()?.isKids) view.kidsAge = 0;
-    return view;
-  }, [putio, failed]);
+  const waiting = useMemo(() => waitingView({ putio, failedFor, appliedKids: Boolean(putio && readApplied()?.isKids) }), [putio, failedFor]);
 
   useEffect(() => {
     if (!putio) return;
@@ -64,7 +58,7 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
       });
     }).catch((error: unknown) => {
       console.warn("Profiles couldn't load.", error);
-      if (!cancelled) setFailed(true);
+      if (!cancelled) setFailedFor(putio);
     });
     return () => {
       cancelled = true;

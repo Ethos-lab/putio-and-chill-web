@@ -28,7 +28,9 @@ describe("encodeWithin", () => {
   });
 
   it("is nothing when 0.7 is still too big, or the picture can't be encoded", async () => {
-    expect(await encodeWithin(async () => blob(2_500_000))).toBeUndefined();
+    const asked: number[] = [];
+    expect(await encodeWithin(async (q) => { asked.push(q); return blob(2_500_000); })).toBeUndefined();
+    expect(asked).toEqual([0.85, 0.7]);
     expect(await encodeWithin(async () => undefined)).toBeUndefined();
   });
 });

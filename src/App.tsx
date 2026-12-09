@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { PutioError } from "./api/putio";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { playerMayOpen } from "./lib/profiles/playerGate";
@@ -75,11 +75,7 @@ function Routed() {
  * never asks while a video plays, so a player opened early would play for whoever is picked next. */
 function PlayerGate({ children }: { children: ReactNode }) {
   const { ready, needsPicker, snapshot } = useProfiles();
-  const [opened, setOpened] = useState(false);
-  const may = playerMayOpen({ ready, needsPicker, profiles: snapshot.all.length });
-  // Once open it stays (a video playing is never replaced by Who's watching?).
-  if (may && !opened) setOpened(true);
-  return opened || may ? <>{children}</> : <div className="player" />;
+  return playerMayOpen({ ready, needsPicker, profiles: snapshot.all.length }) ? <>{children}</> : <div className="player" />;
 }
 
 export function App() {

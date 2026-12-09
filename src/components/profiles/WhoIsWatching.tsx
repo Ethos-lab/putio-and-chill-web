@@ -1,7 +1,8 @@
 /** "Who's watching?" (native `ProfilePicker`): the profiles as round avatars with names, Add Profile, and Manage
  * Profiles (each avatar becomes an edit button with a pencil). Picking one switches to it. Reads put.io again when it
  * opens. Shown instead of the app until a profile is picked in this browser, and at /profiles. */
-import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { focusLost } from "../../lib/focusLost";
 import type { Profile } from "../../lib/profiles/profileFile";
 import { useProfiles } from "../../state/profiles";
 import { CloseIcon, PencilIcon, PlusIcon } from "../Icons";
@@ -22,6 +23,13 @@ export function WhoIsWatching({ onDone, onClose, managing: startManaging = false
   const [switchingTo, setSwitchingTo] = useState<string>();
   const [problem, setProblem] = useState<string>();
   const busy = switchingTo !== undefined || !controller;
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // Taking the app's place (or opened), focus starts at the title; and goes back there when the editor closes and
+  // what opened it is gone (a deleted profile's tile).
+  useEffect(() => {
+    if (!editing && focusLost(document.activeElement, document.body)) heading.current?.focus();
+  }, [editing]);
 
   // Profiles added, renamed or deleted on other devices since put.io was last read.
   useEffect(() => {
@@ -60,7 +68,7 @@ export function WhoIsWatching({ onDone, onClose, managing: startManaging = false
         </button>
       )}
       <main className="profiles-content">
-        <h1 className="profiles-title">{managing ? "Manage Profiles" : "Who's watching?"}</h1>
+        <h1 ref={heading} className="profiles-title" tabIndex={-1}>{managing ? "Manage Profiles" : "Who's watching?"}</h1>
         <ul className="profiles-grid" style={{ "--profile-avatar": `${AVATAR}px` } as CSSProperties}>
           {snapshot.all.map((profile) => {
             // The one in use, when this was opened to change it (not when the app asks who's watching).
