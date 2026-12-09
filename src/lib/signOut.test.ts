@@ -4,6 +4,7 @@ import { SourceError, type SourceProvider } from "../api/sources/types";
 import { myListChanges, toggleMyList } from "./myList";
 import { noteSearch, recentSearches } from "./recentSearches";
 import { accountEpoch, forgetAccount, leaveAccount, setLeaveAccount } from "./signOut";
+import { APPLIED_KEY } from "./profiles/appliedRecord";
 import { pendingTransfers, savePendingTransfers } from "./smartGet";
 import { seedReplaced, versionsReplaced } from "./versionReplaceRun";
 
@@ -47,16 +48,31 @@ describe("forgetAccount (sign-out)", () => {
 
   it("leaveAccount runs the profiles' leave while it's registered, and never throws", async () => {
     const order: string[] = [];
-    const remove = setLeaveAccount(async () => { order.push("leave"); });
-    await leaveAccount();
+    const remove = setLeaveAccount(async () => { order.push("leave"); return true; });
+    expect(await leaveAccount()).toBe(true);
     remove();
-    await leaveAccount();
+    expect(await leaveAccount()).toBe(true);
     expect(order).toEqual(["leave"]);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const failing = setLeaveAccount(async () => { throw new Error("put.io is unreachable"); });
-    await expect(leaveAccount()).resolves.toBeUndefined();
+    await expect(leaveAccount()).resolves.toBe(true);
     expect(warn).toHaveBeenCalled();
     failing();
     warn.mockRestore();
+  });
+
+  it("a Kids profile without the PIN can't sign out, unless put.io dropped the sign-in", async () => {
+    const forced: boolean[] = [];
+    const remove = setLeaveAccount(async (force) => { forced.push(force); return force; });
+    expect(await leaveAccount()).toBe(false);
+    expect(await leaveAccount({ force: true })).toBe(true);
+    expect(forced).toEqual([false, true]);
+    remove();
+    // The profile code isn't loaded: the applied record decides (fails closed).
+    localStorage.setItem(APPLIED_KEY, JSON.stringify({ account: "42", id: "k", isMain: false, isKids: true }));
+    expect(await leaveAccount()).toBe(false);
+    expect(await leaveAccount({ force: true })).toBe(true);
+    localStorage.setItem(APPLIED_KEY, JSON.stringify({ account: "42", id: "s", isMain: false, isKids: false }));
+    expect(await leaveAccount()).toBe(true);
   });
 });

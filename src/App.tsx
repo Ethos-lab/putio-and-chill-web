@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { PutioError } from "./api/putio";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { PinGate } from "./components/profiles/PinGate";
 import { playerMayOpen } from "./lib/profiles/playerGate";
 import { ComingUp } from "./pages/ComingUp";
 import { Files } from "./pages/Files";
@@ -31,15 +32,20 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, ref
 
 function Routed() {
   const { putio, signOut } = useSession();
-  const { needsPicker } = useProfiles();
+  const { controller, needsPicker } = useProfiles();
   const location = useLocation();
   const navigate = useNavigate();
   const account = useAccount();
   useOldFolderMerge();
   usePositionChecks({ onFocus: true });
-  // put.io no longer accepts the sign-in (revoked or expired): back to signing in.
+  // What the parent PIN opened (Settings, /profiles) closes again once the app is elsewhere.
+  const behindPin = location.pathname === "/settings" || location.pathname === "/profiles";
   useEffect(() => {
-    if (account.error instanceof PutioError && account.error.status === 401) signOut();
+    if (!behindPin) controller?.relockKids();
+  }, [behindPin, controller]);
+  // put.io no longer accepts the sign-in (revoked or expired): back to signing in (a Kids profile too).
+  useEffect(() => {
+    if (account.error instanceof PutioError && account.error.status === 401) signOut({ revoked: true });
   }, [account.error, signOut]);
   if (!putio) return <SignIn />;
   // Who's watching? takes the app's place until a profile is picked in this browser; then the page asked for shows
@@ -60,8 +66,9 @@ function Routed() {
       <Route path="/files/:folderID" element={<Files />} />
       <Route path="/title/:kind/:id" element={<Title />} />
       <Route path="/play/:fileID" element={<PlayerGate><Suspense fallback={<div className="player" />}><Player /></Suspense></PlayerGate>} />
-      <Route path="/profiles" element={<Suspense fallback={<div className="page" />}><Profiles /></Suspense>} />
-      <Route path="/settings" element={<Suspense fallback={<div className="page" />}><Settings /></Suspense>} />
+      {/* Inside a Kids profile both are behind the parent PIN. */}
+      <Route path="/profiles" element={<PinGate><Suspense fallback={<div className="page" />}><Profiles /></Suspense></PinGate>} />
+      <Route path="/settings" element={<PinGate><Suspense fallback={<div className="page" />}><Settings /></Suspense></PinGate>} />
       <Route path="/person/:id" element={<Person />} />
       <Route path="/surprise" element={<Surprise />} />
       <Route path="/trash" element={<Trash />} />

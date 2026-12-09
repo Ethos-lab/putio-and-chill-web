@@ -4,26 +4,33 @@
  * already that account's own. Before that, the profile in use gets its last save (`leaveAccount`). */
 import { clearLastSourceErrors } from "../api/sources";
 import { clearPerson } from "./personClear";
-import { writeApplied } from "./profiles/appliedRecord";
+import { readApplied, writeApplied } from "./profiles/appliedRecord";
 import { clearPendingTransfers } from "./smartGet";
 import { clearSourcesFile } from "./sourcesFile";
 
-/** The profile controller's sign-out (capture, one save of at most 5 s, then its copies forgotten), while it's there. */
-let leaving: (() => Promise<void>) | undefined;
+/** The profile controller's sign-out (capture, one save of at most 5 s, then its copies forgotten), while it's there.
+ * False: refused (a Kids profile in use without the PIN, unless `force`). */
+type Leave = (force: boolean) => Promise<boolean>;
+let leaving: Leave | undefined;
 
 /** Registers what `leaveAccount` runs; the returned function takes it away again. */
-export function setLeaveAccount(leave: () => Promise<void>): () => void {
+export function setLeaveAccount(leave: Leave): () => void {
   leaving = leave;
   return () => { if (leaving === leave) leaving = undefined; };
 }
 
 /** The first step of signing out, before the token goes: the profile in use is saved to put.io (≤ 5 s), then the
- * account's profile copies are forgotten. Never throws. */
-export async function leaveAccount(): Promise<void> {
+ * account's profile copies are forgotten. False: don't sign out (a Kids profile is in use and the PIN wasn't entered;
+ * with the profile code not loaded yet, the applied record decides). `force`: put.io no longer accepts the sign-in,
+ * so it goes regardless. Never throws. */
+export async function leaveAccount(options: { force?: boolean } = {}): Promise<boolean> {
+  const force = options.force ?? false;
+  if (!leaving) return force || !readApplied()?.isKids;
   try {
-    await leaving?.();
+    return await leaving(force);
   } catch (error) {
     console.warn("Profiles: leaving the account didn't finish.", error);
+    return true;
   }
 }
 

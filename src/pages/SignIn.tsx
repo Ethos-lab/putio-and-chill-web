@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { pollDeviceCode, requestDeviceCode } from "../api/putio";
 import { hasTMDB } from "../api/tmdb";
 import { Logo } from "../components/Icons";
+import { PUTIO_APP_ID } from "../lib/putioApp";
 import { useSession } from "../state/session";
-
-const APP_ID = (import.meta.env.VITE_PUTIO_APP_ID as string | undefined) ?? "9877";
 
 /** put.io sign-in with a short code entered at put.io/link (the same as on Apple TV): nothing to set up. */
 export function SignIn() {
@@ -19,7 +18,7 @@ export function SignIn() {
     let timer: number | undefined;
     setCode(null);
     setError(null);
-    requestDeviceCode(APP_ID).then(({ code }) => {
+    requestDeviceCode(PUTIO_APP_ID).then(({ code }) => {
       if (!live) return;
       setCode(code);
       const poll = async () => {

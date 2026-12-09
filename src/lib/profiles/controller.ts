@@ -11,13 +11,13 @@
  * before stops) and `applyGeneration` (bumped by every apply: a capture or switch that spanned one gives up). Capture
  * and apply are synchronous here, so the browser is never half one profile and half another while something reads it. */
 import type { PutioAccount, PutioClient } from "../../api/putio";
-import { makePin, saveAttempts } from "../kids/kidsPin";
+import { loadAttempts, lockedFor, makePin, MAX_WRONG, pinMatches, recordAttempt, saveAttempts } from "../kids/kidsPin";
 import { APPLIED_KEY, readApplied, writeApplied, type AppliedRecord } from "./appliedRecord";
 import { browserKeyValue, type KeyValue } from "./keyValue";
 import { mergeChanges, mergeWatchLog, setOwn } from "./logs";
 import { applied, capture, hasOwnHistory, personalFrom, withPersonal, type Applied, type PersonIO, type PersonState } from "./personState";
 import {
-  asSaved, clearedPin, defaultPersonalSettings, isKidsProfile, kidsAge, newProfile, sameContent, type KidsInfo, type Profile,
+  asSaved, clearedPin, defaultPersonalSettings, hasKidsPin, isKidsProfile, kidsAge, newProfile, sameContent, type KidsInfo, type Profile,
   type ProfileIconName, type TitleMark, type WatchProgressRecord,
 } from "./profileFile";
 import { SAVE_PROBLEM, type Profiles, type ProfilesSnapshot, type ProfileStoreLike } from "./profiles";
@@ -58,6 +58,13 @@ export function needsPicker(input: { profiles: readonly Profile[]; rememberedID?
   if (rememberedID === undefined || !profiles.some((p) => p.id === rememberedID)) return true;
   return activeID === undefined || !profiles.some((p) => p.id === activeID);
 }
+
+/** Where the parent PIN stands (native `KidsPinState`). `notRead`: the main profile isn't here yet (nothing can be
+ * checked or set); `notSet`: main has no PIN (only Forgot PIN? goes on); `set`: a PIN exists, readable or not. */
+export type KidsPinState = "notRead" | "notSet" | "set";
+
+/** A PIN typed on the pad. `noPin`: nothing to check it against (`kidsPinState` isn't `set`), never a way through. */
+export type PinCheck = { kind: "correct" } | { kind: "wrong"; triesLeft: number } | { kind: "locked"; seconds: number } | { kind: "noPin" };
 
 export interface ControllerDeps {
   profiles: Profiles;
@@ -111,6 +118,11 @@ export class ProfileController {
   private lastSaved?: Profile;
   private lastSaveAt?: number;
   private lastRefreshAt?: number;
+  /** The parent PIN was entered (or a new one set) in this Kids profile: leaving it, managing profiles, Settings and
+   * sign-out are open until `relockKids` or another Kids profile is applied. */
+  private kidsPass = false;
+  /** Forgot PIN? with the same put.io account: one new PIN may be set from inside a Kids profile. */
+  private pinResetAllowed = false;
   /** Profiles gone for good (`Profiles.onForget`): never captured into or saved again, so none comes back. */
   private forgotten = new Set<string>();
   private listeners = new Set<() => void>();
@@ -321,6 +333,7 @@ export class ProfileController {
 
   private resetForAccount(): void {
     this.generation += 1;
+    this.relock();
     this.started = false;
     this.picked = false;
     this.unclaimed = false;
@@ -338,6 +351,8 @@ export class ProfileController {
    * history has nowhere to go: main can't be read). */
   async pick(id: string): Promise<string | undefined> {
     if (!this.find(id) || this.stopped()) return undefined;
+    // Leaving a Kids profile needs the PIN first; staying in it doesn't.
+    if (this.kidsLocked() && id !== this.activeID()) return undefined;
     const generation = this.generation;
     // The player is another page: the switch waits until it closes (its positions would land in the next profile).
     while (this.deps.isPlaying()) {
@@ -466,6 +481,8 @@ export class ProfileController {
       this.appliedID = target.id;
       this.appliedIsMain = target.isMain;
       this.appliedIsKids = isKidsProfile(target);
+      // A Kids profile starts locked: what the PIN opened was for the one before.
+      if (this.appliedIsKids) this.relock();
       this.recordApplied();
       if (target.isMain && this.acct !== undefined) this.kv.write(mainUnsentKey(this.acct), null);
       this.profiles.setActive(target.id, remember);
@@ -711,7 +728,7 @@ export class ProfileController {
   /** Gives the held history to `id` and saves it: a profile added without it (the editor's Save again after
    * `HISTORY_PROBLEM`). False when nothing is held or it can't be given now. */
   async claimHistory(id: string): Promise<boolean> {
-    if (this.stopped()) return false;
+    if (this.stopped() || this.kidsLocked()) return false;
     const now = this.clock();
     const claimed = this.claimNow(id, now);
     if (!claimed) return false;
@@ -723,6 +740,8 @@ export class ProfileController {
   /** A new profile (settings copied from the current ones); takeHistory gives it the held history. `id`: added (kept
    * here, sent now or with the next read); `problem`: what to show. */
   async add(input: { name: string; icon: ProfileIconName; kids?: KidsInfo; takeHistory: boolean; photo?: Blob }): Promise<{ id?: string; problem?: string }> {
+    // Inside a Kids profile Add Profile is behind the PIN.
+    if (this.kidsLocked()) return {};
     const nameProblem = this.profiles.nameProblem(input.name);
     if (nameProblem) return { problem: nameProblem };
     if (this.acct === undefined || this.stopped()) return { problem: SAVE_PROBLEM };
@@ -750,10 +769,10 @@ export class ProfileController {
   }
 
   /** Name, icon, Kids (null: no longer one; never on main) and photo (null: removed). False for a name the rules
-   * refuse or a profile that isn't here. */
+   * refuse, a profile that isn't here, or inside a Kids profile without the PIN. */
   async update(id: string, change: { name?: string; icon?: ProfileIconName; kids?: KidsInfo | null; photo?: Blob | null }): Promise<boolean> {
     const profile = this.find(id);
-    if (!profile || this.stopped()) return false;
+    if (!profile || this.stopped() || this.kidsLocked()) return false;
     if (change.name !== undefined && this.profiles.nameProblem(change.name, id)) return false;
     const now = this.clock();
     const at = roundMs(now);
@@ -790,10 +809,10 @@ export class ProfileController {
   }
 
   /** Not main. The active one → main applied without remembering. resetsKidsPin (default true) and the profile was
-   * Kids → main's kidsPin = clearedPin(now), tries reset. */
+   * Kids → main's kidsPin = clearedPin(now), tries reset. False inside a Kids profile without the PIN. */
   async deleteProfile(id: string, options: { resetsKidsPin?: boolean } = {}): Promise<boolean> {
     const profile = this.find(id);
-    if (!profile || profile.isMain || this.stopped()) return false;
+    if (!profile || profile.isMain || this.stopped() || this.kidsLocked()) return false;
     const held = this.appliedID === id || this.profiles.snapshot().activeID === id;
     const wasKids = isKidsProfile(profile);
     const generation = this.generation;
@@ -806,15 +825,18 @@ export class ProfileController {
     return true;
   }
 
-  /** Sets (or replaces) the parent PIN in the main profile and saves it; wrong tries start over. False: not 4 digits,
-   * or no main profile yet. */
+  /** Sets (or replaces) the parent PIN in the main profile and saves it; wrong tries start over, and a Kids profile in
+   * use is open (the parent just proved who they are). False: not 4 digits, no main profile yet, or inside a Kids
+   * profile without the PIN or Forgot PIN?. */
   async setKidsPin(pin: string): Promise<boolean> {
     const now = this.clock();
-    if (!this.mainProfile()) return false;
+    if (!this.mainProfile() || (this.kidsLocked() && !this.pinResetAllowed)) return false;
     const record = await makePin(pin, roundMs(now));
     // Read again after the hashing: a read meanwhile may have changed main's copy.
     const main = this.mainProfile();
-    if (!record || !main || this.stopped()) return false;
+    if (!record || !main || this.stopped() || (this.kidsLocked() && !this.pinResetAllowed)) return false;
+    this.pinResetAllowed = false;
+    this.kidsPass = true;
     const next = structuredClone(main);
     next.kidsPin = record;
     delete next.unreadKidsPin;
@@ -838,12 +860,83 @@ export class ProfileController {
     await this.profiles.save(next, now);
   }
 
+  // MARK: - The PIN
+
+  kidsPinState(): KidsPinState {
+    const main = this.mainProfile();
+    if (!main) return "notRead";
+    return hasKidsPin(main) ? "set" : "notSet";
+  }
+
+  /** Checks a PIN typed on the pad. Five wrong in a row lock it for 60 s (per browser, even for the right one).
+   * `noPin` (nothing to check against) never counts as a try and never opens anything. The right PIN opens a Kids
+   * profile in use (`kidsLocked`). */
+  async checkKidsPin(pin: string, now: number = this.clock()): Promise<PinCheck> {
+    const main = this.mainProfile();
+    if (!main || this.kidsPinState() !== "set") return { kind: "noPin" };
+    const locked = lockedFor(loadAttempts(), now);
+    if (locked !== undefined) return { kind: "locked", seconds: Math.ceil(locked / 1000) };
+    const correct = await pinMatches(main.kidsPin, pin);
+    // Read again after the hashing: another check may have counted meanwhile.
+    const attempts = recordAttempt(loadAttempts(), correct, now);
+    saveAttempts(attempts);
+    if (correct) {
+      this.kidsPass = true;
+      return { kind: "correct" };
+    }
+    const wait = lockedFor(attempts, now);
+    if (wait !== undefined) return { kind: "locked", seconds: Math.ceil(wait / 1000) };
+    return { kind: "wrong", triesLeft: MAX_WRONG - attempts.wrongInARow };
+  }
+
+  /** Seconds left of the lock after five wrong tries; undefined: none. */
+  kidsPinLockedSeconds(now: number = this.clock()): number | undefined {
+    const left = lockedFor(loadAttempts(), now);
+    return left === undefined ? undefined : Math.ceil(left / 1000);
+  }
+
+  /** Deleting this Kids profile leaves another Kids profile. */
+  deletingNeedsNewKidsPin(id: string): boolean {
+    const profile = this.find(id);
+    if (!profile || !isKidsProfile(profile)) return false;
+    return this.all().some((p) => p.id !== id && isKidsProfile(p));
+  }
+
+  /** Forgot PIN? with the same put.io account: wrong tries start over (a lock ends), and one new PIN may be set even
+   * from inside a Kids profile. */
+  clearPinAttempts(): void {
+    saveAttempts({ wrongInARow: 0 });
+    this.pinResetAllowed = true;
+  }
+
+  /** A Kids profile is in use (or was, and isn't read yet) and the PIN wasn't entered: it can't be left, profiles can't
+   * be added, changed or deleted, and the account can't be signed out of. */
+  kidsLocked(): boolean {
+    return this.activeKidsAge() !== undefined && !this.kidsPass;
+  }
+
+  /** What the PIN opened closes again (the app left Settings and Who's watching?). */
+  relockKids(): void {
+    this.relock();
+  }
+
+  private relock(): void {
+    this.kidsPass = false;
+    this.pinResetAllowed = false;
+  }
+
+  private activeID(): string | undefined {
+    return this.profiles.snapshot().activeID ?? this.appliedID;
+  }
+
   // MARK: - Sign-out
 
   /** Sign-out: capture, one save (≤ 5 s), then forget the account's copies, pick, held history, main's positions put.io
-   * didn't take, and the person. Only the deleted-here memory stays (30 days). */
-  async leave(): Promise<void> {
-    if (this.disposed) return;
+   * didn't take, and the person. Only the deleted-here memory stays (30 days). False (nothing done): a Kids profile is
+   * in use and the PIN wasn't entered, unless `force` (put.io no longer accepts the sign-in). */
+  async leave(options: { force?: boolean } = {}): Promise<boolean> {
+    if (this.disposed) return true;
+    if (!options.force && this.kidsLocked()) return false;
     const now = this.clock();
     const account = this.acct;
     // Other work for this account stops here (a start or switch still waiting gives up), and none starts again.
@@ -875,7 +968,9 @@ export class ProfileController {
     this.lastSaveAt = undefined;
     this.lastRefreshAt = undefined;
     this.forgotten.clear();
+    this.relock();
     this.changed();
+    return true;
   }
 
   // MARK: - Helpers

@@ -1,27 +1,33 @@
 /** "Who's watching?" (native `ProfilePicker`): the profiles as round avatars with names, Add Profile, and Manage
  * Profiles (each avatar becomes an edit button with a pencil). Picking one switches to it. Reads put.io again when it
- * opens. Shown instead of the app until a profile is picked in this browser, and at /profiles. */
+ * opens. Shown instead of the app until a profile is picked in this browser, and at /profiles. Inside a Kids profile
+ * (and not opened behind the PIN): leaving it, Manage Profiles and Add Profile ask for the PIN first. */
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { focusLost } from "../../lib/focusLost";
 import type { Profile } from "../../lib/profiles/profileFile";
 import { useProfiles } from "../../state/profiles";
 import { CloseIcon, PencilIcon, PlusIcon } from "../Icons";
 import { Avatar } from "./Avatar";
+import { PinPad } from "./PinPad";
 
 // The editor (and the photo crop) load when it opens.
 const ProfileEditor = lazy(() => import("./ProfileEditor").then((m) => ({ default: m.ProfileEditor })));
 
 const AVATAR = 120;
 
+/** What waits for the PIN inside a Kids profile. */
+type PinAction = { kind: "pick"; id: string } | { kind: "manage" } | { kind: "add" };
+
 /** `onDone`: a profile was picked (the switch is done). `onClose`: left without picking; none when the app needs a
  * pick first. `managing`: opens in Manage Profiles. */
 export function WhoIsWatching({ onDone, onClose, managing: startManaging = false }: { onDone?: () => void; onClose?: () => void; managing?: boolean }) {
-  const { controller, snapshot, active, needsPicker } = useProfiles();
+  const { controller, snapshot, active, needsPicker, kidsAge } = useProfiles();
   const [managing, setManaging] = useState(startManaging);
   const [editing, setEditing] = useState<{ profile?: Profile }>();
   /** The profile being switched to: its tile shows progress and nothing else takes a click meanwhile. */
   const [switchingTo, setSwitchingTo] = useState<string>();
   const [problem, setProblem] = useState<string>();
+  const [askingPin, setAskingPin] = useState<PinAction>();
   const busy = switchingTo !== undefined || !controller;
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -57,7 +63,25 @@ export function WhoIsWatching({ onDone, onClose, managing: startManaging = false
   function tap(profile: Profile) {
     if (busy) return;
     if (managing) setEditing({ profile });
-    else void pick(profile.id);
+    // Staying in the Kids profile in use needs no PIN; anything else does.
+    else if (kidsAge !== undefined && profile.id === active?.id) void pick(profile.id);
+    else guarded({ kind: "pick", id: profile.id });
+  }
+
+  /** Inside a Kids profile without the PIN (this page wasn't opened behind it, or it was locked again): asks first. */
+  function guarded(action: PinAction) {
+    if (busy) return;
+    const locked = controller ? controller.kidsLocked() : kidsAge !== undefined;
+    if (locked) setAskingPin(action);
+    else perform(action);
+  }
+
+  function perform(action: PinAction) {
+    switch (action.kind) {
+      case "pick": void pick(action.id); break;
+      case "manage": setManaging((m) => !m); break;
+      case "add": setEditing({}); break;
+    }
   }
 
   return (
@@ -91,15 +115,19 @@ export function WhoIsWatching({ onDone, onClose, managing: startManaging = false
             );
           })}
           <li>
-            <button type="button" className="profile-tile profile-tile-add" disabled={busy} onClick={() => setEditing({})}>
+            <button type="button" className="profile-tile profile-tile-add" disabled={busy} onClick={() => guarded({ kind: "add" })}>
               <span className="profile-add-circle" aria-hidden="true"><PlusIcon size={AVATAR * 0.3} /></span>
               <span className="profile-tile-name clamp-1">Add Profile</span>
             </button>
           </li>
         </ul>
         {problem && <p className="error-text profiles-problem" role="alert">{problem}</p>}
-        <button type="button" className="pill" disabled={busy} onClick={() => setManaging((m) => !m)}>{managing ? "Done" : "Manage Profiles"}</button>
+        <button type="button" className="pill" disabled={busy} onClick={() => guarded({ kind: "manage" })}>{managing ? "Done" : "Manage Profiles"}</button>
       </main>
+      {askingPin && (
+        <PinPad purpose="check" frame="dialog" onCancel={() => setAskingPin(undefined)}
+          onDone={() => { const action = askingPin; setAskingPin(undefined); perform(action); }} />
+      )}
       {editing && (
         <Suspense fallback={null}>
           <ProfileEditor profile={editing.profile} onClose={() => setEditing(undefined)}

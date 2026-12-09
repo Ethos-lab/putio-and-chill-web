@@ -703,6 +703,9 @@ describe("Kids", () => {
     s.kv.write(activeProfileKey(ACCOUNT), kid.id);
     s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: kid.id, isMain: false, isKids: true }));
     await s.controller.start();
+    // Inside the Kids profile, no PIN yet: Forgot PIN? (the same put.io account) lets one be set, which opens the gate.
+    expect(await s.controller.setKidsPin("1234")).toBe(false);
+    s.controller.clearPinAttempts();
     expect(await s.controller.setKidsPin("1234")).toBe(true);
     expect(s.putio.named("Amir")?.kidsPin?.hash).not.toBe("");
     s.clock.now += MIN;
@@ -759,6 +762,212 @@ describe("Kids", () => {
     expect(await s.controller.update(id!, { name: "Nik", kids: null })).toBe(true);
     expect(s.putio.named("Nik")?.kids).toBeUndefined();
     expect(await s.controller.update(id!, { name: "Amir" })).toBe(false);
+  });
+});
+
+const fixtures = import.meta.glob<string>("./fixtures/*.json", { query: "?raw", import: "default", eager: true });
+const fixture = (name: string) => fixtures[`./fixtures/${name}`]!.trim();
+const MAIN_ID = "0b5f8a52-3c1e-4d7a-9f00-2a6c1b7e9d10";
+const KID_ID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f00000002";
+
+/** put.io with `main` (a fixture's text) and Nika (kid.json); `inKids`: Nika is the profile picked in this browser. */
+async function withPin(mainFixture: string, options: { inKids?: boolean; start?: boolean } = {}) {
+  const s = setup();
+  s.putio.putText(MAIN_ID, fixture(mainFixture));
+  s.putio.putText(KID_ID, fixture("kid.json"));
+  if (options.inKids) {
+    s.kv.write(activeProfileKey(ACCOUNT), KID_ID);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: KID_ID, isMain: false, isKids: true }));
+  } else {
+    s.kv.write(activeProfileKey(ACCOUNT), MAIN_ID);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: MAIN_ID, isMain: true, isKids: false }));
+  }
+  // A page load: the controller reads the applied record as it's made.
+  s.controller.dispose();
+  const controller = s.make();
+  if (options.start ?? true) await controller.start();
+  return { ...s, controller };
+}
+
+describe("the parent PIN", () => {
+  it("checks native's PIN (main-pin.json: 1234)", async () => {
+    const { controller } = await withPin("main-pin.json");
+    expect(controller.kidsPinState()).toBe("set");
+    expect(await controller.checkKidsPin("1234", t0)).toEqual({ kind: "correct" });
+    expect(await controller.checkKidsPin("0000", t0)).toEqual({ kind: "wrong", triesLeft: 4 });
+  });
+
+  it("five wrong in a row lock it for 60 s, even for the right PIN; the lock survives a reload", async () => {
+    const s = await withPin("main-pin.json");
+    for (const left of [4, 3, 2, 1]) expect(await s.controller.checkKidsPin("0000", t0)).toEqual({ kind: "wrong", triesLeft: left });
+    expect(await s.controller.checkKidsPin("0000", t0)).toEqual({ kind: "locked", seconds: 60 });
+    expect(await s.controller.checkKidsPin("1234", t0 + 10_000)).toEqual({ kind: "locked", seconds: 50 });
+    expect(s.make().kidsPinLockedSeconds(t0 + 30_000)).toBe(30);
+    expect(s.controller.kidsPinLockedSeconds(t0 + 59_500)).toBe(1);
+    expect(await s.controller.checkKidsPin("1234", t0 + 61_000)).toEqual({ kind: "correct" });
+    expect(s.controller.kidsPinLockedSeconds(t0 + 61_000)).toBeUndefined();
+  });
+
+  it("the clock moved back during a lock: a lock further ahead than 60 s is none, and tries count again", async () => {
+    const s = await withPin("main-pin.json");
+    for (let i = 0; i < 5; i++) await s.controller.checkKidsPin("0000", t0);
+    expect(s.controller.kidsPinLockedSeconds(t0)).toBe(60);
+    const back = t0 - 10 * MIN;
+    expect(s.controller.kidsPinLockedSeconds(back)).toBeUndefined();
+    expect(await s.controller.checkKidsPin("0000", back)).toEqual({ kind: "wrong", triesLeft: 4 });
+    expect(await s.controller.checkKidsPin("1234", back)).toEqual({ kind: "correct" });
+  });
+
+  it("kidsPinState: notRead before the profiles are read, notSet with a cleared PIN, set with one this build can't read", async () => {
+    const cleared = await withPin("main-pin-cleared.json", { start: false });
+    expect(cleared.controller.kidsPinState()).toBe("notRead");
+    expect(await cleared.controller.checkKidsPin("1234", t0)).toEqual({ kind: "noPin" });
+    await cleared.controller.start();
+    expect(cleared.controller.kidsPinState()).toBe("notSet");
+
+    memoryLocalStorage();
+    const s = setup();
+    const unreadable = JSON.parse(fixture("main-pin.json"));
+    unreadable.kidsPin = { salt: 7, hash: [], at: "soon" };
+    s.putio.putText(MAIN_ID, JSON.stringify(unreadable));
+    await s.controller.start();
+    expect(s.controller.activeProfile()?.unreadKidsPin).toBeDefined();
+    expect(s.controller.kidsPinState()).toBe("set");
+    // A PIN that can't be read matches nothing, and the tries count: only Forgot PIN? goes on.
+    for (const left of [4, 3, 2, 1]) expect(await s.controller.checkKidsPin("1234", t0)).toEqual({ kind: "wrong", triesLeft: left });
+    expect(await s.controller.checkKidsPin("1234", t0)).toEqual({ kind: "locked", seconds: 60 });
+  });
+
+  it("no PIN set: no digits pass and none count as wrong tries", async () => {
+    const s = await withPin("main-pin-cleared.json");
+    for (const pin of ["0000", "1234", "9999", "5555", "1111", "2222"]) expect(await s.controller.checkKidsPin(pin, t0)).toEqual({ kind: "noPin" });
+    expect(s.controller.kidsPinLockedSeconds(t0)).toBeUndefined();
+    expect(JSON.parse(localStorage.getItem("pc.kids.pinAttempts.v1") ?? "null")?.wrongInARow ?? 0).toBe(0);
+  });
+
+  it("Forgot PIN? with the same account ends a lockout", async () => {
+    const s = await withPin("main-pin.json");
+    for (let i = 0; i < 5; i++) await s.controller.checkKidsPin("0000", s.clock.now);
+    expect(s.controller.kidsPinLockedSeconds()).toBe(60);
+    s.controller.clearPinAttempts();
+    expect(s.controller.kidsPinLockedSeconds()).toBeUndefined();
+    expect(await s.controller.checkKidsPin("1234")).toEqual({ kind: "correct" });
+  });
+
+  it("deletingNeedsNewKidsPin: only for a Kids profile with another Kids profile left", async () => {
+    const s = await withPin("main-pin.json");
+    expect(s.controller.deletingNeedsNewKidsPin(KID_ID)).toBe(false);
+    expect(s.controller.deletingNeedsNewKidsPin(MAIN_ID)).toBe(false);
+    const { id: mia } = await s.controller.add({ name: "Mia", icon: "star", takeHistory: false, kids: { birthYear: 2019, birthMonth: 3 } });
+    const { id: sam } = await s.controller.add({ name: "Sam", icon: "film", takeHistory: false });
+    expect(s.controller.deletingNeedsNewKidsPin(KID_ID)).toBe(true);
+    expect(s.controller.deletingNeedsNewKidsPin(mia!)).toBe(true);
+    expect(s.controller.deletingNeedsNewKidsPin(sam!)).toBe(false);
+    // The editor sets a new PIN first, then deletes keeping it.
+    expect(await s.controller.setKidsPin("5678")).toBe(true);
+    expect(await s.controller.deleteProfile(KID_ID, { resetsKidsPin: false })).toBe(true);
+    expect(await s.controller.checkKidsPin("5678")).toEqual({ kind: "correct" });
+    expect(await s.controller.checkKidsPin("1234")).not.toEqual({ kind: "correct" });
+    // The last Kids profile: the PIN is reset everywhere, and the next Kids profile asks for a new one.
+    expect(await s.controller.deleteProfile(mia!)).toBe(true);
+    expect(s.controller.kidsPinState()).toBe("notSet");
+    expect(isClearedPin(s.putio.named("amir")!.kidsPin!)).toBe(true);
+    expect(await s.controller.checkKidsPin("5678")).toEqual({ kind: "noPin" });
+  });
+});
+
+describe("a Kids profile can't be left without the PIN", () => {
+  it("picking another profile, deleting, editing, adding, a new PIN and signing out are refused while it's locked", async () => {
+    const s = await withPin("main-pin.json", { inKids: true });
+    const { controller } = s;
+    expect(controller.activeKidsAge()).toBeDefined();
+    expect(controller.kidsLocked()).toBe(true);
+    s.putio.uploads = [];
+    await controller.pick(MAIN_ID);
+    expect(controller.activeProfile()?.id).toBe(KID_ID);
+    expect(await controller.deleteProfile(KID_ID)).toBe(false);
+    expect(await controller.update(KID_ID, { kids: null })).toBe(false);
+    expect(await controller.update(KID_ID, { name: "Nika!" })).toBe(false);
+    expect((await controller.add({ name: "Mia", icon: "star", takeHistory: false })).id).toBeUndefined();
+    expect(await controller.setKidsPin("0000")).toBe(false);
+    expect(await controller.leave()).toBe(false);
+    expect(controller.account).toBe(ACCOUNT);
+    expect(s.person.clears).toBe(0);
+    expect(s.putio.uploads).toEqual([]);
+    expect(s.putio.named("Nika")?.kids).toEqual({ birthYear: 2018, birthMonth: 6 });
+    // Staying in it needs no PIN.
+    expect(await controller.pick(KID_ID)).toBeUndefined();
+    expect(controller.activeProfile()?.id).toBe(KID_ID);
+  });
+
+  it("a wrong PIN doesn't open it; the right one does, until it's locked again", async () => {
+    const s = await withPin("main-pin.json", { inKids: true });
+    await s.controller.checkKidsPin("0000");
+    expect(s.controller.kidsLocked()).toBe(true);
+    expect(await s.controller.checkKidsPin("1234")).toEqual({ kind: "correct" });
+    expect(s.controller.kidsLocked()).toBe(false);
+    s.controller.relockKids();
+    expect(s.controller.kidsLocked()).toBe(true);
+    await s.controller.pick(MAIN_ID);
+    expect(s.controller.activeProfile()?.id).toBe(KID_ID);
+    await s.controller.checkKidsPin("1234");
+    await s.controller.pick(MAIN_ID);
+    expect(s.controller.activeProfile()?.id).toBe(MAIN_ID);
+    expect(s.controller.activeKidsAge()).toBeUndefined();
+  });
+
+  it("picking a Kids profile never asks; going into another Kids profile locks it again", async () => {
+    const s = await withPin("main-pin.json");
+    const { id: mia } = await s.controller.add({ name: "Mia", icon: "star", takeHistory: false, kids: { birthYear: 2019, birthMonth: 3 } });
+    expect(s.controller.kidsLocked()).toBe(false);
+    await s.controller.pick(KID_ID);
+    expect(s.controller.activeProfile()?.id).toBe(KID_ID);
+    expect(s.controller.kidsLocked()).toBe(true);
+    await s.controller.checkKidsPin("1234");
+    await s.controller.pick(mia!);
+    expect(s.controller.activeProfile()?.id).toBe(mia);
+    expect(s.controller.kidsLocked()).toBe(true);
+    await s.controller.pick(MAIN_ID);
+    expect(s.controller.activeProfile()?.id).toBe(mia);
+  });
+
+  it("a page load into a Kids profile is locked before put.io is read (fails closed)", async () => {
+    const s = await withPin("main-pin.json", { inKids: true, start: false });
+    expect(s.controller.kidsLocked()).toBe(true);
+    expect(await s.controller.leave()).toBe(false);
+    expect(s.person.clears).toBe(0);
+  });
+
+  it("no PIN set in the Kids profile: Forgot PIN? lets one new PIN be set, which opens it", async () => {
+    const s = await withPin("main-pin-cleared.json", { inKids: true });
+    expect(s.controller.kidsPinState()).toBe("notSet");
+    expect(await s.controller.setKidsPin("4321")).toBe(false);
+    s.controller.clearPinAttempts();
+    expect(await s.controller.setKidsPin("4321")).toBe(true);
+    expect(s.controller.kidsLocked()).toBe(false);
+    expect(await s.controller.checkKidsPin("4321")).toEqual({ kind: "correct" });
+    // The Forgot PIN? allowance is for one PIN only.
+    s.controller.relockKids();
+    expect(await s.controller.setKidsPin("1111")).toBe(false);
+  });
+
+  it("signing out after the PIN, or because put.io dropped the sign-in, goes ahead", async () => {
+    const s = await withPin("main-pin.json", { inKids: true });
+    await s.controller.checkKidsPin("1234");
+    expect(await s.controller.leave()).toBe(true);
+    expect(s.controller.account).toBeUndefined();
+
+    memoryLocalStorage();
+    const r = await withPin("main-pin.json", { inKids: true });
+    expect(await r.controller.leave({ force: true })).toBe(true);
+    expect(r.person.clears).toBe(1);
+  });
+
+  it("outside a Kids profile nothing is locked", async () => {
+    const s = await withPin("main-pin.json");
+    expect(s.controller.kidsLocked()).toBe(false);
+    expect(await s.controller.update(KID_ID, { kids: null })).toBe(true);
+    expect(s.putio.named("Nika")?.kids).toBeUndefined();
   });
 });
 

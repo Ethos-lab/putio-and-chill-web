@@ -127,7 +127,7 @@ function AccountCard() {
           <span>Sign out of put.io? This browser forgets your library and sign-ins.</span>
           <div className="chips">
             <button type="button" className="pill pill-small" onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="button" className="pill pill-small pill-danger" onClick={session.signOut}>Sign Out</button>
+            <button type="button" className="pill pill-small pill-danger" onClick={() => session.signOut()}>Sign Out</button>
           </div>
         </div>
       )}

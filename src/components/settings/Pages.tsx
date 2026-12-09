@@ -14,6 +14,7 @@ import { useSession } from "../../state/session";
 import { ChevronRight } from "../Icons";
 import { Group, Row, SaveField, SelectRow, ToggleRow, type Option } from "./Controls";
 import { Avatar } from "../profiles/Avatar";
+import { PinPad } from "../profiles/PinPad";
 import { FolderPicker } from "./FolderPicker";
 import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 
@@ -235,8 +236,12 @@ export function FoldersPage() {
 
 /** Settings → Profiles: the profile in use, Who's watching? and Manage Profiles. */
 export function ProfilesPage() {
-  const { active, snapshot } = useProfiles();
+  const { active, snapshot, controller, kidsAge } = useProfiles();
+  const [changingPin, setChangingPin] = useState(false);
+  // The parent PIN that guards Kids profiles (from an ordinary profile only).
+  const showsChangePin = controller?.kidsPinState() === "set" && kidsAge === undefined;
   return (
+    <>
     <Group>
       {active && (
         <Link className="settings-item settings-nav" to="/profiles">
@@ -252,7 +257,15 @@ export function ProfilesPage() {
         <span className="strong settings-nav-label">Manage Profiles</span>
         <ChevronRight size={16} />
       </Link>
+      {showsChangePin && (
+        <button type="button" className="settings-item settings-nav" onClick={() => setChangingPin(true)}>
+          <span className="strong settings-nav-label">Change PIN</span>
+          <ChevronRight size={16} />
+        </button>
+      )}
     </Group>
+    {changingPin && <PinPad purpose="change" frame="dialog" onDone={() => setChangingPin(false)} onCancel={() => setChangingPin(false)} />}
+    </>
   );
 }
 

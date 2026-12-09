@@ -39,7 +39,7 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
       made = c;
       setController(c);
       void c.start();
-      stops.push(setLeaveAccount(() => c.leave()));
+      stops.push(setLeaveAccount((force) => c.leave({ force })));
       const timer = setInterval(() => { void c.saveIfChanged({ throttled: true }); }, SAVE_EVERY_MS);
       stops.push(() => clearInterval(timer));
       const onVisibility = () => {

@@ -1,8 +1,11 @@
 /** Adds a profile (`profile` undefined) or edits one (native `ProfileEditor`): its name, its picture (a photo, or one
- * of the icons), and for a new profile while this browser's history is held, whether it starts with it. Save writes to
- * put.io at once. Delete Profile (not main) asks first. Loaded when it opens, with the photo crop. */
+ * of the icons), whether it's a Kids profile (the child's birth month and year), and for a new profile while this
+ * browser's history is held, whether it starts with it. Save writes to put.io at once; the first Kids profile makes
+ * the parent PIN first. Delete Profile (not main) asks first; deleting a Kids profile resets the PIN, and with other
+ * Kids profiles left a new one is set first. Loaded when it opens, with the photo crop. */
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { deleteMessage, firstFreeIcon, historyLine } from "../../lib/profiles/editorRules";
+import { birthYears } from "../../lib/kids/kidsFilter";
+import { deleteMessage, firstFreeIcon, historyLine, kidsChanged, kidsChoice, monthNames, startBirth } from "../../lib/profiles/editorRules";
 import { HISTORY_PROBLEM } from "../../lib/profiles/controller";
 import { claimOutcome, updateProblem } from "../../lib/profiles/editorSave";
 import { iconNamed, PROFILE_ICONS, type ProfileIconName } from "../../lib/profiles/iconNames";
@@ -12,17 +15,19 @@ import { useProfiles } from "../../state/profiles";
 import { ConfirmDialog, Dialog } from "../files/Dialog";
 import { PhotoIcon, TrashIcon } from "../Icons";
 import { Avatar } from "./Avatar";
+import { PinPad } from "./PinPad";
 import { ICON_LABELS } from "./profileIcons";
 import "../../styles/settings.css";
 
 const PREVIEW = 120;
 const ICON_SIZE = 56;
 const PHOTO_PROBLEM = "Couldn't open that photo. Try another one.";
+const KIDS_HELP = "Shows only movies and series rated for their age. Everything else is hidden.";
 
 /** `onTookHistory`: a new profile took this browser's history (whoever added it is the one watching: the caller
  * picks it). */
 export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: Profile; onClose: () => void; onTookHistory?: (id: string) => void }) {
-  const { controller, snapshot, unclaimed } = useProfiles();
+  const { controller, snapshot, unclaimed, kidsAge } = useProfiles();
   // The latest copy (a read or a save may have changed it since the editor opened).
   const current = profile ? snapshot.all.find((p) => p.id === profile.id) ?? profile : undefined;
   const [name, setName] = useState(profile?.name ?? "");
@@ -43,10 +48,19 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
   const [addedID, setAddedID] = useState<string>();
   const [historyProblem, setHistoryProblem] = useState<string>();
   const [problem, setProblem] = useState<string>();
+  /** "Kids profile" and the child's birth month and year (one whose Kids entry can't be read shows as a Kids profile
+   * and is kept as it is unless something here is changed). */
+  const [opened] = useState(() => Date.now());
+  const [isKids, setIsKids] = useState(() => (profile ? isKidsProfile(profile) : false));
+  const [birth, setBirth] = useState(() => startBirth(profile, opened));
+  /** The parent PIN is made first: Save waits for it (the first Kids profile), or Delete does (other Kids profiles
+   * are left, and the delete resets the PIN). */
+  const [askingPin, setAskingPin] = useState<"save" | "delete">();
   const fileInput = useRef<HTMLInputElement>(null);
   const nameID = useId();
   const nameProblemID = useId();
   const historyID = useId();
+  const kidsID = useId();
 
   const nameProblem = controller?.nameProblem(name, current?.id ?? addedID);
   const showsNameProblem = nameProblem !== undefined && (nameEdited || current !== undefined);
@@ -58,6 +72,11 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
   const main = snapshot.all.find((p) => p.isMain);
   const showsHistorySwitch = !current && (unclaimed || addedID !== undefined);
   const shownProblem = problem ?? snapshot.problem;
+  // Only an ordinary profile is made or changed into a Kids profile, never main; and not from inside a Kids profile.
+  const showsKids = !current?.isMain && kidsAge === undefined;
+  const kidsFields = { isKids, month: birth.month, year: birth.year };
+  const kids = showsKids ? kidsChoice({ ...kidsFields, isMain: current?.isMain ?? false }) : undefined;
+  const kidsEdited = showsKids && kidsChanged(current, kidsFields, opened);
 
   async function choosePhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -94,12 +113,21 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
   async function save(event?: FormEvent) {
     event?.preventDefault();
     if (!controller || nameProblem !== undefined || loadingPhoto || saving) return;
+    // The first Kids profile makes the PIN first (asked twice); Save goes on once it's set.
+    if (kids && kidsEdited && controller.kidsPinState() !== "set") {
+      setAskingPin("save");
+      return;
+    }
     setSaving(true);
     setProblem(undefined);
     setHistoryProblem(undefined);
     try {
       if (current) {
-        const said = updateProblem(await controller.update(current.id, { name, icon, photo: photoChanged ? newPhoto ?? null : undefined }));
+        const said = updateProblem(await controller.update(current.id, {
+          name, icon, photo: photoChanged ? newPhoto ?? null : undefined,
+          // Left as it was (a Kids entry this build can't read included) unless the Kids section was changed.
+          kids: kidsEdited ? kids ?? null : undefined,
+        }));
         if (said) setProblem(said);
         else onClose();
         return;
@@ -114,7 +142,7 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
         return;
       }
       const takes = unclaimed && takesHistory;
-      const added = await controller.add({ name, icon, takeHistory: takes, photo: newPhoto });
+      const added = await controller.add({ name, icon, kids, takeHistory: takes, photo: newPhoto });
       if (added.id === undefined) {
         setProblem(added.problem);
         return;
@@ -136,17 +164,36 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
     else onClose();
   }
 
-  async function remove() {
+  /** Delete Profile, confirmed. A Kids profile with other Kids profiles left: a new PIN first (the delete resets it). */
+  function confirmRemove() {
+    if (!controller || !current) return;
+    if (controller.deletingNeedsNewKidsPin(current.id)) {
+      setConfirmDelete(false);
+      setAskingPin("delete");
+    } else {
+      void remove(true);
+    }
+  }
+
+  /** `resetsKidsPin` false: a new PIN was just set for the Kids profiles left. */
+  async function remove(resetsKidsPin: boolean) {
     if (!controller || !current) return;
     setSaving(true);
     try {
       // The profile in use gives way to the main one (Who's watching? asks). False: put.io couldn't be reached (the
       // problem shows here).
-      if (await controller.deleteProfile(current.id)) onClose();
+      if (await controller.deleteProfile(current.id, { resetsKidsPin })) onClose();
       else setConfirmDelete(false);
     } finally {
       setSaving(false);
     }
+  }
+
+  function pinSet() {
+    const after = askingPin;
+    setAskingPin(undefined);
+    if (after === "save") void save();
+    else if (after === "delete") void remove(false);
   }
 
   return (
@@ -181,6 +228,35 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
             onChange={(e) => { setName(e.target.value); setNameEdited(true); }} />
           <p id={nameProblemID} className="error-text small profile-editor-note" aria-live="polite">{showsNameProblem ? nameProblem : null}</p>
         </div>
+
+        {showsKids && (
+          <div className="profile-editor-box">
+            <div className="profile-editor-switch">
+              <label htmlFor={kidsID} className="strong">Kids profile</label>
+              <input id={kidsID} type="checkbox" role="switch" className="switch" checked={isKids} disabled={saving}
+                onChange={(e) => setIsKids(e.target.checked)} />
+            </div>
+            {isKids && (
+              <>
+                <div className="profile-editor-switch">
+                  <label htmlFor={`${kidsID}-month`}>Birth month</label>
+                  <select id={`${kidsID}-month`} className="select" value={birth.month} disabled={saving}
+                    onChange={(e) => setBirth((b) => ({ ...b, month: Number(e.target.value) }))}>
+                    {monthNames().map((label, i) => <option key={label} value={i + 1}>{label}</option>)}
+                  </select>
+                </div>
+                <div className="profile-editor-switch">
+                  <label htmlFor={`${kidsID}-year`}>Birth year</label>
+                  <select id={`${kidsID}-year`} className="select" value={birth.year} disabled={saving}
+                    onChange={(e) => setBirth((b) => ({ ...b, year: Number(e.target.value) }))}>
+                    {birthYears(opened).map((year) => <option key={year} value={year}>{year}</option>)}
+                  </select>
+                </div>
+                <p className="muted small profile-editor-note">{KIDS_HELP}</p>
+              </>
+            )}
+          </div>
+        )}
 
         {showsHistorySwitch && (
           <div className="profile-editor-box">
@@ -224,8 +300,9 @@ export function ProfileEditor({ profile, onClose, onTookHistory }: { profile?: P
     {confirmDelete && current && (
       <ConfirmDialog title={`Delete ${current.name}?`} confirm="Delete Profile" busy={saving}
         message={deleteMessage({ isKids: isKidsProfile(current), otherKids: snapshot.all.some((p) => p.id !== current.id && isKidsProfile(p)) })}
-        onConfirm={() => void remove()} onClose={() => setConfirmDelete(false)} />
+        onConfirm={confirmRemove} onClose={() => setConfirmDelete(false)} />
     )}
+    {askingPin && <PinPad purpose="create" frame="dialog" onDone={pinSet} onCancel={() => setAskingPin(undefined)} />}
     </>
   );
 }

@@ -9,8 +9,9 @@ interface Session {
   /** For requests that carry it themselves (the source proxy's x-putio-token). */
   putioToken?: string;
   setPutioToken: (token: string | null) => void;
-  /** The profile in use is saved first (at most 5 s), then the token and this account's data go. */
-  signOut: () => void;
+  /** The profile in use is saved first (at most 5 s), then the token and this account's data go. Not from inside a
+   * Kids profile without the PIN, unless `revoked` (put.io no longer accepts the sign-in). */
+  signOut: (options?: { revoked?: boolean }) => void;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -26,17 +27,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setPutio(token);
   }, []);
   const signingOut = useRef(false);
-  const signOut = useCallback(() => {
+  const signOut = useCallback((options?: { revoked?: boolean }) => {
     if (signingOut.current) return;
     signingOut.current = true;
     void (async () => {
+      let left = true;
       try {
-        // The profile's last changes go to put.io (with the token still here), then its copies are forgotten.
-        await leaveAccount();
+        // The profile's last changes go to put.io (with the token still here), then its copies are forgotten. A Kids
+        // profile without the PIN stays signed in.
+        left = await leaveAccount({ force: options?.revoked === true });
       } finally {
-        setPutioToken(null);
-        // Another account must never see this one's person, library, sources or sent downloads.
-        forgetAccount();
+        if (left) {
+          setPutioToken(null);
+          // Another account must never see this one's person, library, sources or sent downloads.
+          forgetAccount();
+        }
         signingOut.current = false;
       }
     })();
