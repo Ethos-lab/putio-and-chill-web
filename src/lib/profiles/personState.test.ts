@@ -236,6 +236,12 @@ describe("hasOwnHistory", () => {
     expect(hasOwnHistory(state({ recentSearches: ["heat"] }))).toBe(false);
   });
 
+  it("a watched mark with no position (kept from before positions carried marks, maybe put.io's) isn't", () => {
+    const marked = watch({ 1: position("device", t0, { seconds: 0, finishedAt: t0 }) });
+    expect(hasOwnHistory(state({ watch: marked, marksOnly: new Set([1]) }))).toBe(false);
+    expect(hasOwnHistory(state({ watch: marked }))).toBe(true);
+  });
+
   it("positions played here or elsewhere, plays and My List saves are", () => {
     expect(hasOwnHistory(state({ watch: watch({ 1: position("device", t0) }) }))).toBe(true);
     expect(hasOwnHistory(state({ watch: watch({ 1: position("otherDevice", t0) }) }))).toBe(true);
@@ -278,6 +284,18 @@ describe("browserPerson", () => {
     expect(m.hasOwnHistory(read)).toBe(true);
     const captured = m.capture(read, sara(), t0 + 600_000);
     expect(capture(stateOf(sara()), sara(), t0 + 600_000)).toEqual(captured);
+  });
+
+  it("read tells marks without a position; holdShared holds put.io's positions", async () => {
+    localStorage.setItem("pc.watched.v1", JSON.stringify({ 5: t0 }));
+    const m = await modules();
+    const read = m.browserPerson.read();
+    expect([...(read.marksOnly ?? [])]).toEqual([5]);
+    expect(m.hasOwnHistory(read)).toBe(false);
+    m.browserPerson.holdShared(true);
+    expect(m.library.followsSharedWatchState).toBe(false);
+    m.browserPerson.holdShared(false);
+    expect(m.library.followsSharedWatchState).toBe(true);
   });
 
   it("clear empties the person", async () => {

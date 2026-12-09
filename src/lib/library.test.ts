@@ -812,4 +812,43 @@ describe("seen per title, other devices' plays, files gone, and only main follow
     expect(index.titleMarks()).toEqual({});
     expect(index.watchLog()).toEqual([]);
   });
+
+  it("a held history stays out of put.io, its saves pending for whoever takes them, across reloads", async () => {
+    const calls: string[] = [];
+    const stub = {
+      getStartFrom: async (id: number) => { calls.push(`get ${id}`); return 0; },
+      setStartFrom: async (id: number) => { calls.push(`set ${id}`); },
+      resetStartFrom: async (id: number) => { calls.push(`reset ${id}`); },
+    };
+    const index = withLibrary([heat(1)]);
+    index.holdSharedWatchState(true);
+    expect(index.followsSharedWatchState).toBe(false);
+    const sync = new PositionSync(index, 0);
+    await sync.save(stub, 1, 500, 6000);
+    await sync.fetch(stub, 1, 1000);
+    expect(calls).toEqual([]);
+    expect(index.position(1)?.pending).toBe(true);
+    expect(index.pendingPositions()).toEqual([]);
+    const reloaded = new LibraryIndex();
+    expect(reloaded.followsSharedWatchState).toBe(false);
+    // The main profile takes it: what waited is sent.
+    reloaded.holdSharedWatchState(false);
+    expect(reloaded.pendingPositions()).toEqual([1]);
+    await new PositionSync(reloaded, 0).sendPending(stub);
+    expect(calls).toEqual(["set 1"]);
+    expect(new LibraryIndex().followsSharedWatchState).toBe(true);
+    // Applying a profile ends a hold.
+    index.holdSharedWatchState(true);
+    index.adoptWatchState({ positions: {}, hiddenCards: {}, log: [], seen: {} }, true);
+    expect(index.followsSharedWatchState).toBe(true);
+    expect(new LibraryIndex().followsSharedWatchState).toBe(true);
+  });
+
+  it("marksWithoutPosition: watched marks kept from before positions carried them", () => {
+    localStorage.setItem("pc.watched.v1", JSON.stringify({ 2: T, 3: T }));
+    localStorage.setItem("pc.positions.v1", JSON.stringify({ 3: { seconds: 0, at: T, source: "device", pending: false } }));
+    const index = withLibrary([heat(2), heat(3)]);
+    expect([...index.marksWithoutPosition()]).toEqual([2]);
+    expect(index.exportWatchState().positions["2"]).toMatchObject({ source: "device", finishedAt: T });
+  });
 });

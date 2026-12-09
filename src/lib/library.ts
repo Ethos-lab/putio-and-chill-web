@@ -150,6 +150,9 @@ export class LibraryIndex {
   private goneRecord = readJSON<GoneRecord>(keys.goneFiles, { missingSince: {}, gone: [] });
   private hiddenCards = readJSON<Record<string, number>>(keys.hiddenCards, {});
   private follows = readString(keys.followsShared) !== "false";
+  /** A joining browser's history waits for its first pick (lib/profiles/controller.ts): out of put.io meanwhile, saves
+   * kept pending for whoever takes them. Kept across reloads ("held" in the same key). */
+  private held = readString(keys.followsShared) === "held";
   /** When put.io last answered whether each file is there (this page load): asked again a day later. */
   private goneCheckedAt = new Map<number, number>();
   private confirming?: Promise<boolean>;
@@ -194,7 +197,21 @@ export class LibraryIndex {
 
   /** The main profile: put.io's positions are read and positions are sent there. Another profile keeps its own
    * positions here only (put.io keeps one per account). */
-  get followsSharedWatchState(): boolean { return this.follows; }
+  get followsSharedWatchState(): boolean { return this.follows && !this.held; }
+
+  /** Native `holdSharedWatchState`: while held, put.io's positions are neither read nor sent; saves stay pending, so
+   * the main profile sends them if it takes the history. Applying a profile or signing out ends it. */
+  holdSharedWatchState(held: boolean): void {
+    if (this.held === held) return;
+    this.held = held;
+    writeString(keys.followsShared, held ? "held" : this.follows ? null : "false");
+  }
+
+  /** Files with a watched mark and no position: marks kept from builds before positions carried them (they may have
+   * come from put.io), so they aren't this browser's own history (`hasOwnHistory`). */
+  marksWithoutPosition(): Set<number> {
+    return new Set(Object.keys(this.watched).map(Number).filter((id) => this.positions[id] === undefined));
+  }
 
   // MARK: Reading
 
@@ -341,7 +358,7 @@ export class LibraryIndex {
 
   /** Files saved here that put.io doesn't have yet (none for another profile: its positions never go there). */
   pendingPositions(): number[] {
-    if (!this.follows) return [];
+    if (!this.followsSharedWatchState) return [];
     return Object.entries(this.positions).filter(([, p]) => p.pending).map(([id]) => Number(id));
   }
 
@@ -401,7 +418,7 @@ export class LibraryIndex {
   /** put.io's position from a read that started at `readAt`. A changed value means it was watched since; 0 is kept
    * too (finished elsewhere: watched, out of Continue Watching). Only the main profile's. */
   notePutioPosition(fileID: number, seconds: number, readAt: number): Position | undefined {
-    if (!this.follows) return this.positions[fileID];
+    if (!this.followsSharedWatchState) return this.positions[fileID];
     return this.takePosition(fileID, putioRead(Math.floor(seconds), readAt, seconds > 0 ? readAt : undefined));
   }
 
@@ -644,6 +661,7 @@ export class LibraryIndex {
     this.log = state.log.map((e) => ({ ...e }));
     this.marks = { ...state.seen };
     this.follows = followsShared;
+    this.held = false;
     writeString(keys.followsShared, followsShared ? null : "false");
     this.batch(() => {
       for (const part of ["positions", "watched", "marks", "log", "hiddenCards"] as const) this.dirty.add(part);
@@ -664,6 +682,7 @@ export class LibraryIndex {
     this.generation++;
     // The next account starts as its main profile until profiles say otherwise.
     this.follows = true;
+    this.held = false;
     writeString(keys.followsShared, null);
     // Fix Match choices name this account's files and folders.
     this.overrides = noOverrides();
@@ -846,7 +865,7 @@ export class LibraryIndex {
    * value never removes one. Positions are never dropped by a refresh (only files known gone: `pruneLongGone`).
    * put.io's positions are the main profile's: another profile takes none. */
   private notePositionsFromList(entries: LibraryEntry[], startedAt: number, refreshedBefore: boolean) {
-    if (!this.follows) return;
+    if (!this.followsSharedWatchState) return;
     this.batch(() => {
       for (const e of entries) {
         if (e.startFrom <= 0) continue;

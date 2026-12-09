@@ -11,20 +11,23 @@ import { Person } from "./pages/Person";
 import { Surprise } from "./pages/Surprise";
 import { Trash } from "./pages/Trash";
 import { Search } from "./pages/Search";
-import { Settings } from "./pages/Settings";
 import { SignIn } from "./pages/SignIn";
 import { Title } from "./pages/Title";
 import { MyListProvider, ToastProvider, useAccount, useOldFolderMerge, usePositionChecks } from "./state/hooks";
+import { ProfilesProvider, useProfiles } from "./state/profiles";
 import { SessionProvider, useSession } from "./state/session";
 import { TransfersProvider } from "./state/transfers";
 
 // The player brings hls.js: loaded only when something plays.
 const Player = lazy(() => import("./pages/Player").then((m) => ({ default: m.Player })));
+// Settings (and the profile pages it opens) load when opened, so the first page load stays small.
+const Settings = lazy(() => import("./pages/Settings").then((m) => ({ default: m.Settings })));
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
 function Routed() {
   const { putio, signOut } = useSession();
+  const { needsPicker } = useProfiles();
   const account = useAccount();
   useOldFolderMerge();
   usePositionChecks({ onFocus: true });
@@ -33,6 +36,8 @@ function Routed() {
     if (account.error instanceof PutioError && account.error.status === 401) signOut();
   }, [account.error, signOut]);
   if (!putio) return <SignIn />;
+  // Who's watching? (Task 8) takes the app's place until a profile is picked in this browser.
+  if (needsPicker) return <div className="page" />;
   return (
     <Routes>
       <Route path="/" element={<Home />} />
@@ -45,7 +50,7 @@ function Routed() {
       <Route path="/files/:folderID" element={<Files />} />
       <Route path="/title/:kind/:id" element={<Title />} />
       <Route path="/play/:fileID" element={<Suspense fallback={<div className="player" />}><Player /></Suspense>} />
-      <Route path="/settings" element={<Settings />} />
+      <Route path="/settings" element={<Suspense fallback={<div className="page" />}><Settings /></Suspense>} />
       <Route path="/person/:id" element={<Person />} />
       <Route path="/surprise" element={<Surprise />} />
       <Route path="/trash" element={<Trash />} />
@@ -59,15 +64,17 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <SessionProvider>
-        <MyListProvider>
-          <ToastProvider>
-            <TransfersProvider>
-              <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-                <Routed />
-              </BrowserRouter>
-            </TransfersProvider>
-          </ToastProvider>
-        </MyListProvider>
+        <ProfilesProvider>
+          <MyListProvider>
+            <ToastProvider>
+              <TransfersProvider>
+                <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                  <Routed />
+                </BrowserRouter>
+              </TransfersProvider>
+            </ToastProvider>
+          </MyListProvider>
+        </ProfilesProvider>
       </SessionProvider>
     </QueryClientProvider>
   );

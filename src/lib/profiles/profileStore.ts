@@ -2,8 +2,9 @@
  * only place they live, so every device sees the same ones. All of it goes through the user's own token. */
 import { isFolder, type PutioClient, type PutioFile } from "../../api/putio";
 import { decodeProfile, encodeProfile, PROFILE_MAX_BYTES, type Profile } from "./profileFile";
+import { isProfilesFolder, PROFILES_FOLDER } from "./profilesFolder";
 
-export const PROFILES_FOLDER = "Putio & Chill Profiles";
+export { isProfilesFolder, PROFILES_FOLDER };
 export const MAX_PHOTO_BYTES = 2_000_000;
 
 export type ProfilePutio = Pick<PutioClient, "list" | "createFolder" | "deleteFiles" | "deleteFromTrash" | "upload" | "fileBytes">;
@@ -40,9 +41,6 @@ function uploadID(id: string): string {
   if (!UUID.test(id.toLowerCase())) throw new Error("A profile id is a UUID.");
   return id.toLowerCase();
 }
-
-/** Whether a folder name is the profiles folder (ignoring case). */
-export const isProfilesFolder = (name: string): boolean => name.toLowerCase() === PROFILES_FOLDER.toLowerCase();
 
 const isFileEnding = (file: PutioFile, suffix: string) => !isFolder(file) && file.name.toLowerCase().endsWith(suffix);
 const filesOf = (id: string, suffix: string, files: PutioFile[]) =>

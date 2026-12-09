@@ -1,0 +1,735 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PutioAccount, PutioFile } from "../../api/putio";
+import { defaultSettings } from "../settings";
+import { memoryLocalStorage } from "../testStorage";
+import {
+  APPLIED_KEY, LEAVE_SEND_MS, mainUnsentKey, needsPicker, PLAYING_SAVE_MS, ProfileController, profilesAccount, unclaimedKey,
+} from "./controller";
+import { memoryKeyValue } from "./keyValue";
+import { savedTitles } from "./logs";
+import type { Applied, PersonIO, PersonState } from "./personState";
+import {
+  decodeProfile, defaultPersonalSettings, encodeProfile, isClearedPin, newProfile, type MyListChange, type Profile, type ProfileIconName,
+  type WatchProgressRecord,
+} from "./profileFile";
+import { ProfileStore, PROFILES_FOLDER, type ProfilePutio } from "./profileStore";
+import { activeProfileKey, Profiles, profilesKey } from "./profiles";
+
+const t0 = 1_800_000_000_000;
+const MIN = 60_000;
+const ACCOUNT = "42";
+const LINK = "https://www.imdb.com/user/ur1/watchlist";
+
+type Stored = PutioFile & { data?: Uint8Array };
+
+/** put.io in memory: files and folders, uploads, and the account. */
+class FakePutio implements ProfilePutio {
+  files = new Map<number, Stored>();
+  uploads: string[] = [];
+  listFails = false;
+  info: PutioAccount = { username: "Amir", user_id: 42 } as PutioAccount;
+  /** Uploads wait for this when set. */
+  uploadGate?: Promise<void>;
+  private nextID = 100;
+  private clock = 0;
+
+  add(name: string, parent: number, data?: string | Uint8Array): Stored {
+    const id = this.nextID++;
+    const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+    const file: Stored = { id, name, parent_id: parent, file_type: data === undefined ? "FOLDER" : "FILE", updated_at: `2026-12-01T00:00:${String(this.clock++).padStart(2, "0")}`, data: bytes };
+    this.files.set(id, file);
+    return file;
+  }
+  async account() { return this.info; }
+  async list(parentID: number) {
+    if (this.listFails) throw new Error("put.io is unreachable");
+    return { files: [...this.files.values()].filter((f) => f.parent_id === parentID).map(({ data: _data, ...f }) => f) };
+  }
+  async createFolder(name: string, parentID: number) {
+    const { data: _data, ...folder } = this.add(name, parentID);
+    return folder;
+  }
+  async deleteFiles(ids: number[]) { for (const id of ids) this.files.delete(id); }
+  async deleteFromTrash() {}
+  async upload(body: Blob, name: string, parentID: number) {
+    await this.uploadGate;
+    this.uploads.push(name);
+    const { data: _data, ...file } = this.add(name, parentID, new Uint8Array(await body.arrayBuffer()));
+    return file;
+  }
+  async fileBytes(id: number) { return this.files.get(id)?.data; }
+
+  private folder() { return [...this.files.values()].find((f) => f.parent_id === 0 && f.name === PROFILES_FOLDER); }
+  /** As another device: a profile file straight into put.io. */
+  put(profile: Profile) {
+    const folder = this.folder() ?? this.add(PROFILES_FOLDER, 0);
+    for (const f of [...this.files.values()]) if (f.parent_id === folder.id && f.name === `${profile.id}.json`) this.files.delete(f.id);
+    this.add(`${profile.id}.json`, folder.id, encodeProfile(profile));
+  }
+  putText(id: string, text: string) {
+    const folder = this.folder() ?? this.add(PROFILES_FOLDER, 0);
+    this.add(`${id}.json`, folder.id, text);
+  }
+  remove(id: string) {
+    for (const f of [...this.files.values()]) if (f.name === `${id}.json`) this.files.delete(f.id);
+  }
+  /** What put.io has, newest copy per profile. */
+  profiles(): Profile[] {
+    const folder = this.folder();
+    if (!folder) return [];
+    const out = new Map<string, Profile>();
+    for (const f of [...this.files.values()].filter((x) => x.parent_id === folder.id && x.name.endsWith(".json")).sort((a, b) => a.id - b.id)) {
+      try {
+        const p = decodeProfile(new TextDecoder().decode(f.data));
+        out.set(p.id, p);
+      } catch { /* not a profile */ }
+    }
+    return [...out.values()];
+  }
+  named(name: string): Profile | undefined { return this.profiles().find((p) => p.name === name); }
+}
+
+function emptyState(): PersonState {
+  return {
+    watch: { positions: {}, hiddenCards: {}, log: [], seen: {} }, settings: { ...defaultSettings }, changedAt: {}, myList: [],
+    recentSearches: [], subtitleChoices: {}, longGone: new Set(),
+  };
+}
+
+/** The browser's person in memory. */
+class FakePerson implements PersonIO {
+  state = emptyState();
+  follows = true;
+  held = false;
+  writes: { applied: Applied; profile: Profile }[] = [];
+  clears = 0;
+  read(): PersonState { return structuredClone(this.state); }
+  write(a: Applied, profile: Profile) {
+    this.state = {
+      ...this.state, watch: structuredClone(a.watch), settings: { ...a.settings }, changedAt: {}, myList: structuredClone(a.myList),
+      recentSearches: [...a.recentSearches], subtitleChoices: structuredClone(a.subtitleChoices),
+    };
+    this.follows = a.followsShared;
+    this.held = false;
+    this.writes.push({ applied: a, profile });
+  }
+  clear() {
+    this.clears += 1;
+    this.state = { ...emptyState(), settings: this.state.settings };
+    this.follows = true;
+    this.held = false;
+  }
+  holdShared(held: boolean) { this.held = held; }
+  /** A play here (pending while main, as the library saves). */
+  play(fileID: number, seconds: number, at: number) {
+    const p: WatchProgressRecord = { seconds, at, source: "device", watchedAt: at, pending: this.follows };
+    this.state.watch.positions[String(fileID)] = p;
+  }
+  save(tmdbID: number, title: string, at: number) {
+    const change: MyListChange = { title: { tmdbID, kind: "movie", title }, at, removed: false };
+    this.state.myList = [change, ...this.state.myList];
+  }
+}
+
+const profile = (name: string, options: { isMain?: boolean; icon?: ProfileIconName; now?: number } = {}) =>
+  newProfile({ name, icon: options.icon ?? "film", isMain: options.isMain ?? false, settings: defaultPersonalSettings, now: options.now ?? t0 - 10 * MIN });
+
+function setup(options: { kv?: ReturnType<typeof memoryKeyValue> } = {}) {
+  const putio = new FakePutio();
+  const kv = options.kv ?? memoryKeyValue();
+  const person = new FakePerson();
+  const clock = { now: t0, playing: false, sendFails: false };
+  const sendPending = vi.fn(async () => {
+    if (clock.sendFails || !person.follows || person.held) return;
+    for (const p of Object.values(person.state.watch.positions)) p.pending = false;
+  });
+  const profiles = new Profiles({ kv });
+  const make = () => new ProfileController({
+    profiles, store: new ProfileStore(putio), person, putio, sendPending, isPlaying: () => clock.playing, kv, now: () => clock.now,
+  });
+  const controller = make();
+  return { putio, kv, person, clock, sendPending, profiles, controller, make };
+}
+
+const titlesOf = (p: Profile | undefined) => savedTitles(p?.myList ?? []).map((t) => t.title);
+const appliedRecord = (kv: ReturnType<typeof memoryKeyValue>) => JSON.parse(kv.read(APPLIED_KEY) ?? "null");
+
+beforeEach(() => { memoryLocalStorage(); });
+
+describe("profilesAccount", () => {
+  it("is put.io's user id as text, else the lower-cased user name", () => {
+    expect(profilesAccount({ user_id: 42, username: "Amir" })).toBe("42");
+    expect(profilesAccount({ username: "Amir" })).toBe("amir");
+  });
+});
+
+describe("needsPicker", () => {
+  const two = [profile("Main", { isMain: true }), profile("Sara")];
+  it("asks until a profile was picked here, and when the active one is gone", () => {
+    expect(needsPicker({ profiles: [] })).toBe(false);
+    expect(needsPicker({ profiles: two })).toBe(true);
+    expect(needsPicker({ profiles: [two[0]] })).toBe(true);
+    expect(needsPicker({ profiles: two, rememberedID: two[1].id, activeID: two[1].id })).toBe(false);
+    expect(needsPicker({ profiles: two, rememberedID: two[1].id })).toBe(true);
+    expect(needsPicker({ profiles: [two[0]], rememberedID: two[1].id, activeID: two[1].id })).toBe(true);
+  });
+});
+
+describe("the first main profile", () => {
+  it("is made from this browser when put.io has no profiles: its lists, settings, searches and IMDb link", async () => {
+    const { putio, person, controller, kv } = setup();
+    person.save(949, "Heat", t0 - MIN);
+    person.play(7, 600, t0 - MIN);
+    person.state.settings = { ...defaultSettings, audioLanguage: "fr", imdbWatchlist: LINK };
+    person.state.recentSearches = ["dune"];
+    await controller.start();
+    const all = putio.profiles();
+    expect(all).toHaveLength(1);
+    const main = all[0];
+    expect(main).toMatchObject({ name: "Amir", isMain: true, picture: { icon: "popcorn" }, imdbLink: LINK, recentSearches: ["dune"] });
+    expect(main.settings.audioLanguage).toBe("fr");
+    expect(titlesOf(main)).toEqual(["Heat"]);
+    expect(main.watch.positions["7"]).toMatchObject({ seconds: 600 });
+    expect(controller.needsPicker()).toBe(true);
+    expect(appliedRecord(kv)).toEqual({ account: ACCOUNT, id: main.id, isMain: true, isKids: false });
+    // Applying it changed nothing the browser had.
+    expect(person.state.settings).toMatchObject({ audioLanguage: "fr", imdbWatchlist: LINK });
+    expect(savedTitles(person.state.myList).map((t) => t.title)).toEqual(["Heat"]);
+    expect(person.follows).toBe(true);
+  });
+
+  it("isn't made when put.io can't be read: the app goes on as one person, and the next start tries again", async () => {
+    const { putio, controller } = setup();
+    putio.listFails = true;
+    await controller.start();
+    expect(putio.profiles()).toEqual([]);
+    expect(putio.uploads).toEqual([]);
+    expect(controller.needsPicker()).toBe(false);
+    expect(controller.activeProfile()).toBeUndefined();
+    putio.listFails = false;
+    await controller.refresh();
+    expect(putio.profiles().map((p) => p.name)).toEqual(["Amir"]);
+  });
+
+  it("isn't made when put.io has a profile file this build can't read", async () => {
+    const { putio, controller } = setup();
+    putio.putText("0b5f8a52-3c1e-4d7a-9f00-2a6c1b7e9d10", "{\"not\":\"a profile\"}");
+    await controller.start();
+    expect(putio.uploads).toEqual([]);
+    expect(controller.needsPicker()).toBe(false);
+  });
+
+  it("isn't made when put.io can't be read and the browser's copy lacks main (a full store kept only Sara)", async () => {
+    const { putio, controller, kv } = setup();
+    const sara = profile("Sara");
+    kv.write(profilesKey(ACCOUNT), JSON.stringify({ profiles: [encodeProfile(sara)], savedAt: {}, deleted: {}, missingOnce: [], photoUnsent: [] }));
+    putio.listFails = true;
+    await controller.start();
+    expect(putio.uploads).toEqual([]);
+    expect(controller.activeProfile()?.isMain ?? false).toBe(false);
+  });
+
+  it("put.io's account can't be read: nothing starts (no account to keep copies under)", async () => {
+    const { putio, controller } = setup();
+    putio.account = async () => { throw new Error("offline"); };
+    await controller.start();
+    expect(controller.account).toBeUndefined();
+    expect(putio.uploads).toEqual([]);
+  });
+});
+
+describe("a browser joining an account with profiles", () => {
+  async function joining() {
+    const s = setup();
+    const main = profile("Amir", { isMain: true, icon: "popcorn" });
+    const sara = profile("Sara");
+    s.putio.put(main);
+    s.putio.put(sara);
+    s.person.save(949, "Heat", t0 - MIN);
+    s.person.play(7, 600, t0 - MIN);
+    s.person.state.settings = { ...defaultSettings, audioLanguage: "de" };
+    s.person.state.recentSearches = ["heat"];
+    await s.controller.start();
+    return { ...s, main, sara };
+  }
+
+  it("holds its history aside: nothing applied or saved, out of put.io, Who's watching? asks", async () => {
+    const { controller, person, putio, kv } = await joining();
+    expect(controller.hasUnclaimedHistory()).toBe(true);
+    expect(controller.needsPicker()).toBe(true);
+    expect(person.writes).toEqual([]);
+    expect(person.held).toBe(true);
+    expect(putio.uploads).toEqual([]);
+    expect(kv.read(unclaimedKey(ACCOUNT))).toBe("1");
+    await controller.saveIfChanged();
+    expect(putio.uploads).toEqual([]);
+  });
+
+  it("is held again after a reload until the first pick", async () => {
+    const { kv, putio, person, make } = await joining();
+    const again = make();
+    await again.start();
+    expect(again.hasUnclaimedHistory()).toBe(true);
+    expect(person.held).toBe(true);
+    expect(putio.uploads).toEqual([]);
+    expect(kv.read(unclaimedKey(ACCOUNT))).toBe("1");
+  });
+
+  it("picking main gives main the history", async () => {
+    const { controller, putio, main } = await joining();
+    await controller.pick(main.id);
+    const saved = putio.named("Amir");
+    expect(titlesOf(saved)).toEqual(["Heat"]);
+    expect(saved?.watch.positions["7"]).toMatchObject({ seconds: 600 });
+    // Main keeps its own settings and searches.
+    expect(saved?.settings.audioLanguage).toBeUndefined();
+    expect(saved?.recentSearches).toEqual([]);
+    expect(controller.hasUnclaimedHistory()).toBe(false);
+    expect(controller.needsPicker()).toBe(false);
+    expect(controller.activeProfile()?.id).toBe(main.id);
+  });
+
+  it("picking another profile gives main the history first; Sara's file doesn't get it", async () => {
+    const { controller, putio, person, sara, sendPending } = await joining();
+    await controller.pick(sara.id);
+    expect(titlesOf(putio.named("Amir"))).toEqual(["Heat"]);
+    expect(putio.named("Amir")?.watch.positions["7"]).toMatchObject({ seconds: 600 });
+    expect(titlesOf(putio.named("Sara"))).toEqual([]);
+    expect(putio.named("Sara")?.watch.positions["7"]).toBeUndefined();
+    expect(sendPending).toHaveBeenCalled();
+    expect(person.follows).toBe(false);
+    expect(person.state.watch.positions["7"]).toBeUndefined();
+    expect(controller.activeProfile()?.id).toBe(sara.id);
+  });
+
+  it("adding a profile with the history gives it all to that profile (settings, searches, IMDb link); main stays as it was", async () => {
+    const { controller, putio, person } = await joining();
+    person.state.settings = { ...person.state.settings, imdbWatchlist: LINK };
+    const before = putio.named("Amir");
+    const { id, problem } = await controller.add({ name: "Nika", icon: "star", takeHistory: true });
+    expect(problem).toBeUndefined();
+    const nika = putio.named("Nika");
+    expect(nika?.id).toBe(id);
+    expect(titlesOf(nika)).toEqual(["Heat"]);
+    expect(nika?.watch.positions["7"]).toMatchObject({ seconds: 600 });
+    expect(nika?.settings.audioLanguage).toBe("de");
+    expect(nika?.recentSearches).toEqual(["heat"]);
+    expect(nika?.imdbLink).toBe(LINK);
+    expect(putio.named("Amir")).toEqual(before);
+    expect(controller.hasUnclaimedHistory()).toBe(false);
+    // Picking main now: the history stays Nika's.
+    await controller.pick(putio.named("Amir")!.id);
+    expect(titlesOf(putio.named("Amir"))).toEqual([]);
+    expect(person.state.watch.positions["7"]).toBeUndefined();
+  });
+
+  it("only marks kept from before positions carried them (maybe put.io's) aren't history to hold", async () => {
+    const s = setup();
+    s.putio.put(profile("Amir", { isMain: true }));
+    s.person.state.watch.positions["5"] = { seconds: 0, at: t0 - MIN, source: "device", watchedAt: t0 - MIN, pending: false, finishedAt: t0 - MIN };
+    s.person.state.marksOnly = new Set([5]);
+    await s.controller.start();
+    expect(s.controller.hasUnclaimedHistory()).toBe(false);
+  });
+});
+
+describe("picking and switching", () => {
+  async function twoProfiles(options: { remembered?: "main" | "sara" } = {}) {
+    const s = setup();
+    const main = profile("Amir", { isMain: true, icon: "popcorn" });
+    const sara = { ...profile("Sara"), imdbLink: "https://www.imdb.com/user/ur2/watchlist", myList: [{ title: { tmdbID: 1, kind: "movie" as const, title: "Dune" }, at: t0 - 5 * MIN, removed: false }] };
+    sara.watch.positions["9"] = { seconds: 300, at: t0 - 5 * MIN, source: "otherDevice", watchedAt: t0 - 5 * MIN, pending: false };
+    s.putio.put(main);
+    s.putio.put(sara);
+    if (options.remembered) {
+      const id = options.remembered === "main" ? main.id : sara.id;
+      s.kv.write(activeProfileKey(ACCOUNT), id);
+      s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id, isMain: options.remembered === "main", isKids: false }));
+    }
+    await s.controller.start();
+    return { ...s, main, sara };
+  }
+
+  it("a remembered pick is applied at start and Who's watching? doesn't ask", async () => {
+    const { controller, person, sara } = await twoProfiles({ remembered: "sara" });
+    expect(controller.needsPicker()).toBe(false);
+    expect(controller.activeProfile()?.id).toBe(sara.id);
+    expect(person.follows).toBe(false);
+    expect(savedTitles(person.state.myList).map((t) => t.title)).toEqual(["Dune"]);
+  });
+
+  it("switching from main sends main's positions first, keeps main's changes in main, and applies Sara's (not following put.io)", async () => {
+    const { controller, person, putio, sara, sendPending, clock } = await twoProfiles({ remembered: "main" });
+    clock.now += MIN;
+    person.play(7, 900, clock.now);
+    person.save(949, "Heat", clock.now);
+    await controller.pick(sara.id);
+    expect(sendPending).toHaveBeenCalled();
+    const applied = person.writes.at(-1)!;
+    expect(applied.profile.id).toBe(sara.id);
+    expect(applied.applied.followsShared).toBe(false);
+    expect(person.state.settings.imdbWatchlist).toBe("https://www.imdb.com/user/ur2/watchlist");
+    expect(titlesOf(putio.named("Amir"))).toEqual(["Heat"]);
+    expect(putio.named("Amir")?.watch.positions["7"]).toMatchObject({ seconds: 900 });
+    expect(titlesOf(putio.named("Sara"))).toEqual(["Dune"]);
+    expect(putio.named("Sara")?.watch.positions["7"]).toBeUndefined();
+    // And back: Sara's changes stay Sara's.
+    clock.now += MIN;
+    person.play(9, 1200, clock.now);
+    await controller.pick(putio.named("Amir")!.id);
+    expect(putio.named("Sara")?.watch.positions["9"]).toMatchObject({ seconds: 1200 });
+    expect(putio.named("Amir")?.watch.positions["9"]).toBeUndefined();
+    expect(person.state.settings.imdbWatchlist).toBeNull();
+    expect(person.follows).toBe(true);
+  });
+
+  it("a change made while main's positions are being sent lands in main, not in the next profile", async () => {
+    const { controller, person, putio, sara, sendPending, clock } = await twoProfiles({ remembered: "main" });
+    let release!: () => void;
+    sendPending.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    const switching = controller.pick(sara.id);
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    person.save(550, "Fight Club", clock.now);
+    release();
+    await switching;
+    expect(titlesOf(putio.named("Amir"))).toEqual(["Fight Club"]);
+    expect(titlesOf(putio.named("Sara"))).toEqual(["Dune"]);
+  });
+
+  it("positions put.io didn't take in 5 s wait per account, and are pending again when main comes back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { controller, person, putio, sara, sendPending, clock, kv } = await twoProfiles({ remembered: "main" });
+      person.play(7, 900, clock.now + 1);
+      sendPending.mockImplementationOnce(() => new Promise<void>(() => {}));
+      const switching = controller.pick(sara.id);
+      await vi.advanceTimersByTimeAsync(LEAVE_SEND_MS);
+      await switching;
+      expect(controller.activeProfile()?.id).toBe(sara.id);
+      expect(JSON.parse(kv.read(mainUnsentKey(ACCOUNT)) ?? "{}")["7"]).toMatchObject({ seconds: 900, pending: true });
+      clock.sendFails = true;
+      await controller.pick(putio.named("Amir")!.id);
+      expect(person.state.watch.positions["7"]).toMatchObject({ seconds: 900, pending: true, source: "device" });
+      expect(kv.read(mainUnsentKey(ACCOUNT))).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("applying the profile the browser holds keeps its newer positions, cards and marks", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    main.watch.positions["7"] = { seconds: 100, at: t0 - 9 * MIN, source: "otherDevice", watchedAt: t0 - 9 * MIN, pending: false };
+    main.seen = { "m:1": { watched: true, at: t0 - 9 * MIN } };
+    s.putio.put(main);
+    s.kv.write(activeProfileKey(ACCOUNT), main.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
+    s.person.state = { ...emptyState(), watch: { positions: { 7: { seconds: 800, at: t0 - MIN, source: "device", watchedAt: t0 - MIN, pending: true } }, hiddenCards: { 3: 1 }, log: [], seen: { "m:1": { watched: false, at: t0 - MIN } } } };
+    s.clock.sendFails = true;
+    await s.controller.start();
+    expect(s.person.state.watch.positions["7"]).toMatchObject({ seconds: 800, pending: true });
+    expect(s.person.state.watch.hiddenCards).toEqual({ 3: 1 });
+    expect(s.person.state.watch.seen["m:1"]).toEqual({ watched: false, at: t0 - MIN });
+  });
+
+  it("main's IMDb link: one this browser has stays when main never had one, and moves into main's file", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    s.putio.put(main);
+    s.kv.write(activeProfileKey(ACCOUNT), main.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
+    s.person.state.settings = { ...defaultSettings, imdbWatchlist: LINK };
+    await s.controller.start();
+    expect(s.person.state.settings.imdbWatchlist).toBe(LINK);
+    expect(s.controller.activeProfile()?.imdbLink).toBe(LINK);
+    await s.controller.saveIfChanged();
+    expect(s.putio.named("Amir")?.imdbLink).toBe(LINK);
+  });
+
+  it("pick waits while a video plays", async () => {
+    const { controller, sara, clock } = await twoProfiles({ remembered: "main" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      clock.playing = true;
+      const picking = controller.pick(sara.id);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(controller.activeProfile()?.isMain).toBe(true);
+      clock.playing = false;
+      await vi.advanceTimersByTimeAsync(1000);
+      await picking;
+      expect(controller.activeProfile()?.id).toBe(sara.id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("saving and reading", () => {
+  async function asSara() {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    const sara = profile("Sara");
+    s.putio.put(main);
+    s.putio.put(sara);
+    s.kv.write(activeProfileKey(ACCOUNT), sara.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: sara.id, isMain: false, isKids: false }));
+    await s.controller.start();
+    s.putio.uploads = [];
+    return { ...s, main, sara };
+  }
+
+  it("without changes uploads nothing; while a video plays, at most once a minute", async () => {
+    const { controller, person, putio, clock } = await asSara();
+    await controller.saveIfChanged({ throttled: true });
+    expect(putio.uploads).toEqual([]);
+    clock.playing = true;
+    person.play(9, 100, clock.now);
+    await controller.saveIfChanged({ throttled: true });
+    expect(putio.uploads).toHaveLength(1);
+    clock.now += 30_000;
+    person.play(9, 130, clock.now);
+    await controller.saveIfChanged({ throttled: true });
+    expect(putio.uploads).toHaveLength(1);
+    clock.now += PLAYING_SAVE_MS - 30_000;
+    await controller.saveIfChanged({ throttled: true });
+    expect(putio.uploads).toHaveLength(2);
+    expect(putio.named("Sara")?.watch.positions["9"]).toMatchObject({ seconds: 130 });
+    // Not throttled (the player closed): at once.
+    clock.now += 1000;
+    person.play(9, 140, clock.now);
+    await controller.saveIfChanged();
+    expect(putio.uploads).toHaveLength(3);
+    await controller.saveIfChanged();
+    expect(putio.uploads).toHaveLength(3);
+  });
+
+  it("a newer settings change in put.io's copy of the active profile is put in place", async () => {
+    const { controller, person, putio, sara, clock } = await asSara();
+    clock.now += 2 * MIN;
+    const changed = { ...putio.named("Sara")!, settings: { ...defaultPersonalSettings, audioLanguage: "es", subtitleLanguages: ["es"] }, settingsAt: clock.now - MIN, updatedAt: clock.now - MIN };
+    putio.put(changed);
+    person.save(1, "Dune", clock.now);
+    await controller.refresh({ force: true });
+    expect(person.state.settings).toMatchObject({ audioLanguage: "es", subtitleLanguages: ["es"], subtitleLanguage: "es" });
+    // A list changed here meanwhile stays.
+    expect(savedTitles(person.state.myList).map((t) => t.title)).toEqual(["Dune"]);
+    expect(controller.activeProfile()?.id).toBe(sara.id);
+  });
+
+  it("reads put.io at most once a minute unless forced", async () => {
+    const { controller, putio, clock } = await asSara();
+    const changed = { ...putio.named("Sara")!, name: "Sara B", identityAt: clock.now, updatedAt: clock.now };
+    putio.put(changed);
+    clock.now += 10_000;
+    await controller.refresh();
+    expect(controller.activeProfile()?.name).toBe("Sara");
+    clock.now += MIN;
+    await controller.refresh();
+    expect(controller.activeProfile()?.name).toBe("Sara B");
+  });
+
+  it("the active profile deleted on another device: after two reads main is applied without remembering, and Who's watching? asks", async () => {
+    const { controller, person, putio, sara, main } = await asSara();
+    putio.remove(sara.id);
+    await controller.refresh({ force: true });
+    expect(controller.activeProfile()?.id).toBe(sara.id);
+    await controller.refresh({ force: true });
+    expect(controller.activeProfile()?.id).toBe(main.id);
+    expect(person.follows).toBe(true);
+    expect(controller.needsPicker()).toBe(true);
+    expect(putio.named("Sara")).toBeUndefined();
+  });
+
+  it("a profile deleted elsewhere while a video plays isn't saved back; main takes over once it stops", async () => {
+    const { controller, person, putio, sara, main, clock } = await asSara();
+    clock.playing = true;
+    putio.remove(sara.id);
+    await controller.refresh({ force: true });
+    await controller.refresh({ force: true });
+    expect(controller.activeProfile()?.id ?? sara.id).toBe(sara.id);
+    person.play(9, 500, clock.now);
+    await controller.saveIfChanged({ throttled: true });
+    await controller.saveIfChanged();
+    expect(putio.named("Sara")).toBeUndefined();
+    expect(putio.uploads).toEqual([]);
+    // A device that hadn't heard puts its old copy back: the browser still doesn't save into it.
+    putio.put(sara);
+    await controller.refresh({ force: true });
+    clock.now += 2 * MIN;
+    person.play(9, 600, clock.now);
+    await controller.saveIfChanged();
+    await controller.refresh({ force: true });
+    expect(putio.uploads).toEqual([]);
+    putio.remove(sara.id);
+    clock.playing = false;
+    await controller.saveIfChanged();
+    expect(controller.activeProfile()?.id).toBe(main.id);
+    expect(putio.named("Sara")).toBeUndefined();
+    expect(putio.named("Amir")?.watch.positions["9"]).toBeUndefined();
+  });
+});
+
+describe("Kids", () => {
+  it("deleting the last Kids profile clears the PIN, dated now; the active one → main", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    const kid = { ...profile("Nika", { icon: "paw" }), kids: { birthYear: 2018, birthMonth: 6 } };
+    s.putio.put(main);
+    s.putio.put(kid);
+    s.kv.write(activeProfileKey(ACCOUNT), kid.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: kid.id, isMain: false, isKids: true }));
+    await s.controller.start();
+    expect(await s.controller.setKidsPin("1234")).toBe(true);
+    expect(s.putio.named("Amir")?.kidsPin?.hash).not.toBe("");
+    s.clock.now += MIN;
+    expect(await s.controller.deleteProfile(kid.id)).toBe(true);
+    const pin = s.putio.named("Amir")?.kidsPin;
+    expect(pin && isClearedPin(pin)).toBe(true);
+    expect(pin?.at).toBe(s.clock.now);
+    expect(s.putio.named("Nika")).toBeUndefined();
+    expect(s.controller.activeProfile()?.id).toBe(main.id);
+    expect(s.controller.needsPicker()).toBe(true);
+    expect(s.controller.activeKidsAge()).toBeUndefined();
+  });
+
+  it("deleting a Kids profile with resetsKidsPin false keeps the PIN", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    const kid = { ...profile("Nika"), kids: { birthYear: 2018, birthMonth: 6 } };
+    s.putio.put(main);
+    s.putio.put(kid);
+    await s.controller.start();
+    await s.controller.setKidsPin("1234");
+    await s.controller.deleteProfile(kid.id, { resetsKidsPin: false });
+    expect(isClearedPin(s.putio.named("Amir")!.kidsPin!)).toBe(false);
+    expect(await s.controller.deleteProfile(main.id)).toBe(false);
+  });
+
+  it("activeKidsAge: whole years from the birth month; a Kids profile not read yet counts as age 0", async () => {
+    const s = setup();
+    const kid = { ...profile("Nika"), kids: { birthYear: 2018, birthMonth: 6 } };
+    s.putio.put(profile("Amir", { isMain: true }));
+    s.putio.put(kid);
+    s.kv.write(activeProfileKey(ACCOUNT), kid.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: kid.id, isMain: false, isKids: true }));
+    // A page load: before put.io's account and copies are known, it fails closed.
+    const controller = s.make();
+    expect(controller.activeKidsAge()).toBe(0);
+    expect(controller.view().kidsAge).toBe(0);
+    await controller.start();
+    expect(controller.activeKidsAge(new Date(2026, 5, 1).getTime())).toBe(8);
+    expect(controller.activeKidsAge(new Date(2026, 4, 31).getTime())).toBe(7);
+    // A Kids profile has no IMDb link.
+    expect(s.person.state.settings.imdbWatchlist).toBeNull();
+  });
+
+  it("add and update: names checked, a Kids profile made and turned back", async () => {
+    const s = setup();
+    s.putio.put(profile("Amir", { isMain: true }));
+    await s.controller.start();
+    expect(await s.controller.add({ name: " ", icon: "star", takeHistory: false })).toEqual({ problem: "Give the profile a name." });
+    expect(await s.controller.add({ name: "amir", icon: "star", takeHistory: false })).toEqual({ problem: "There's already a profile called Amir." });
+    const { id } = await s.controller.add({ name: "Nika", icon: "paw", takeHistory: false, kids: { birthYear: 2019, birthMonth: 2 } });
+    expect(s.putio.named("Nika")?.kids).toEqual({ birthYear: 2019, birthMonth: 2 });
+    s.clock.now += MIN;
+    expect(await s.controller.update(id!, { name: "Nik", kids: null })).toBe(true);
+    expect(s.putio.named("Nik")?.kids).toBeUndefined();
+    expect(await s.controller.update(id!, { name: "Amir" })).toBe(false);
+  });
+});
+
+describe("sign-out and account changes", () => {
+  it("leave saves once, then forgets the account's copies, pick, held history and the person", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    const sara = profile("Sara");
+    s.putio.put(main);
+    s.putio.put(sara);
+    s.kv.write(activeProfileKey(ACCOUNT), sara.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: sara.id, isMain: false, isKids: false }));
+    await s.controller.start();
+    s.putio.uploads = [];
+    s.person.play(9, 700, s.clock.now);
+    await s.controller.leave();
+    expect(s.putio.uploads).toHaveLength(1);
+    expect(s.putio.named("Sara")?.watch.positions["9"]).toMatchObject({ seconds: 700 });
+    expect([...s.kv.data.keys()].filter((k) => k.startsWith("pc.profiles.") || k.startsWith("pc.profile."))).toEqual([]);
+    expect(s.person.clears).toBe(1);
+    expect(s.controller.account).toBeUndefined();
+    expect(s.controller.activeProfile()).toBeUndefined();
+    // The profiles stay in put.io.
+    expect(s.putio.profiles()).toHaveLength(2);
+    // Nothing starts again for it (the tab coming back while signing out).
+    await s.controller.refresh({ force: true });
+    await s.controller.start();
+    expect(s.controller.account).toBeUndefined();
+    expect(s.person.writes).toHaveLength(1);
+  });
+
+  it("a read while signing out doesn't start the account again", async () => {
+    const s = setup();
+    s.putio.put(profile("Amir", { isMain: true }));
+    await s.controller.start();
+    let release!: () => void;
+    s.sendPending.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    s.person.play(9, 700, s.clock.now);
+    const leaving = s.controller.leave();
+    await s.controller.refresh({ force: true });
+    await s.controller.start();
+    release();
+    await leaving;
+    expect(s.controller.account).toBeUndefined();
+    expect([...s.kv.data.keys()].filter((k) => k.startsWith("pc.profiles.") || k.startsWith("pc.profile.applied"))).toEqual([]);
+  });
+
+  it("leave keeps only the deleted-here memory (30 days), and gives up on put.io after 5 s", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const s = setup();
+      const main = profile("Amir", { isMain: true });
+      const sara = profile("Sara");
+      s.putio.put(main);
+      s.putio.put(sara);
+      s.kv.write(activeProfileKey(ACCOUNT), main.id);
+      s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
+      await s.controller.start();
+      await s.controller.deleteProfile(sara.id);
+      s.person.play(9, 700, s.clock.now);
+      s.clock.sendFails = true;
+      s.putio.uploadGate = new Promise(() => {});
+      const leaving = s.controller.leave();
+      await vi.advanceTimersByTimeAsync(LEAVE_SEND_MS);
+      await leaving;
+      const left = [...s.kv.data.keys()].filter((k) => k.startsWith("pc.profiles.") || k.startsWith("pc.profile."));
+      expect(left.sort()).toEqual([mainUnsentKey(ACCOUNT), profilesKey(ACCOUNT)].sort());
+      expect(JSON.parse(s.kv.read(profilesKey(ACCOUNT))!)).toMatchObject({ profiles: [], deleted: { [sara.id]: s.clock.now } });
+      expect(s.person.clears).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a browser holding another account's other profile starts clean for this account", async () => {
+    const s = setup();
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: "7", id: "x", isMain: false, isKids: true }));
+    s.person.save(949, "Heat", t0);
+    await s.controller.start();
+    expect(s.person.clears).toBe(1);
+    const main = s.putio.named("Amir");
+    expect(titlesOf(main)).toEqual([]);
+    expect(s.controller.activeKidsAge()).toBeUndefined();
+  });
+
+  it("a controller let go (signed out, another account) does nothing more", async () => {
+    const s = setup();
+    s.putio.put(profile("Amir", { isMain: true }));
+    const started = s.controller.start();
+    s.controller.dispose();
+    await started;
+    expect(s.person.writes).toEqual([]);
+    s.person.play(9, 700, s.clock.now);
+    await s.controller.saveIfChanged();
+    expect(s.putio.uploads).toEqual([]);
+  });
+});

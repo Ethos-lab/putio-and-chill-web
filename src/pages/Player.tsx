@@ -18,6 +18,7 @@ import { notePlaying } from "../lib/nowPlaying";
 import { useSettings } from "../lib/settings";
 import { reachedWatched } from "../lib/watched";
 import { entryItem, useLibrary } from "../state/hooks";
+import { useProfiles } from "../state/profiles";
 import { usePutio } from "../state/session";
 
 const SAVE_EVERY = 10;
@@ -196,6 +197,10 @@ function PlayerScreen({ id }: { id: number }) {
     window.addEventListener("pagehide", onHide);
     return () => { window.removeEventListener("pagehide", onHide); save(true, el); };
   }, [save]);
+
+  // Playback stopped: the profile is saved at once (after the save above; the 30 s check waits a minute while playing).
+  const { controller: profiles } = useProfiles();
+  useEffect(() => () => { void profiles?.saveIfChanged(); }, [profiles, id]);
 
   // "Resumed at … · Start over" goes a few seconds after playback starts (or on a seek, or when pressed).
   useEffect(() => {

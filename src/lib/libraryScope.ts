@@ -4,7 +4,7 @@
  * Watching. Files still shows everything. The profiles folder (Putio & Chill Profiles) is never read. */
 import type { PutioFile } from "../api/putio";
 import { defaultFolders, sameName } from "./folders";
-import { isProfilesFolder } from "./profiles/profileStore";
+import { isProfilesFolder } from "./profiles/profilesFolder";
 import type { AppSettings, PutioFolderRef } from "./settings";
 
 export interface LibraryScope {

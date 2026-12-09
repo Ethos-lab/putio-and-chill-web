@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PutioClient } from "../api/putio";
-import { forgetAccount } from "../lib/signOut";
+import { forgetAccount, leaveAccount } from "../lib/signOut";
 import { startSourcesFileLoader } from "../lib/sourcesFile";
 import { keys, readString, writeString } from "../lib/storage";
 
@@ -9,6 +9,7 @@ interface Session {
   /** For requests that carry it themselves (the source proxy's x-putio-token). */
   putioToken?: string;
   setPutioToken: (token: string | null) => void;
+  /** The profile in use is saved first (at most 5 s), then the token and this account's data go. */
   signOut: () => void;
 }
 
@@ -24,10 +25,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     writeString(keys.putioToken, token);
     setPutio(token);
   }, []);
+  const signingOut = useRef(false);
   const signOut = useCallback(() => {
-    setPutioToken(null);
-    // Another account must never see this one's library, sources or sent downloads.
-    forgetAccount();
+    if (signingOut.current) return;
+    signingOut.current = true;
+    void (async () => {
+      try {
+        // The profile's last changes go to put.io (with the token still here), then its copies are forgotten.
+        await leaveAccount();
+      } finally {
+        setPutioToken(null);
+        // Another account must never see this one's person, library, sources or sent downloads.
+        forgetAccount();
+        signingOut.current = false;
+      }
+    })();
   }, [setPutioToken]);
 
   // Reads the user's search-sources.json while a put.io token exists.

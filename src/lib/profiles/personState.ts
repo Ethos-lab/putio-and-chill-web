@@ -4,7 +4,8 @@
  * this device's changes from another's with a baseline; the web stamps its changes instead (lib/personChanges.ts). */
 import { allChoices, replaceChoices, type SubtitleChoice } from "../../components/player/subtitleChoices";
 import { library, type PersonWatch } from "../library";
-import { clearMyList, myListChanges, replaceMyList } from "../myList";
+import { clearPerson } from "../personClear";
+import { myListChanges, replaceMyList } from "../myList";
 import { changedAt, resetChanges, type PersonPart } from "../personChanges";
 import { recentSearches, replaceRecentSearches } from "../recentSearches";
 import { loadSettings, replaceSettings, type AppSettings } from "../settings";
@@ -24,6 +25,9 @@ export interface PersonState {
   subtitleChoices: Record<string, SubtitleChoiceRecord>;
   /** Files gone from the library long enough (`LibraryIndex.longGone`): they leave the profile. */
   longGone: ReadonlySet<number>;
+  /** Files whose watched mark has no position (`LibraryIndex.marksWithoutPosition`): exported as this browser's, but
+   * kept from before positions carried marks, so maybe put.io's. Not this browser's own history. */
+  marksOnly?: ReadonlySet<number>;
 }
 
 export interface Applied {
@@ -187,7 +191,8 @@ export function applied(profile: Profile, current: AppSettings): Applied {
  * the person's other devices (put.io's alone are the main profile's anyway, and so are the marks made from them),
  * recent plays, My List saves. (Followed shows aren't on the web.) */
 export function hasOwnHistory(state: PersonState): boolean {
-  return Object.values(state.watch.positions).some((p) => p.source !== "putio") || state.watch.log.length > 0
+  const marksOnly = state.marksOnly ?? new Set<number>();
+  return Object.entries(state.watch.positions).some(([id, p]) => p.source !== "putio" && !marksOnly.has(Number(id))) || state.watch.log.length > 0
     || savedTitles(state.myList).length > 0;
 }
 
@@ -197,6 +202,8 @@ export interface PersonIO {
   read(): PersonState;
   write(a: Applied, profile: Profile): void;
   clear(): void;
+  /** A joining browser's history waits for its first pick: out of put.io meanwhile (`LibraryIndex.holdSharedWatchState`). */
+  holdShared(held: boolean): void;
 }
 
 /** Over library, settings, myList, recentSearches, subtitle choices and personChanges. `write` resets the change
@@ -208,6 +215,7 @@ export const browserPerson: PersonIO = {
     return {
       watch: library.exportWatchState(), settings: loadSettings(), changedAt: changedAt(), myList: myListChanges(),
       recentSearches: recentSearches(), subtitleChoices: choices, longGone: library.longGone(),
+      marksOnly: library.marksWithoutPosition(),
     };
   },
   write(a, profile) {
@@ -225,11 +233,8 @@ export const browserPerson: PersonIO = {
     replaceChoices(choices);
     resetChanges();
   },
-  clear() {
-    library.clear();
-    clearMyList();
-    replaceRecentSearches([]);
-    replaceChoices({});
-    resetChanges();
+  holdShared(held) {
+    library.holdSharedWatchState(held);
   },
+  clear: clearPerson,
 };

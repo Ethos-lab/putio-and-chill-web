@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { lastSourceError, searchReleases } from "../api/sources";
 import { SourceError, type SourceProvider } from "../api/sources/types";
-import { forgetAccount } from "./signOut";
+import { myListChanges, toggleMyList } from "./myList";
+import { noteSearch, recentSearches } from "./recentSearches";
+import { forgetAccount, leaveAccount, setLeaveAccount } from "./signOut";
 import { pendingTransfers, savePendingTransfers } from "./smartGet";
 import { seedReplaced, versionsReplaced } from "./versionReplaceRun";
 
@@ -27,5 +29,28 @@ describe("forgetAccount (sign-out)", () => {
     expect(localStorage.getItem("pc.transfers.v1")).toBeNull();
     expect(lastSourceError("down")).toBeUndefined();
     expect(versionsReplaced("acct")).toEqual([1]);
+  });
+
+  it("forgets the person: My List and recent searches too", () => {
+    toggleMyList({ tmdbID: 949, kind: "movie", title: "Heat" });
+    noteSearch("heat");
+    forgetAccount();
+    expect(myListChanges()).toEqual([]);
+    expect(recentSearches()).toEqual([]);
+  });
+
+  it("leaveAccount runs the profiles' leave while it's registered, and never throws", async () => {
+    const order: string[] = [];
+    const remove = setLeaveAccount(async () => { order.push("leave"); });
+    await leaveAccount();
+    remove();
+    await leaveAccount();
+    expect(order).toEqual(["leave"]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failing = setLeaveAccount(async () => { throw new Error("put.io is unreachable"); });
+    await expect(leaveAccount()).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+    failing();
+    warn.mockRestore();
   });
 });
