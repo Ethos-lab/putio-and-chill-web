@@ -63,6 +63,12 @@ describe("names", () => {
     expect(profileIDOf(`${idA} (1).json`)).toBe(idA);
     expect(profileIDOf("notes.json")).toBeUndefined();
   });
+  it("profileIDOf wants the whole name: the id, an optional put.io duplicate mark, .json or .jpg", () => {
+    expect(profileIDOf(`${idA}.JPG`)).toBe(idA);
+    for (const name of [`${idA}-keep.json`, `${idA}.txt`, `${idA} notes.jpg`, `${idA} (x).json`, `${idA}.json.bak`, `x${idA}.json`, `${idA}`]) {
+      expect(profileIDOf(name)).toBeUndefined();
+    }
+  });
   it("the folder name matches ignoring case only", () => {
     expect(isProfilesFolder("putio & chill profiles")).toBe(true);
     expect(isProfilesFolder("Putio & Chill Profiles 2")).toBe(false);
@@ -213,5 +219,59 @@ describe("delete and photos", () => {
     await store.deletePhoto(idA);
     const folder = [...putio.files.values()].find((f) => f.name === PROFILES_FOLDER)!;
     expect(putio.names(folder.id)).toEqual([`${idA}.json`]);
+  });
+});
+
+describe("only exact profile file names are touched", () => {
+  const strangers = (id: string) => [`notes.json`, `${id}-keep.json`, `${id}.txt`, `${id} notes.jpg`];
+  function seed() {
+    const { putio, store, folder } = setup();
+    const f = folder();
+    const other = putio.add("Other", 0);
+    const keep: number[] = [];
+    for (const parent of [f.id, other.id, 0]) {
+      for (const name of strangers(idA)) keep.push(putio.add(name, parent, "keep me").id);
+    }
+    keep.push(putio.add(`${idA}.json`, f.id).id); // a subfolder named like a profile file
+    keep.push(putio.add(`${idA}.json`, other.id, json(idA)).id); // the same name outside the folder
+    keep.push(putio.add(`${idA}.jpg`, other.id, new Uint8Array([9])).id);
+    return { putio, store, f, keep };
+  }
+  const deletedIDs = (putio: FakePutio) => putio.calls.filter((c) => c.startsWith("delete ")).flatMap((c) => c.slice(7).split(",").map(Number));
+
+  it("delete, deletePhoto, save and listing leave every other file alone", async () => {
+    const { putio, store, f, keep } = seed();
+    await store.save(make(idA));
+    await store.savePhoto(idA, new Blob([new Uint8Array([1])]));
+    await store.savePhoto(idA, new Blob([new Uint8Array([2])]));
+    await store.listing();
+    await store.deletePhoto(idA);
+    await store.delete(idA);
+    for (const id of keep) expect(putio.files.has(id)).toBe(true);
+    const real = putio.calls.filter((c) => c.startsWith("upload")).length;
+    expect(real).toBe(3);
+    expect(deletedIDs(putio).every((id) => !keep.includes(id))).toBe(true);
+    expect(putio.names(f.id).filter((n) => n === `${idA}.json` || n === `${idA}.jpg`)).toEqual([`${idA}.json`]); // only the subfolder
+  });
+
+  it("listing ignores them and does not report their id", async () => {
+    const { store } = seed();
+    expect(await store.listing()).toEqual({ profiles: [], unreadable: new Set() });
+  });
+});
+
+describe("upload guard", () => {
+  it("save and savePhoto refuse an id that isn't a UUID, uploading nothing", async () => {
+    const { putio, store } = setup();
+    await expect(store.save({ ...make(idA), id: "../x" })).rejects.toThrow();
+    await expect(store.savePhoto("notes", new Blob(["x"]))).rejects.toThrow();
+    expect(putio.calls).toEqual([]);
+  });
+
+  it("lowercases the id it uploads under", async () => {
+    const { putio, store } = setup();
+    await store.savePhoto(idA.toUpperCase(), new Blob(["x"]));
+    const folder = [...putio.files.values()].find((f) => f.name === PROFILES_FOLDER)!;
+    expect(putio.names(folder.id)).toEqual([`${idA}.jpg`]);
   });
 });

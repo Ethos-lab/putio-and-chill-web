@@ -24,13 +24,21 @@ export interface ProfileListing {
   unreadable: Set<string>;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const UUID = new RegExp(`^${UUID_PATTERN}$`);
+/** The whole name: the id, an optional " (n)" (put.io renames a duplicate upload that way), .json or .jpg. Nothing
+ * else in the folder (the user's own files) is ever read or deleted. */
+const PROFILE_FILE = new RegExp(`^(${UUID_PATTERN})(?: \\(\\d+\\))?\\.(?:json|jpg)$`, "i");
 
-/** The lowercase UUID a file name starts with. A name that doesn't start with one isn't ours (the user may keep other
- * things in the folder). */
+/** The lowercase UUID of a profile file name (`<id>.json`, `<id>.jpg`, or a put.io duplicate `<id> (1).json`). */
 export function profileIDOf(fileName: string): string | undefined {
-  const prefix = fileName.slice(0, 36);
-  return UUID.test(prefix) ? prefix.toLowerCase() : undefined;
+  return PROFILE_FILE.exec(fileName)?.[1].toLowerCase();
+}
+
+/** Uploads are named from the id, so it must be a UUID (lowercased, as native writes it). */
+function uploadID(id: string): string {
+  if (!UUID.test(id.toLowerCase())) throw new Error("A profile id is a UUID.");
+  return id.toLowerCase();
 }
 
 /** Whether a folder name is the profiles folder (ignoring case). */
@@ -98,17 +106,19 @@ export class ProfileStore {
    * file of it (another device deleted it) throws `ProfileGone` rather than bringing it back. A copy is replaced by
    * uploading the new one first, so a profile being saved elsewhere always has a file. */
   async save(profile: Profile, options: { mustExist?: boolean } = {}): Promise<void> {
+    const id = uploadID(profile.id);
     const body = new Blob([encodeProfile(profile)], { type: "application/octet-stream" });
     if (options.mustExist) {
       const existing = await this.folder();
-      if (!existing || filesOf(profile.id, ".json", (await this.putio.list(existing.id)).files).length === 0) throw new ProfileGone();
+      if (!existing || filesOf(id, ".json", (await this.putio.list(existing.id)).files).length === 0) throw new ProfileGone();
     }
     const folder = await this.folderCreatingIfNeeded();
-    const uploaded = await this.putio.upload(body, `${profile.id}.json`, folder.id);
-    await this.deleteOthers(profile.id, ".json", uploaded.id, folder);
+    const uploaded = await this.putio.upload(body, `${id}.json`, folder.id);
+    await this.deleteOthers(id, ".json", uploaded.id, folder);
   }
 
-  async savePhoto(id: string, jpeg: Blob): Promise<void> {
+  async savePhoto(profileID: string, jpeg: Blob): Promise<void> {
+    const id = uploadID(profileID);
     const folder = await this.folderCreatingIfNeeded();
     const uploaded = await this.putio.upload(jpeg, `${id}.jpg`, folder.id);
     await this.deleteOthers(id, ".jpg", uploaded.id, folder);
