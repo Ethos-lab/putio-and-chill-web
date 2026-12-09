@@ -21,6 +21,8 @@ export interface Release {
   files?: TorrentFile[];
   /** Where the file list can be read on request (apibay, through the proxy), for the few releases worth checking. */
   fileListURL?: string;
+  /** The recipe that found it (its id), for reading its file list the recipe's way. */
+  sourceID?: string;
 }
 
 /** Merge key: the info-hash when known, else name and size. */
@@ -88,8 +90,12 @@ export function lossyNumber(v: unknown): number | undefined {
 }
 
 export class SourceError extends Error {
-  constructor(readonly source: SourceID, message: string) {
+  /** The answer was cut at 5 MB and nothing in it could be read. */
+  readonly truncated: boolean;
+
+  constructor(readonly source: SourceID, message: string, options: { truncated?: boolean } = {}) {
     super(message);
+    this.truncated = options.truncated ?? false;
   }
 }
 
