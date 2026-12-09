@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
-import type { PutioFile } from "../api/putio";
+import { beforeEach, describe, expect, it } from "vitest";
+import { PutioError, type PutioFile, type PutioTransfer } from "../api/putio";
+import type { ReleaseSnapshot } from "../api/sources";
 import type { Release } from "../api/sources/types";
 import { parseReleaseName } from "./releaseName";
 import { defaultSettings, withoutOldFolderPicks } from "./settings";
-import { destination, displayPath, ensureFolder, folderName, folderPath, pickRelease } from "./smartGet";
+import type { GetTarget } from "./releaseQuery";
+import { destination, displayPath, ensureFolder, folderName, folderPath, pickRelease, smartGet, type SmartGetDeps } from "./smartGet";
 
 const GB = 1_000_000_000;
 const release = (name: string, seeders: number | undefined, sizeBytes?: number): Release => ({ name, link: name, seeders, sizeBytes, sources: ["test"], parsed: parseReleaseName(name) });
@@ -93,5 +95,56 @@ describe("folders", () => {
     expect(withoutOldFolderPicks(byID, new Set([5]))).toMatchObject({ moviesFolder: null, tvFolder: { id: 22, path: "Media/Shows" } });
     const inside = { ...defaultSettings, moviesFolder: { id: 7, path: "AMDB/Movies/4K" } };
     expect(withoutOldFolderPicks(inside)).toBe(inside);
+  });
+});
+
+describe("smartGet", () => {
+  const sent: Release[] = [];
+  const snap = (releases: Release[], extra: Partial<ReleaseSnapshot & { asked: number }> = {}) => ({ releases, failures: [], pending: [], asked: 2, ...extra });
+  const base = (search: SmartGetDeps["search"], extra: Partial<SmartGetDeps> = {}): SmartGetDeps => ({
+    search, sourceName: (id) => id.toUpperCase(), rule: rule(1080, 10), check: async () => undefined,
+    send: async (r) => { sent.push(r); return { id: 7 } as PutioTransfer; }, ...extra,
+  });
+  const target = { item: { tmdbID: 1, kind: "movie", title: "X" } } as GetTarget;
+  beforeEach(() => { sent.length = 0; });
+
+  it("sends the best release", async () => {
+    const result = await smartGet(target, base(async () => snap([release("X.2024.720p.WEB", 5), release("X.2024.1080p.WEB", 50)])));
+    expect(result).toMatchObject({ kind: "sent", release: { name: "X.2024.1080p.WEB" }, transfer: { id: 7 } });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("says no sources when none were asked", async () => {
+    expect(await smartGet(target, base(async () => snap([], { asked: 0 })))).toEqual({ kind: "noMatch", reason: { kind: "noSources" } });
+  });
+
+  it("names sources when every one failed and nothing came back", async () => {
+    const failures = [{ source: "knaben", message: "x" }, { source: "eztv", message: "y" }];
+    expect(await smartGet(target, base(async () => snap([], { failures })))).toEqual({ kind: "noMatch", reason: { kind: "sourcesDidNotAnswer", names: ["KNABEN", "EZTV"] } });
+  });
+
+  it("says nothing was found, naming the sources that failed", async () => {
+    expect(await smartGet(target, base(async () => snap([], { failures: [{ source: "eztv", message: "y" }] }))))
+      .toEqual({ kind: "noMatch", reason: { kind: "nothingFound", failed: ["EZTV"] } });
+    expect(await smartGet(target, base(async () => snap([])))).toEqual({ kind: "noMatch", reason: { kind: "nothingFound", failed: [] } });
+  });
+
+  it("says why none is usable, counting hidden and checked-out fakes", async () => {
+    const releases = [release("X.2024.1080p.WEB", 0), release("X.2024.1080p.BluRay", 9)];
+    const result = await smartGet(target, base(async () => snap(releases, { hidden: 1, failures: [{ source: "eztv", message: "y" }] }), { check: async () => ({ kind: "knownBad" }) }));
+    expect(result).toEqual({ kind: "noMatch", reason: { kind: "noneUsable", found: 3, dead: 1, tooBig: 0, discImage: 0, fake: 2, failed: ["EZTV"] } });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("is noneUsable when only hidden fakes were found", async () => {
+    expect(await smartGet(target, base(async () => snap([], { hidden: 2 })))).toMatchObject({ kind: "noMatch", reason: { kind: "noneUsable", found: 2, fake: 2 } });
+  });
+
+  it("fails with a readable message when the search or put.io throws", async () => {
+    expect(await smartGet(target, base(async () => { throw new Error("Pick a season or an episode to search for."); })))
+      .toEqual({ kind: "failed", message: "Pick a season or an episode to search for." });
+    const result = await smartGet(target, base(async () => snap([release("X.2024.1080p.WEB", 5)]), { send: async () => { throw new PutioError(400, "put.io 400"); } }));
+    expect(result.kind).toBe("failed");
+    expect(JSON.stringify(result)).not.toContain("400");
   });
 });

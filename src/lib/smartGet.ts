@@ -6,6 +6,9 @@ import type { PutioClient, PutioTransfer } from "../api/putio";
 import { defaultFolders, findFolder } from "./folders";
 import type { MediaKind } from "../api/tmdb";
 import { loadSettings, type AppSettings, type SmartGetRule } from "./settings";
+import type { ReleaseSnapshot } from "../api/sources";
+import { explain, userMessage, type NoMatchReason } from "./getReasons";
+import type { GetTarget } from "./releaseQuery";
 import { isDiscImage, type ReleaseRejection } from "./releaseSafety";
 import { readJSON, writeJSON } from "./storage";
 
@@ -127,4 +130,58 @@ export async function sendToPutio(
   const transfer = await putio.addTransfer(release.link, parent);
   savePendingTransfers([{ ...target, transferID: transfer.id, releaseName: release.name, link: release.link, addedAt: Date.now() }, ...pendingTransfers()].slice(0, 50));
   return transfer;
+}
+
+/** A season pack offered for an episode that's missing or weak (Task 7 produces these; nothing is sent with one). */
+export interface SeasonOffer { pack: Release; episode?: Release; season: number; episodeNumber: number; packEpisodes?: number }
+
+export type SmartGetResult =
+  | { kind: "sent"; release: Release; transfer: PutioTransfer }
+  | { kind: "noMatch"; reason: NoMatchReason }
+  | { kind: "seasonOffer"; offer: SeasonOffer }
+  | { kind: "failed"; message: string };
+
+/** What `smartGet` needs, so it runs without React or the network. */
+export interface SmartGetDeps {
+  /** The finished search; `asked` is how many sources were asked. Throws when it can't search (no query). */
+  search: (target: GetTarget) => Promise<ReleaseSnapshot & { asked: number }>;
+  sourceName: (id: string) => string;
+  rule: SmartGetRule;
+  /** A look at a winner's files (and the bad-release list); a rejection sets the release aside. */
+  check: (release: Release) => Promise<ReleaseRejection | undefined>;
+  /** Sends one release to put.io for the target. */
+  send: (release: Release) => Promise<PutioTransfer>;
+}
+
+/** Searches, picks with the Smart Get rule, and sends; or says why nothing was sent. Failed sources are named only
+ * when nothing usable came back. */
+export async function smartGet(target: GetTarget, deps: SmartGetDeps): Promise<SmartGetResult> {
+  let snapshot: ReleaseSnapshot & { asked: number };
+  try {
+    snapshot = await deps.search(target);
+  } catch (error) {
+    return { kind: "failed", message: userMessage(error) };
+  }
+  const failed = snapshot.failures.map((f) => deps.sourceName(f.source));
+  const hidden = snapshot.hidden ?? 0;
+  if (snapshot.asked === 0) return { kind: "noMatch", reason: { kind: "noSources" } };
+  let rejected = 0;
+  const best = await pickCheckedRelease(snapshot.releases, deps.rule, async (r) => {
+    const rejection = await deps.check(r);
+    if (rejection) rejected += 1;
+    return rejection;
+  });
+  if (best) {
+    try {
+      return { kind: "sent", release: best, transfer: await deps.send(best) };
+    } catch (error) {
+      return { kind: "failed", message: userMessage(error) };
+    }
+  }
+  if (!snapshot.releases.length && !hidden) {
+    const reason: NoMatchReason = failed.length >= snapshot.asked ? { kind: "sourcesDidNotAnswer", names: failed } : { kind: "nothingFound", failed };
+    return { kind: "noMatch", reason };
+  }
+  const counts = explain(snapshot.releases, deps.rule, hidden);
+  return { kind: "noMatch", reason: { kind: "noneUsable", ...counts, fake: counts.fake + rejected, failed } };
 }

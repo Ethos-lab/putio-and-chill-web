@@ -5,6 +5,7 @@ import { enabledProviders, hasSources, releaseKey, searchReleases, sortReleases,
 import { fileListReader, fileRejection } from "../api/sources/fileLists";
 import { proxyFetcher, type RecipeFetcher } from "../api/sources/recipes/fetcher";
 import type { Release, ReleaseQuery } from "../api/sources/types";
+import type { PutioTransfer } from "../api/putio";
 import { hasTMDB, tmdb } from "../api/tmdb";
 import { bytes } from "../lib/format";
 import { resolutionLabel } from "../lib/releaseName";
@@ -12,7 +13,8 @@ import { noProvidersMessage, noQueryMessage, noVersionsMessage, releaseQuery, ty
 import { loadSettings, qualityName, useSettings } from "../lib/settings";
 import { badReleases, isBlocked } from "../lib/badReleases";
 import { sourcesStatus, sourcesVersionHeader, useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
-import { displayPath, pickCheckedRelease, sendToPutio } from "../lib/smartGet";
+import { reasonMessage, userMessage } from "../lib/getReasons";
+import { displayPath, sendToPutio, smartGet } from "../lib/smartGet";
 import { useToast } from "../state/hooks";
 import { useSession } from "../state/session";
 import { CloseIcon } from "./Icons";
@@ -30,6 +32,10 @@ async function withIMDbID(target: GetTarget): Promise<GetTarget> {
   if (!imdbIDs.has(item.tmdbID)) imdbIDs.set(item.tmdbID, tmdb.detail("movie", item.tmdbID).then((d) => d.imdbID, () => undefined));
   return { ...target, imdbID: await imdbIDs.get(item.tmdbID) };
 }
+
+/** What a reason names: "S02E05", "Season 2", the title (or the typed text). */
+const whatFor = (t: GetTarget) =>
+  t.text ? t.text : t.episode !== undefined && t.season !== undefined ? `S${String(t.season).padStart(2, "0")}E${String(t.episode).padStart(2, "0")}` : t.season !== undefined ? `Season ${t.season}` : t.item.title;
 
 const label = (t: GetTarget) => (t.episode !== undefined ? `S${t.season} E${t.episode}` : t.season !== undefined ? `Season ${t.season}` : t.item.title);
 
@@ -80,26 +86,35 @@ export function useGetAndWatch() {
     return snapshot.releases;
   }
 
-  async function send(target: GetTarget, release: Release) {
-    if (!putio) return;
+  /** Sends one release, first asking to make room when it doesn't fit (nothing is deleted without asking). Throws
+   * NotEnoughSpace when the user declines. `note` is what the make-room flow says, when it ran. */
+  async function place(target: GetTarget, release: Release): Promise<{ transfer: PutioTransfer; note?: string }> {
+    if (!putio) throw new Error("Sign in to put.io first.");
     const { item, season, episode } = target;
     const transfer = () => sendToPutio(putio, release, { tmdbID: item.tmdbID, kind: item.kind, title: item.title, season, episode, posterPath: item.posterPath, backdropPath: item.backdropPath });
-    // Doesn't fit in put.io: ask before deleting anything to make room (nothing is sent otherwise).
     const offer = await roomOffer(putio, release.sizeBytes, { title: item.title, kind: item.kind, tmdbID: target.text ? 0 : item.tmdbID, season, episode }).catch(() => undefined);
-    if (offer) {
-      const result = await askToMakeRoom(offer, putio, transfer);
-      if (!result) throw new NotEnoughSpace(offer.title);
-      toast(result);
-      return;
-    }
+    if (!offer) return { transfer: await transfer() };
+    let sent: PutioTransfer | undefined;
+    const note = await askToMakeRoom(offer, putio, async () => { sent = await transfer(); });
+    if (!note || !sent) throw new NotEnoughSpace(offer.title);
+    return { transfer: sent, note };
+  }
+
+  const sentMessage = (target: GetTarget, release: Release) => {
+    const where = target.text ? "" : ` → ${displayPath(loadSettings(), target.item.kind, target.item.title, target.season)}`;
+    return `Sending ${label(target)} to put.io (${resolutionLabel(release.parsed.resolution) || "unknown quality"})${where}`;
+  };
+
+  /** Versions' send: toasts the result or put.io's own words, and rethrows so the row can try again. */
+  async function send(target: GetTarget, release: Release) {
+    if (!putio) return;
     try {
-      await transfer();
+      const { note } = await place(target, release);
+      toast(note ?? sentMessage(target, release));
     } catch (error) {
-      toast(error instanceof Error ? error.message : "put.io didn't take it. Try again.");
+      if (!(error instanceof NotEnoughSpace)) toast(userMessage(error));
       throw error;
     }
-    const where = target.text ? "" : ` → ${displayPath(loadSettings(), item.kind, item.title, season)}`;
-    toast(`Sending ${label(target)} to put.io (${resolutionLabel(release.parsed.resolution) || "unknown quality"})${where}`);
   }
 
   const deps: VersionsDeps = {
@@ -111,21 +126,35 @@ export function useGetAndWatch() {
   async function getBest(target: GetTarget) {
     const current = loadSettings();
     if (!current.oneTapGet) { openVersions(target, deps); return; }
+    if (!enabledProviders(current, sourcesStatus(), fetcher).length) { toast(noProvidersMessage(hasSources(sourcesStatus()))); return; }
     setBusy(true);
     try {
-      const snapshot = await search(target);
       const blocked = badReleases();
       const reader = readerFor(sourcesStatus(), fetcher);
-      const best = await pickCheckedRelease(snapshot.releases, current.smartGet, async (r) => (isBlocked(r, blocked) ? { kind: "knownBad" } : fileRejection(r, reader)));
-      if (best) { await send(target, best).catch(() => {}); return; }
-      if (snapshot.releases.length) {
-        toast(`Nothing fits Smart Get (${qualityName(current.smartGet.resolution)}${current.smartGet.maxSizeGB ? `, up to ${current.smartGet.maxSizeGB} GB` : ""}). Pick a version.`);
-        openVersions(target, deps);
-      } else {
-        toast(snapshot.failures.length === snapshot.asked ? "No source answered. Try again in a minute." : noVersionsMessage(snapshot.query, snapshot.failures));
+      let declined = false;
+      let note: string | undefined;
+      const result = await smartGet(target, {
+        search: (t) => search(t),
+        sourceName: (id) => sourceName(sourcesStatus(), id),
+        rule: current.smartGet,
+        check: async (r) => (isBlocked(r, blocked) ? { kind: "knownBad" } : fileRejection(r, reader)),
+        send: async (release) => {
+          try {
+            const placed = await place(target, release);
+            note = placed.note;
+            return placed.transfer;
+          } catch (error) {
+            if (error instanceof NotEnoughSpace) declined = true;
+            throw error;
+          }
+        },
+      });
+      if (result.kind === "sent") toast(note ?? sentMessage(target, result.release));
+      else if (result.kind === "failed") { if (!declined) toast(result.message); }
+      else if (result.kind === "noMatch") {
+        toast(reasonMessage(result.reason, whatFor(target), { limitGB: current.smartGet.maxSizeGB }));
+        if (result.reason.kind !== "noSources") openVersions(target, deps);
       }
-    } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't get it right now.");
     } finally {
       setBusy(false);
     }
