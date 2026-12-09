@@ -1,6 +1,8 @@
-import { defineConfig, type Plugin, type ProxyOptions } from "vite";
+import { defineConfig, type Connect, type Plugin, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import { allowsMethod, forwardHeaders, proxyTargets, resolveProxy, subtitleFilePath, subtitleFileResponse, type ProxyTarget } from "./src/api/sources/proxyTargets";
+import { handleSourceProxy, SOURCE_PROXY_PREFIX } from "./src/api/sources/sourceProxy";
+import { lookupSourcesFile } from "./src/lib/sourcesFileLookup";
 
 /** /proxy/<name>/… → the allow-listed service (src/api/sources/proxyTargets.ts), as functions/proxy/[[path]].ts
  * does in production. Only the allowed headers go out; cookies, origin and referrer never do. */
@@ -21,8 +23,46 @@ function devProxy(): Record<string, ProxyOptions> {
   } satisfies ProxyOptions]));
 }
 
-/** In development: /proxy/opensubtitles/file?url=… (the target host varies, so it isn't a plain proxy entry), and
- * the same 404/405 answers as production for unknown names and methods. Plugin middleware runs before Vite's
+/** The dev server's stand-in for the Cloudflare cache: search-source files by cacheKey, for an hour. */
+const sourcesCache = new Map<string, { text: string; expires: number }>();
+const devSourcesCache = {
+  async get(key: string) {
+    const hit = sourcesCache.get(key);
+    if (hit && hit.expires > Date.now()) return hit.text;
+    sourcesCache.delete(key);
+    return undefined;
+  },
+  async put(key: string, text: string) {
+    sourcesCache.set(key, { text, expires: Date.now() + 3_600_000 });
+  },
+};
+
+/** /proxy/source/<recipe id>?url=… with the same code as production (src/api/sources/sourceProxy.ts). */
+async function devSourceProxy(req: Parameters<Connect.NextHandleFunction>[0], res: Parameters<Connect.NextHandleFunction>[1]): Promise<void> {
+  // Only what the route reads; nothing else from the browser goes on anyway.
+  const headers = new Headers();
+  for (const key of ["x-putio-token", "x-sources-version", "content-type"]) {
+    const value = req.headers[key];
+    if (typeof value === "string") headers.set(key, value);
+  }
+  const method = (req.method ?? "GET").toUpperCase();
+  let body: Uint8Array | undefined;
+  if (method !== "GET" && method !== "HEAD") {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of req) chunks.push(chunk as Uint8Array);
+    body = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
+    let offset = 0;
+    for (const chunk of chunks) (body.set(chunk, offset), (offset += chunk.byteLength));
+  }
+  const request = new Request(new URL(req.url ?? "/", "http://localhost"), { method, headers, body });
+  const response = await handleSourceProxy(request, { fetch, lookup: (token) => lookupSourcesFile(token), cache: devSourcesCache });
+  res.statusCode = response.status;
+  response.headers.forEach((value, key) => res.setHeader(key, value));
+  res.end(new Uint8Array(await response.arrayBuffer()));
+}
+
+/** In development: /proxy/source/… (above) and /proxy/opensubtitles/file?url=… (their target hosts vary, so they
+ * aren't plain proxy entries), and the same 404/405 answers as production for unknown names and methods. Plugin middleware runs before Vite's
  * proxy, so these never reach the proxy entries. */
 function proxyGuard(): Plugin {
   return {
@@ -31,6 +71,7 @@ function proxyGuard(): Plugin {
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url ?? "/", "http://localhost");
         if (!url.pathname.startsWith("/proxy/")) return next();
+        if (url.pathname.startsWith(SOURCE_PROXY_PREFIX)) return devSourceProxy(req, res).catch(next);
         if (url.pathname !== subtitleFilePath) {
           const resolved = resolveProxy(url.pathname, url.search);
           if (resolved && allowsMethod(resolved.target, req.method ?? "GET")) return next();

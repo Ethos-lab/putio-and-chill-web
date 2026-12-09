@@ -3,9 +3,9 @@
  * search-sources.json and adds the recipe's request headers there; the browser sends only the method, the address,
  * the body and its content type. */
 import { SourceError, type SourceID } from "../types";
+import { readCapped, sourceProxyURL } from "./proxyWire";
 
-/** Answers bigger than this are cut. */
-export const MAX_ANSWER_BYTES = 5_000_000;
+export { MAX_ANSWER_BYTES, readCapped, SOURCE_PROXY_PREFIX, sourceProxyURL } from "./proxyWire";
 
 export interface RecipeRequest {
   method: "GET" | "HEAD" | "POST";
@@ -44,11 +44,6 @@ export async function sendRecipeRequest(recipeID: string, fetcher: RecipeFetcher
 /** For an answer cut at 5 MB in which nothing could be read. */
 export const truncatedError = (recipeID: string) => new SourceError(recipeID as SourceID, "sent an answer cut at 5 MB", { truncated: true });
 
-export const SOURCE_PROXY_PREFIX = "/proxy/source/";
-
-/** The proxy address for one of a recipe's addresses. */
-export const sourceProxyURL = (recipeID: string, url: string) => `${SOURCE_PROXY_PREFIX}${encodeURIComponent(recipeID)}?url=${encodeURIComponent(url)}`;
-
 /** The browser fetcher: POST/GET to `/proxy/source/<id>?url=<encoded>` with x-putio-token and x-sources-version. */
 export function proxyFetcher(token: () => string | undefined, sourcesVersion: () => string | undefined): RecipeFetcher {
   return async (recipeID, request) => {
@@ -62,34 +57,4 @@ export function proxyFetcher(token: () => string | undefined, sourcesVersion: ()
     const { text, truncated } = await readCapped(response);
     return { status: response.status, text, truncated: truncated || response.headers.get("x-answer-truncated") === "1" };
   };
-}
-
-/** Reads a body up to MAX_ANSWER_BYTES and says whether it was cut. */
-export async function readCapped(response: Response, max = MAX_ANSWER_BYTES): Promise<{ text: string; truncated: boolean }> {
-  if (!response.body) return { text: "", truncated: false };
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let truncated = false;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (size + value.byteLength > max) {
-      chunks.push(value.subarray(0, max - size));
-      size = max;
-      truncated = true;
-      await reader.cancel().catch(() => undefined);
-      break;
-    }
-    chunks.push(value);
-    size += value.byteLength;
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  // A cut can split a character; the decoder leaves a replacement character there.
-  return { text: new TextDecoder().decode(bytes), truncated };
 }
