@@ -22,8 +22,9 @@ lists what the web version leaves out.
 
 - **put.io sign-in**: a short code to enter at put.io/link, the same as on Apple TV, so the app never sees a password.
   The app polls put.io until the code is used; an expired code can be replaced with one click.
-- **Optional accounts**: chill.institute (its indexers as a release source, and its Latest lists) and an
-  OpenSubtitles API key (subtitle search in the player). Both live in Settings and stay in this browser.
+- **No chill account**: nothing needs one. Search sources come from a file in your put.io (see Getting releases).
+- **Optional key**: an OpenSubtitles API key (subtitle search in the player). It lives in Settings and stays in this
+  browser.
 - **Nothing to install**: a static site, served from Cloudflare Pages or any host, that works on a phone-sized window
   as well as a desktop one.
 
@@ -41,7 +42,7 @@ lists what the web version leaves out.
 - **Recently Added to put.io**, on Home and per kind on Movies and TV.
 - **Trending Now**, **Popular Movies**, **Popular TV**, and **Because you watched …**: recommendations from the last
   title you played.
-- **Latest Movies / Latest Shows**: MyMoviz's newest, plus chill.institute's lists when connected.
+- **Latest Movies / Latest Shows**: MyMoviz's newest.
 - **IMDb Watchlist** row when a link is set in Settings.
 - **Movies / TV** pages: a featured slider for the kind, Recently Added, **IMDb Top 250** (movies or shows, with
   ranks, marked when already in put.io), Popular, **New on Netflix**, **New on Disney+**, **New Series**,
@@ -76,7 +77,7 @@ lists what the web version leaves out.
 ## Search
 
 - **Search** movies, shows and people, with results as you type; recent searches are remembered (the last eight).
-- **Search releases for "…"** for anything TMDB doesn't know: the sources are asked directly and the result opens in
+- **Search releases for "…"** for anything TMDB doesn't know: your search sources are asked directly and the result opens in
   Versions.
 
 ## Surprise Me
@@ -89,14 +90,44 @@ lists what the web version leaves out.
 
 ## Getting releases
 
-- **Get & Watch**: searches every enabled source at once, picks the best release by your Smart Get rule
+- **Search sources**: the app has no search sites built in. It reads a file named `search-sources.json` in the top
+  folder of your put.io, the same file the native app reads. Each source in it can be turned off in Settings. The
+  file is read after sign-in, at launch, when the tab comes back to the front (at most once an hour) and on Reload.
+  The last good copy is kept in the browser. A mistake in the file keeps that copy and shows the error with its line
+  number; one bad source is left out on its own. A source that doesn't answer in 12 seconds is skipped.
+- **No file, no sources**: Get, Smart Get and Versions say "No search sources are set up. Add search-sources.json to
+  your put.io."
+- **Get & Watch**: searches every source that is on at once, picks the best version by your Smart Get rule
   (resolution, largest size, most seeders; never a camera copy, never one nobody seeds), and sends it to put.io.
   With **One-tap Get** off, it opens Versions instead so you pick.
-- **Versions**: every release found, best first, with a quality filter (4K / 1080p / 720p / …, only the qualities
-  found), seeders, size and source; the same torrent found on several sources is one row with the most seeders any
-  of them reports. Releases already in put.io are marked.
-- **Sources**: chill.institute (with a chill account), YTS, EZTV, The Pirate Bay (apibay), Knaben, Torrents.csv,
-  TorrentGalaxy; each can be turned off in Settings. A source that doesn't answer in 12 seconds is skipped.
+- **Get says why**: when nothing is sent, it says why in plain words: no source answered, nothing was found, or the
+  versions found were all unusable (no seeders, too big, a disc image or fake). Sources that failed are named only
+  when nothing usable came back. No screen shows an HTTP code.
+- **Season offer**: when an episode isn't available, or has fewer than 5 seeders, the app looks at the whole season.
+  If that is better (there is no usable episode, or the season has at least three times the seeders), it asks:
+  "Episode 1 isn't available. Download all of Season 1 instead?" The buttons are Download Season, Download Episode
+  Anyway (when the episode is only weak), Choose Version and Cancel. The season is sent for that episode, so
+  Continue Watching and Up Next find it, and Play opens that episode when it finishes. The player's Next Episode
+  never asks.
+- **Versions**: every version found, best first, with a quality filter (4K / 1080p / 720p / …, only the qualities
+  found), seeders, size and source; the same version found on several sources is one row with the most seeders any
+  of them reports. For an episode, season packs are listed under **Whole season**, and sending one uses the episode.
+- **Marks**: a green check means it is in put.io, an orange clock means it is downloading (with the percent and speed,
+  or "Stalled: no peers"), a red exclamation means it failed. They show on episode rows, season buttons and Versions
+  rows. A season button shows the check when every episode is in put.io, and a line under the buttons follows a
+  season download.
+- **Already added**: before sending, the app checks put.io: "Already downloading: 42%." or "Already in your put.io."
+  Nothing is sent twice, even when the first one came from another device. If put.io refuses a version, the app says
+  so and suggests another.
+- **Keep one version**: on by default. Getting another version replaces the one you have. Running downloads of the
+  same content are cancelled when you send the new one. When the new one is ready, the old copy goes to put.io's
+  Trash, and your place and watched state move to the new file. An old download is deleted whole only when every
+  video in it is replaced; otherwise only the old file goes. An old copy is deleted only when the app is sure: a
+  season pack counts as the whole season, and only for names that show a season and no episode. The file you are
+  playing is never offered or deleted.
+- **Make Room**: when a download doesn't fit, the app offers to delete whole downloads. The ones unseen longest go
+  first. Each row says "Last watched 3 months ago" or "Never watched". Nothing in progress, on My List or being
+  downloaded is offered, and nothing is deleted before you confirm.
 - **Transfers**: progress, speed and status in Library; a failed transfer says why. A **Ready to watch** toast when
   done, and a title you asked for while its page is open counts down and plays (Auto-play when ready).
 - **put.io folders**: downloads go to `Movies` and `TV Series/<Show>/Season N` at the top of put.io (found ignoring
@@ -147,11 +178,13 @@ Settings is a hub of pages, as in the native app; the open page is in the addres
 
 - **Playback**: auto-play when ready, auto-play next episode, audio language.
 - **Subtitles**: language, style with a preview, OpenSubtitles API key.
-- **Smart Get**: one-tap Get, quality, max size, the quality Versions shows first.
-- **Sources**: on/off for each release source, with what each is good for.
+- **Smart Get**: one-tap Get, quality, max size, the quality Versions shows first, Make Room, and **Keep one
+  version**.
+- **Search Sources**: what was read from `search-sources.json` (how many sources and when, or the error), a Reload
+  button, and an on/off switch for each source with its last error. Without the file it explains where to put it.
 - **Library**: update automatically, how often (never more often than every 5 minutes), Update Now, last updated.
 - **put.io Folders**: Movies and TV folders picked by browsing put.io, season folders, or the defaults.
-- **Connected Services**: chill.institute, IMDb watchlist link.
+- **Connected Services**: IMDb watchlist link.
 - **About**.
 
 ## Not in the web version

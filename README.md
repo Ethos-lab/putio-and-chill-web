@@ -62,7 +62,7 @@ Get & Watch rules and the same put.io folders, in any modern browser, with nothi
         <li>Trending, Popular, Top Rated and genre rows</li>
         <li>New on Netflix and Disney+, New Series, Returning This Week, Critically Acclaimed</li>
         <li>IMDb Top 250 movies and shows, your IMDb watchlist</li>
-        <li>Latest Movies and Shows from MyMoviz and chill.institute</li>
+        <li>Latest Movies and Shows from MyMoviz</li>
         <li>"Because you watched…" from the last thing you played</li>
       </ul>
       <h3>Get &amp; Watch</h3>
@@ -103,9 +103,9 @@ npm run dev                     # http://localhost:5173
 ```
 
 Sign in with put.io: the app shows a short code, you enter it at [put.io/link](https://put.io/link). Get & Watch and
-Versions search the torrent sources turned on in Settings → Sources (YTS, EZTV, The Pirate Bay, Knaben,
-Torrents.csv, TorrentGalaxy); connecting chill.institute in Settings → Connected Services adds its indexers too,
-but nothing needs it.
+Versions search the sources in a file named `search-sources.json` in the top folder of your put.io, the same file the
+native app reads. No file means no sources; Settings → Search Sources shows what was read. No source sites are built
+into the app or its code, and no chill account is needed.
 
 | Key in `.env.local` | For | Get it from |
 |---|---|---|
@@ -113,19 +113,20 @@ but nothing needs it.
 | `VITE_TRAKT_CLIENT_ID` | IMDb Top 250, box office | trakt.tv → Your API Apps |
 | `VITE_PUTIO_APP_ID` | The put.io app the sign-in code belongs to (a default is set) | put.io → Settings → OAuth apps |
 
-`.env.local` is gitignored. Users sign in to put.io in the app; chill.institute and OpenSubtitles accounts are
-optional and live in Settings. Everything (sign-ins, settings, the library cache) stays in the browser's
+`.env.local` is gitignored. Users sign in to put.io in the app; An OpenSubtitles key is
+optional and lives in Settings. Everything (sign-ins, settings, the library cache) stays in the browser's
 localStorage; nothing is sent anywhere but the services themselves.
 
 ## Under the hood
 
 - **React 18 + TypeScript**, built with Vite, routed with React Router, with TanStack Query for every request and
   hls.js for playback (loaded only when something plays).
-- **One shared logic layer**: `src/api/` (put.io, TMDB, Trakt, chill.institute, OpenSubtitles and the release
-  sources) and `src/lib/` (release-name parsing, title matching, the library index, Smart Get, folder layout),
+- **One shared logic layer**: `src/api/` (put.io, TMDB, Trakt, OpenSubtitles and the search-source
+  engine) and `src/lib/` (release-name parsing, title matching, the library index, Smart Get, folder layout),
   ported from the native app's `AMDBCore` and covered by 150+ Vitest tests.
 - **A small same-origin proxy** for the services that don't allow browser requests: the Vite dev server in
-  development, a Cloudflare Pages Function in production, both from one allow-list.
+  development, a Cloudflare Pages Function in production, both with the same rules: fixed hosts for a few services, and for search sources only the hosts in your own
+  `search-sources.json`.
 - **Static site**: `npm run build` makes `dist/`, deployed to Cloudflare Pages.
 
 <details>
@@ -133,9 +134,9 @@ localStorage; nothing is sent anywhere but the services themselves.
 
 ```
 src/
-  api/               put.io, TMDB, chill.institute, OpenSubtitles, people clients
-    lists/           TMDB curated lists, Trakt charts, MyMoviz, chill catalog, IMDb watchlist
-    sources/         Release sources (YTS, EZTV, apibay, Knaben, Torrents.csv, TorrentGalaxy), aggregator, proxy allow-list
+  api/               put.io, TMDB, OpenSubtitles, people clients
+    lists/           TMDB curated lists, Trakt charts, MyMoviz, IMDb watchlist
+    sources/         Search-source engine (recipes read from search-sources.json), aggregator, proxy rules
   lib/               Release-name parser, matcher, library index, Smart Get, folders, settings, storage
   pages/             Home, Movies, TV, Coming Up, Search, Library, Files, Trash, Title, Person, Surprise, Player, Settings, Sign in
   components/        Hero, shelves, cards, Get & Watch / Versions, player, file manager and settings parts
@@ -158,7 +159,7 @@ vite.config.ts       Dev server, with the development proxy
 
 ## Disclaimer
 
-Putio & Chill is a personal project, not affiliated with put.io, chill.institute, TMDB, IMDb, Trakt, OpenSubtitles or
+Putio & Chill is a personal project, not affiliated with put.io, TMDB, IMDb, Trakt, OpenSubtitles or
 any release source. You are responsible for what you download; follow the laws where you live and the terms of the
 services you connect.
 

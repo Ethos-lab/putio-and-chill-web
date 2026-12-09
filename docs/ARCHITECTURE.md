@@ -1,7 +1,7 @@
 # Architecture
 
 Putio & Chill on the web is a single-page React app: pages and components on top of a logic layer ported from the
-native app's Swift package, talking to put.io, TMDB and the release sources straight from the browser, with a small
+native app's Swift package, talking to put.io, TMDB and the user's own search sources straight from the browser, with a small
 same-origin proxy for the few services that don't allow that.
 
 ```
@@ -12,19 +12,19 @@ same-origin proxy for the few services that don't allow that.
 └──────────────────────────┬──────────────────────────┘
                            │
 ┌──────────────── State (src/state) ──────────────────┐
-│ Session (put.io and chill sign-ins) · account,        │  Hooks over Query and
+│ Session (put.io sign-in) · account, search sources,   │  Hooks over Query and
 │ library, transfers, My List, toasts, old-folder merge │  localStorage
 └──────────────────────────┬──────────────────────────┘
                            │
 ┌──────────────── Logic (src/lib, src/api) ───────────┐
-│ putio · tmdb · lists · people · opensubtitles · chill │  Clients, release sources,
-│ sources/ (YTS, EZTV, apibay, Knaben, Torrents.csv,    │  parsers, matcher, library
-│ TorrentGalaxy; aggregator; proxy allow-list)          │  index, Smart Get, settings
+│ putio · tmdb · lists · people · opensubtitles         │  Clients, source engine,
+│ sources/ (recipe engine; aggregator; proxy rules)     │  parsers, matcher, library
+│ sourcesFile (reads search-sources.json from put.io)   │  index, Smart Get, settings
 │ releaseName · matcher · library · smartGet · folders  │
 └──────────────────────────┬──────────────────────────┘
                            │  /proxy/<name>/…
 ┌──────────────── Proxy ──────────────────────────────┐
-│ vite.config.ts (dev) · functions/proxy (production)  │  One allow-list, same rules
+│ vite.config.ts (dev) · functions/proxy (production)  │  Same code and rules
 └─────────────────────────────────────────────────────┘
 ```
 
@@ -43,11 +43,10 @@ same-origin proxy for the few services that don't allow that.
 | `putio.ts` | put.io API: files, folders, search, transfers, streaming URLs (HLS), subtitles, account, trash, OAuth device codes |
 | `tmdb.ts` | TMDB: search, details with credits and videos, seasons, discover, trending, images |
 | `people.ts` | TMDB people: details, Known For, filmography |
-| `lists/` | `tmdbLists.ts` (curated lists: New on Netflix, Returning This Week, …; genres; dated releases), `trakt.ts` (IMDb Top 250 and the box office), `mymoviz.ts` and `chillCatalog.ts` (Latest Movies / Shows), `imdb.ts` (watchlist), `queries.ts` (the Query hooks over them), `titles.ts` (resolving names to TMDB titles) |
-| `chill.ts` | chill.institute: sign-in through put.io, and its search as a release source |
+| `lists/` | `tmdbLists.ts` (curated lists: New on Netflix, Returning This Week, …; genres; dated releases), `trakt.ts` (IMDb Top 250 and the box office), `mymoviz.ts` (Latest Movies / Shows), `imdb.ts` (watchlist), `queries.ts` (the Query hooks over them), `titles.ts` (resolving names to TMDB titles) |
 | `opensubtitles.ts` | OpenSubtitles search and download (through the proxy), file hash |
 | `surprise.ts` | Surprise Me picks from TMDB discover |
-| `sources/` | One module per release source, `magnet.ts` (magnet links from info-hashes), `types.ts`, `index.ts` (the aggregator), `proxyTargets.ts` (the proxy allow-list and header rules, shared with the server) |
+| `sources/` | `recipes/` (the engine that runs the recipes in search-sources.json: file model and checks, templates, JSON and HTML pickers, Torznab), `fileLists.ts`, `magnet.ts` (magnet links from info-hashes), `types.ts`, `index.ts` (the aggregator), `sourceProxy.ts` (the source proxy rule, shared with the server), `proxyTargets.ts` (the fixed proxy hosts and header rules, shared with the server) |
 
 ### `src/lib`
 
@@ -58,7 +57,10 @@ same-origin proxy for the few services that don't allow that.
 | `library.ts`, `libraryScope.ts` | The library index: which put.io folders count, walking them, matching each video once, watch positions and durations, Continue Watching |
 | `watched.ts`, `upNext.ts` | When a video counts as watched (95% or the credits) and how positions move the watched mark; the episode after a finished one, for Up Next |
 | `positions.ts`, `positionSync.ts` | Watch positions: one record per file merged so the newest wins (the native apps' rules), saves that wait until put.io has them, and the check for other devices' positions when the app comes to the front |
-| `smartGet.ts` | The Get & Watch rule: which release to send |
+| `sourcesFile.ts`, `sourcesFileLookup.ts`, `searchSourcesView.ts` | Finding and reading `search-sources.json` in put.io, keeping the last good copy, and the state Settings shows |
+| `smartGet.ts`, `getReasons.ts`, `seasonPack.ts` | The Get & Watch rule: which version to send, why nothing was sent, and the season offer |
+| `transfers.ts`, `versionReplacer.ts`, `versionReplaceRun.ts` | Tracking downloads and marks, the already-added check, and Keep one version: what to cancel and what to delete when a new version is ready |
+| `makeRoom.ts`, `makeRoomRun.ts` | Make Room: whole downloads ordered by last seen, and the deletes |
 | `folders.ts` | put.io folder layout (`Movies`, `TV Series/<Show>/Season N`), finding or creating folders |
 | `folderMerge.ts`, `folderMergeRun.ts` | The one-time merge of the old `AMDB/…` folders: a pure planner and the runner that calls put.io |
 | `settings.ts` | The settings model and store (the native app's AppSettings, minus what only a device can do) |
@@ -67,7 +69,7 @@ same-origin proxy for the few services that don't allow that.
 
 ### `src/state`
 
-- `session.tsx`: put.io and chill.institute tokens, sign in and out. A put.io 401 anywhere signs the visitor out.
+- `session.tsx`: the put.io token and the search-sources state, sign in and out. A put.io 401 anywhere signs the visitor out.
 - `hooks.tsx`: account, library, transfers, My List, toasts, and the old-folder merge.
 - `continueWatching.ts`: Continue Watching's cards, with Up Next worked out from TMDB's seasons.
 - `oldFolderMerge.ts`: runs the merge once per put.io account, remembering where it stopped.
@@ -83,21 +85,33 @@ same-origin proxy for the few services that don't allow that.
 
 ## The proxy
 
-Some services don't allow browser requests: apibay.org, api.knaben.org, OpenSubtitles, IMDb's GraphQL API,
-mymoviz.co, torrentgalaxy.info. For those, the site has a same-origin proxy: `/proxy/<name>/<path>` goes to that
-name's address in `src/api/sources/proxyTargets.ts`, and nowhere else.
+Some services don't allow browser requests. For those, the site has a same-origin proxy with two kinds of route.
 
-- Only GET, HEAD and POST (GET and HEAD for mymoviz and torrentgalaxy) and a few headers (Accept, Accept-Language,
-  Content-Type, Authorization, plus each target's own) are passed on; cookies, origin and referrer are not.
+**Fixed services** (OpenSubtitles, IMDb's GraphQL API, MyMoviz): `/proxy/<name>/<path>` goes to that name's address
+in `src/api/sources/proxyTargets.ts`, and nowhere else.
+
+- Only GET, HEAD and POST (GET and HEAD for MyMoviz) and a few headers (Accept, Accept-Language, Content-Type,
+  Authorization, plus each target's own) are passed on; cookies, origin and referrer are not.
 - Only the body, status and content type come back; `Set-Cookie` is dropped, so it can't set cookies on this site.
-- torrentgalaxy is a browser site, so the proxy sends it a browser User-Agent and Accept.
 - `/proxy/opensubtitles/file?url=…` fetches one subtitle file, only from https links on opensubtitles.com /
   opensubtitles.org (400 otherwise).
 - Unknown names answer 404, disallowed methods 405, in both environments.
 
-Two implementations, one list: `vite.config.ts` sets it up on the dev server (restart it after changing the list);
-`functions/proxy/[[path]].ts` is the Cloudflare Pages Function doing the same in production. To add a service, add a
-name and base address to `proxyTargets` (and any headers it needs).
+**Search sources**: `/proxy/source/<recipe id>?url=<encoded https URL>`. The hosts can't be listed in the code, so
+the rule comes from the caller's own `search-sources.json` (`src/api/sources/sourceProxy.ts`):
+
+- The browser sends its put.io token in `x-putio-token`. No token, or one put.io rejects, is 401. The function loads
+  the caller's file; no file or no such recipe is 404.
+- The address must be HTTPS, with no user name or password, on a host and port of that recipe's own addresses.
+  Otherwise 403. Redirects are followed at most three times, each checked again, or returned as an error when the
+  recipe says `redirects: false`.
+- The recipe's own headers are added on the server. Only the status, the body (cut at 5 MB) and the content type come
+  back.
+- The parsed file is cached for 1 hour under a SHA-256 of the token and the file version. The token is never logged.
+
+Two implementations, one set of rules: `vite.config.ts` sets it up on the dev server (restart it after changing
+`proxyTargets`); `functions/proxy/[[path]].ts` is the Cloudflare Pages Function doing the same in production. To add a
+fixed service, add a name and base address to `proxyTargets` (and any headers it needs).
 
 ## Data flow examples
 
@@ -106,13 +120,15 @@ name and base address to `proxyTargets` (and any headers it needs).
 2. If automatic updates are on and the last load is older than the Settings interval, put.io is read again:
    Movies, TV Series, the picked folders and the loose videos at the top.
 3. New file names are parsed and matched to TMDB (once per name); matched titles appear as they are found.
-4. The pages load their TMDB, Trakt, MyMoviz and chill rows through TanStack Query.
+4. The pages load their TMDB, Trakt, MyMoviz rows through TanStack Query.
 
 **Get & Watch**
 1. The title page builds a target (TMDB item, IMDb id, season/episode).
-2. `sources/index.ts` asks every enabled source in parallel (12 s each), builds magnet links, merges duplicates and
-   filters to the episode, season pack or movie asked for.
-3. `smartGet.ts` picks a release by the rule; `putio.ts` adds it to the right folder (`folders.ts`).
+2. `sources/index.ts` asks every enabled source from `search-sources.json` in parallel (12 s each) through the
+   source proxy, builds magnet links, merges duplicates and filters to the episode, season pack or movie asked for.
+3. `smartGet.ts` picks a version by the rule, or says why it can't (`getReasons.ts`) or offers the season
+   (`seasonPack.ts`); `putio.ts` adds it to the right folder (`folders.ts`) after the already-added check.
+   Keep one version later replaces older copies (`versionReplacer.ts`).
 4. Library polls put.io every 5 seconds while open; when the transfer finishes it refreshes the library and shows a toast, and the open title page counts
    down and plays when Auto-play when ready is on.
 
@@ -144,7 +160,7 @@ is best-effort, so the app still works and just forgets on reload.
 
 - **Secrets**: `VITE_` values are built into the page, so anyone can read the TMDB token and Trakt client id from a
   deployed site. Both are read-only keys meant for client apps; use ones made for the web app so they can be replaced
-  on their own. put.io and chill.institute sign-ins never leave the visitor's browser.
+  on their own. The put.io sign-in never leaves the visitor's browser.
 - **Routing**: `public/_redirects` sends every path to `index.html`, so deep links work on Cloudflare Pages.
 - **Layout**: one CSS file per area, responsive down to phone widths; shelf arrows hide on touch screens and the hero
   animation respects reduced motion.
