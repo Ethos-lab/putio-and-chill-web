@@ -537,9 +537,12 @@ export class LibraryIndex {
   }
 
   /** A finished season pack the app sent for a show: every video in its folder is that show (each episode from its
-   * name), whatever automatic matching would make of the pack's name. Kept like a Fix Match choice. */
-  recordPack(folder: { id: number; name: string }, show: { tmdbID: number; title: string; posterPath?: string | null; backdropPath?: string | null }) {
+   * name), whatever automatic matching would make of the pack's name. Kept like a Fix Match choice; a choice already
+   * made for that folder is never replaced. True when it was recorded. */
+  recordPack(folder: { id: number; name: string }, show: { tmdbID: number; title: string; posterPath?: string | null; backdropPath?: string | null }): boolean {
+    if (this.overrides.folders[folder.id]) return false;
     this.fixMatch({ kind: "folder", id: folder.id, name: folder.name }, { tmdbID: show.tmdbID, mediaType: "tv", title: show.title, posterPath: show.posterPath, backdropPath: show.backdropPath });
+    return true;
   }
 
   /** Match Automatically: forgets every choice covering these files (their own, any folder above them, their name)

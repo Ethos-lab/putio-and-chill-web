@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PutioFile } from "../api/putio";
-import { episodeInPackName, packEpisodes, packPlay, packVideos, resolveFinishedPack } from "./seasonPack";
+import { episodeInPackName, packEpisodes, packPlay, packVideos, resolveFinishedPack, type PackSettleDeps } from "./seasonPack";
+import type { PendingTransfer } from "./smartGet";
 
 const video = (id: number, name: string, folderName = "Task (2025) S01 (1080p BluRay x265 Ghost)") => ({ id, name, folderName });
 const eight = Array.from({ length: 8 }, (_, i) => video(601 + i, `Task (2025) - S01E0${i + 1} - Title.mkv`));
@@ -78,5 +79,78 @@ describe("resolveFinishedPack", () => {
 
   it("is notPack for a single file", async () => {
     expect(await resolveFinishedPack(putio, 5, { season: 1, episode: 3 })).toEqual({ kind: "notPack" });
+  });
+});
+
+describe("settleFinishedPacks", () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k), clear: () => store.clear(), key: () => null, length: 0,
+    } as Storage;
+  });
+
+  const pending: PendingTransfer = { transferID: 50, tmdbID: 77, kind: "tv", title: "Task", season: 1, episode: 4, releaseName: "Task.S01", addedAt: 0 };
+  const transfer = { id: 50, file_id: 600, name: "Task.S01.1080p" };
+  const folder: PutioFile[] = [1, 2, 3].map((n) => ({ id: 600 + n, name: `Task.S01E0${n}.mkv`, file_type: "VIDEO" }));
+  const setup = (overrides = new Set<number>()) => {
+    const calls = { file: 0, recorded: 0, refresh: 0, toasts: [] as string[] };
+    let failing = false;
+    const deps: PackSettleDeps = {
+      putio: {
+        file: async (id: number): Promise<PutioFile> => {
+          calls.file += 1;
+          if (failing) throw new Error("offline");
+          return { id, name: "Task.S01.1080p", file_type: "FOLDER" };
+        },
+        list: async () => ({ files: folder }),
+      },
+      recordPack: (f) => { if (overrides.has(f.id)) return false; calls.recorded += 1; overrides.add(f.id); return true; },
+      refresh: () => { calls.refresh += 1; },
+      toast: (m) => { calls.toasts.push(m); },
+    };
+    return { deps, calls, fail: (on: boolean) => { failing = on; } };
+  };
+
+  it("settles a pack once, even after the app loads again", async () => {
+    const first = await import("./seasonPack");
+    const { deps, calls } = setup();
+    expect(await first.settleFinishedPacks([{ transfer, pending }, { transfer: { ...transfer, id: 51, file_id: 700 }, pending: { ...pending, transferID: 51 } }], deps)).toBe(2);
+    expect(calls).toMatchObject({ recorded: 2, refresh: 1 });
+    expect(calls.toasts).toEqual(Array(2).fill("Season 1 finished, but episode 4 wasn't in it. The other episodes are in your library."));
+    expect(first.settledPacks()[50]).toMatchObject({ kind: "missing" });
+
+    vi.resetModules();
+    const reloaded = await import("./seasonPack");
+    const again = setup();
+    expect(await reloaded.settleFinishedPacks([{ transfer, pending }], again.deps)).toBe(0);
+    expect(again.calls).toMatchObject({ file: 0, recorded: 0, refresh: 0, toasts: [] });
+  });
+
+  it("never replaces a match choice already made for the folder", async () => {
+    const { settleFinishedPacks } = await import("./seasonPack");
+    const { deps, calls } = setup(new Set([600]));
+    await settleFinishedPacks([{ transfer, pending: { ...pending, episode: 2 } }], deps);
+    expect(calls).toMatchObject({ recorded: 0, refresh: 0, toasts: [] });
+  });
+
+  it("tries again later when put.io couldn't be read", async () => {
+    const { settleFinishedPacks, settledPacks } = await import("./seasonPack");
+    const { deps, calls, fail } = setup();
+    fail(true);
+    expect(await settleFinishedPacks([{ transfer, pending }], deps)).toBe(0);
+    expect(settledPacks()).toEqual({});
+    fail(false);
+    expect(await settleFinishedPacks([{ transfer, pending: { ...pending, episode: 3 } }], deps)).toBe(1);
+    expect(settledPacks()[50]).toEqual({ kind: "play", fileID: 603, episodes: 3 });
+    expect(calls).toMatchObject({ file: 2, recorded: 1, refresh: 1 });
+  });
+
+  it("leaves movies and other downloads alone", async () => {
+    const { settleFinishedPacks } = await import("./seasonPack");
+    const { deps, calls } = setup();
+    expect(await settleFinishedPacks([{ transfer, pending: { ...pending, kind: "movie", season: undefined, episode: undefined } }, { transfer: { id: 9 }, pending }], deps)).toBe(0);
+    expect(calls.file).toBe(0);
   });
 });

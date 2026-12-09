@@ -1,8 +1,10 @@
 /** A season pack sent for one episode plays that episode (port of the iPhone app's EpisodeNumbering.packEpisodes and
- * TransferMonitor's pack handling). Pure parts first; `resolveFinishedPack` reads put.io. The Library's transfers
- * call it today; the app-wide transfer watcher calls the same function. */
+ * TransferMonitor's pack handling). Pure parts first; `resolveFinishedPack` reads put.io, and `settleFinishedPacks`
+ * settles each finished download once (the Library's transfers call it; so does the app-wide transfer watcher). */
 import { isFolder, isVideo, type PutioClient } from "../api/putio";
 import { parseReleaseName } from "./releaseName";
+import type { PendingTransfer } from "./smartGet";
+import { readJSON, writeJSON } from "./storage";
 
 /** A video found in a finished download, and the folder it sits in. */
 export interface PackVideo { id: number; name: string; folderName?: string }
@@ -83,4 +85,57 @@ export async function resolveFinishedPack(putio: Pick<PutioClient, "file" | "lis
   const root = await putio.file(fileID);
   if (!isFolder(root)) return { kind: "notPack" };
   return packPlay(await packVideos(putio, root.id), target);
+}
+
+const SETTLED_KEY = "pc.packs.settled.v1";
+/** How many settled transfers are remembered (the newest; put.io's transfer ids grow). */
+const SETTLED_KEEP = 200;
+
+/** Finished TV downloads already settled, transfer id → what Play opens. Kept across loads, so each is settled once. */
+export const settledPacks = (): Record<string, PackPlay> => readJSON<Record<string, PackPlay>>(SETTLED_KEY, {});
+
+function saveSettled(id: number, play: PackPlay) {
+  const all: Record<string, PackPlay> = { ...settledPacks(), [id]: play };
+  const newest = Object.keys(all).sort((a, b) => Number(b) - Number(a)).slice(0, SETTLED_KEEP);
+  writeJSON(SETTLED_KEY, Object.fromEntries(newest.map((k) => [k, all[k]])));
+}
+
+/** Being read right now (two pollers never read the same one twice at once). */
+const settling = new Set<number>();
+
+export interface PackSettleDeps {
+  putio: Pick<PutioClient, "file" | "list">;
+  /** Records a pack under the show it was sent for unless its folder already has a match choice; true when recorded. */
+  recordPack: (folder: { id: number; name: string }, show: PendingTransfer) => boolean;
+  /** Reads the library again (once per call, when anything was recorded). */
+  refresh: () => void;
+  toast: (message: string) => void;
+}
+
+/** Settles finished downloads the app sent for a TV season or episode, each once (kept across loads): a pack's
+ * episodes go into the library under the show, Play opens the episode it was sent for, and a pack without that
+ * episode says so. A put.io error leaves the download for the next try. Returns how many were settled. */
+export async function settleFinishedPacks(items: { transfer: { id: number; file_id?: number; name?: string }; pending: PendingTransfer }[], deps: PackSettleDeps): Promise<number> {
+  const done = settledPacks();
+  const todo = items.filter(({ transfer: t, pending: p }) => t.file_id && p.kind === "tv" && p.season !== undefined && !(t.id in done) && !settling.has(t.id));
+  todo.forEach(({ transfer }) => settling.add(transfer.id));
+  let recorded = false;
+  let settled = 0;
+  for (const { transfer: t, pending: p } of todo) {
+    let play: PackPlay;
+    try {
+      play = await resolveFinishedPack(deps.putio, t.file_id!, p);
+    } catch {
+      continue;
+    } finally {
+      settling.delete(t.id);
+    }
+    saveSettled(t.id, play);
+    settled += 1;
+    if (play.kind === "notPack") continue;
+    if (p.tmdbID > 0 && deps.recordPack({ id: t.file_id!, name: t.name ?? p.title }, p)) recorded = true;
+    if (play.kind === "missing") deps.toast(play.message);
+  }
+  if (recorded) deps.refresh();
+  return settled;
 }

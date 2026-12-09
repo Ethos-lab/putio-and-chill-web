@@ -134,8 +134,6 @@ export function useGetAndWatch() {
     const current = loadSettings();
     if (!current.oneTapGet) { openVersions(target, deps); return; }
     if (!enabledProviders(current, sourcesStatus(), fetcher).length) { toast(noProvidersMessage(hasSources(sourcesStatus()))); return; }
-    // A pack offered for a missing or weak episode, asked about once Getting… is over.
-    let offer: SeasonOffer | undefined;
     setBusy(true);
     try {
       const blocked = badReleases();
@@ -161,7 +159,7 @@ export function useGetAndWatch() {
       });
       if (result.kind === "sent") toast(note ?? sentMessage(target, result.release));
       else if (result.kind === "failed") { if (!declined) toast(result.message); }
-      else if (result.kind === "seasonOffer") offer = result.offer;
+      else if (result.kind === "seasonOffer") await askAboutSeason(target, result.offer);
       else {
         toast(reasonMessage(result.reason, whatFor(target), { limitGB: current.smartGet.maxSizeGB, seasonChecked: result.seasonChecked }));
         if (result.reason.kind !== "noSources") openVersions(target, deps);
@@ -169,8 +167,11 @@ export function useGetAndWatch() {
     } finally {
       setBusy(false);
     }
-    if (!offer) return;
-    // Nothing was sent: ask. Either download uses the episode's target, so the episode plays once it's in.
+  }
+
+  /** Nothing was sent: asks (Get stays busy meanwhile). Either download uses the episode's target, so the episode
+   * plays once it's in. */
+  async function askAboutSeason(target: GetTarget, offer: SeasonOffer) {
     const answer = await askSeasonQuestion(offer, target.item.title);
     const release = answer === "season" ? offer.pack : answer === "episode" ? offer.episode : undefined;
     if (answer === "choose") openVersions(target, deps);

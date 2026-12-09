@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useState, useSyncExt
 import { tmdb, type CatalogItem, type MediaKind } from "../api/tmdb";
 import { library, type LibraryEntry } from "../lib/library";
 import { libraryScope } from "../lib/libraryScope";
+import { settleFinishedPacks } from "../lib/seasonPack";
+import type { PendingTransfer } from "../lib/smartGet";
 import { positionSync } from "../lib/positionSync";
 import { loadSettings, useSettings } from "../lib/settings";
 import { keys, readJSON, writeJSON } from "../lib/storage";
@@ -50,6 +52,16 @@ export const catalogSeasonEpisodes = (tmdbID: number, season: number): Promise<n
 /** `afterChanges`: put.io just changed, so a refresh already running (which may have read the old state) doesn't count. */
 export function refreshLibrary(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, afterChanges = false) {
   return library.refresh(putio, catalogSearch, libraryScope(loadSettings()), { afterChanges, seasonCount: catalogSeasonCount });
+}
+
+/** Settles finished season and episode downloads the app sent, each once (lib/seasonPack.ts): packs go into the
+ * library under their show, with one library read per call, and a pack without its episode says so. */
+export function settlePacks(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, items: { transfer: { id: number; file_id?: number; name?: string }; pending: PendingTransfer }[], toast: (message: string) => void) {
+  return settleFinishedPacks(items, {
+    putio, toast,
+    recordPack: (folder, show) => library.recordPack(folder, show),
+    refresh: () => void refreshLibrary(putio, true),
+  });
 }
 
 /** Positions saved on other devices, read without reading all of put.io: when the app opens, when it comes back

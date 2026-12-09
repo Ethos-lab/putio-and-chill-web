@@ -64,8 +64,13 @@ describe("LibraryIndex", () => {
     const index = new LibraryIndex();
     await index.refresh({ list: async (id: number) => ({ files: packTree[id] ?? [] }) } as unknown as PutioClient, async () => []);
     expect(index.matching(777)).toHaveLength(0);
-    index.recordPack({ id: 10, name: "Severance.S02.1080p" }, { tmdbID: 777, title: "Severance" });
+    expect(index.recordPack({ id: 10, name: "Severance.S02.1080p" }, { tmdbID: 777, title: "Severance" })).toBe(true);
     expect(index.matching(777, 2).map((e) => e.match?.episode).sort()).toEqual([4, 5]);
+    // A choice already made for the folder (a later Fix Match) is never replaced.
+    index.fixMatch({ kind: "folder", id: 10, name: "Severance.S02.1080p" }, { tmdbID: 888, mediaType: "tv", title: "Other" });
+    expect(index.recordPack({ id: 10, name: "Severance.S02.1080p" }, { tmdbID: 777, title: "Severance" })).toBe(false);
+    expect(index.matching(888, 2)).toHaveLength(2);
+    expect(index.matching(777)).toHaveLength(0);
   });
 
   it("uses put.io's length for videos started outside this app", async () => {

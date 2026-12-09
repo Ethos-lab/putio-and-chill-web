@@ -28,10 +28,12 @@ describe("noVersionsMessage", () => {
   it("says it searched by name when there's no IMDb id, and which sources failed", () => {
     const query = releaseQuery({ item: edGein, season: 1, episode: 1 });
     expect(noVersionsMessage(query, [{ source: "knaben", message: "Knaben couldn't be reached." }])).toBe(
-      "No versions found. This title has no IMDb id yet, so sources were searched by name (“Monster The Ed Gein Story S01E01”). " +
+      "No versions of this episode. This title has no IMDb id yet, so sources were searched by name (“Monster The Ed Gein Story S01E01”). " +
       "Knaben couldn't be reached. Try again later, or turn on more sources in Settings.",
     );
     expect(noVersionsMessage({ kind: "episode", title: "Severance", imdbID: "tt11280740", season: 2, episode: 4 }))
+      .toBe("No versions of this episode. Try again later, or turn on more sources in Settings.");
+    expect(noVersionsMessage({ kind: "season", title: "Severance", imdbID: "tt11280740", season: 2 }))
       .toBe("No versions found. Try again later, or turn on more sources in Settings.");
   });
 });

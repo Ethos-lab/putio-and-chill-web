@@ -37,9 +37,9 @@ export function noProvidersMessage(hasSources: boolean): string {
   return hasSources ? "Every source is turned off. Turn one on in Settings → Search Sources." : NO_SOURCES_MESSAGE;
 }
 
-/** "No versions found." with why it may be: searched by name (no IMDb id), and which sources didn't answer. */
+/** "No versions found." ("No versions of this episode." for an episode, whose season Versions searched too) with why it may be: searched by name (no IMDb id), and which sources didn't answer. */
 export function noVersionsMessage(query: ReleaseQuery | undefined, failures: SourceFailure[] = []): string {
-  const parts = ["No versions found."];
+  const parts = [query?.kind === "episode" ? "No versions of this episode." : "No versions found."];
   if (query && query.kind !== "text" && !queryIMDbID(query)) {
     parts.push(`This title has no IMDb id yet, so sources were searched by name (“${searchText(query)}”).`);
   }

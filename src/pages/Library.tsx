@@ -10,14 +10,14 @@ import { retryMakingRoom } from "../components/MakeRoom";
 import { CloseIcon, FolderIcon, MoreIcon, PlayIcon, RefreshIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
 import { bytes, speed } from "../lib/format";
-import { library, type LibraryEntry } from "../lib/library";
+import type { LibraryEntry } from "../lib/library";
 import { entriesRequest, type FixMatchRequest } from "../lib/matchOverrides";
 import { badReleases } from "../lib/badReleases";
 import { fakeMessage, isFakeTransfer, reviewFinishedDownload } from "../lib/fakeDownloads";
 import { isOutOfSpace } from "../lib/makeRoom";
-import { resolveFinishedPack, type PackPlay } from "../lib/seasonPack";
+import { settledPacks } from "../lib/seasonPack";
 import { pendingTransfers, savePendingTransfers, type PendingTransfer } from "../lib/smartGet";
-import { refreshLibrary, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
+import { refreshLibrary, settlePacks, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
 import { usePutio } from "../state/session";
 
 type Filter = "all" | "movie" | "tv" | "other";
@@ -142,22 +142,6 @@ function ago(time: number) {
   return hours < 24 ? `${hours} h ago` : new Date(time).toLocaleDateString();
 }
 
-/** Finished season packs sent for a show (transfer id → what Play opens), looked through once per visit to the app. */
-const packPlays = new Map<number, PackPlay | "reading">();
-
-/** A finished TV download: when it's a pack, every episode goes into the library under the show it was sent for, and
- * Play opens the episode asked for (or says it wasn't in the pack). */
-async function settlePack(putio: Parameters<typeof refreshLibrary>[0], t: PutioTransfer, p: PendingTransfer, toast: (m: string) => void) {
-  if (!t.file_id || packPlays.has(t.id)) return;
-  packPlays.set(t.id, "reading");
-  const play = await resolveFinishedPack(putio, t.file_id, p).catch((): PackPlay => ({ kind: "notPack" }));
-  packPlays.set(t.id, play);
-  if (play.kind === "notPack") return;
-  if (p.tmdbID > 0) library.recordPack({ id: t.file_id, name: t.name ?? p.title }, p);
-  void refreshLibrary(putio, true);
-  if (play.kind === "missing") toast(play.message);
-}
-
 const isDone = (t: PutioTransfer) => t.status === "COMPLETED" || t.status === "SEEDING";
 const isFailed = (t: PutioTransfer) => t.status === "ERROR";
 
@@ -173,8 +157,10 @@ function Transfers() {
   const doneSince = useRef(new Map<number, number>());
   const reviewing = useRef(new Set<number>());
   const reviewed = useRef(new Set<number>());
+  // Reviewed and not fake: season and episode downloads among them are settled (once each, kept across loads).
+  const genuine = useRef(new Set<number>());
+  const [reviews, setReviews] = useState(0);
   const [, setFakesFound] = useState(0);
-  const [, setPacksRead] = useState(0);
   const bad = badReleases();
 
   // A transfer that finishes adds files: read the library again (once per transfer).
@@ -196,7 +182,7 @@ function Transfers() {
         reviewing.current.delete(t.id);
         if (result === "wait") return;
         reviewed.current.add(t.id);
-        if (result === "ok" && p.kind === "tv" && p.season !== undefined) void settlePack(putio, t, p, toast).then(() => setPacksRead((n) => n + 1));
+        if (result === "ok") { genuine.current.add(t.id); setReviews((n) => n + 1); }
         if (result === "fake") {
           toast(fakeMessage);
           setFakesFound((n) => n + 1);
@@ -208,6 +194,15 @@ function Transfers() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transfers.data, putio]);
 
+  useEffect(() => {
+    const items = (transfers.data ?? []).filter((t) => genuine.current.has(t.id))
+      .flatMap((t) => { const p = pending.find((x) => x.transferID === t.id); return p ? [{ transfer: t, pending: p }] : []; });
+    if (items.length) void settlePacks(putio, items, toast).then((n) => { if (n) setReviews((x) => x + 1); });
+    // `pending` is read fresh from storage each render; reviews and every poll (a failed read tries again) drive this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transfers.dataUpdatedAt, reviews, putio]);
+
+  const packs = settledPacks();
   const shown = (transfers.data ?? []).filter((t) => !isDone(t) || pending.some((p) => p.transferID === t.id)).slice(0, 12);
   if (!shown.length) return null;
 
@@ -240,8 +235,8 @@ function Transfers() {
           const fake = isDone(t) && isFakeTransfer(t, p, bad);
           const done = isDone(t) && !fake;
           const label = p ? `${p.title}${p.episode !== undefined ? ` · S${p.season} E${p.episode}` : p.season !== undefined ? ` · Season ${p.season}` : ""}` : t.name ?? "Transfer";
-          const pack = packPlays.get(t.id);
-          const missing = done && typeof pack === "object" && pack.kind === "missing" ? pack.message : undefined;
+          const pack = packs[t.id];
+          const missing = done && pack?.kind === "missing" ? pack.message : undefined;
           const status = fake ? fakeMessage : missing ?? (done ? "Ready to watch" : isFailed(t) ? t.error_message || "Didn't download" : [`${t.percent_done ?? 0}%`, speed(t.down_speed)].filter(Boolean).join(" · "));
           return (
             <div key={t.id} className="transfer">
@@ -255,7 +250,7 @@ function Transfers() {
               </div>
               {done && t.file_id ? (
                 // A pack plays the episode it was sent for (or a season's first); else a whole season opens in Files.
-                typeof pack === "object" && pack.kind === "play"
+                pack?.kind === "play"
                   ? <Link to={playPath(pack.fileID)} className="round-button round-primary" aria-label={`Play ${label}`}><PlayIcon /></Link>
                   : (p?.season !== undefined && p.episode === undefined) || missing
                   ? <Link to={`/files/${t.file_id}`} className="round-button round-primary" aria-label={`Open ${label}`}><FolderIcon /></Link>
