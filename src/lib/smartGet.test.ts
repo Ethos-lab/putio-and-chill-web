@@ -5,7 +5,7 @@ import type { Release } from "../api/sources/types";
 import { parseReleaseName } from "./releaseName";
 import { defaultSettings, withoutOldFolderPicks } from "./settings";
 import type { GetTarget } from "./releaseQuery";
-import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pendingTransfers, pickRelease, seasonDecision, seasonQuestionText, sendToPutio, smartGet, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
+import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pendingTransfers, pickRelease, seasonDecision, seasonQuestionText, sendToPutio, smartGet, AlreadyAdded, GetRefused, checkAlreadyAdded, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
 import type { PutioClient } from "../api/putio";
 
 const GB = 1_000_000_000;
@@ -287,5 +287,89 @@ describe("sendToPutio", () => {
   it("falls back to the release's own hash for a link that isn't a magnet", async () => {
     await sendToPutio(putio(12), { ...release("Show.S03.1080p", 9), link: "https://example.com/x.torrent", infoHash: "abc" }, target, folders);
     expect(pendingTransfers()[0]).toMatchObject({ transferID: 12, infoHash: "abc" });
+  });
+});
+
+describe("already added", () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k), clear: () => store.clear(), key: () => null, length: 0,
+    } as Storage;
+  });
+  const hex = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a";
+  const magnet = (h: string) => `magnet:?xt=urn:btih:${h}&dn=x`;
+  const rel = { ...release("Show.S03.1080p", 9), link: magnet(hex.toUpperCase()) };
+  const folders = { moviesFolder: null, tvFolder: null, seasonFolders: true };
+  const target = { tmdbID: 7, kind: "tv" as const, title: "Show", season: 3 };
+  interface Fake { transfers?: () => Promise<PutioTransfer[]>; addTransfer?: () => Promise<PutioTransfer> }
+  const fake = (f: Fake = {}) => {
+    const calls = { add: 0, list: 0, transfers: 0 };
+    const client = {
+      list: async () => { calls.list += 1; return { files: [] }; }, createFolder: async (name: string) => ({ id: name.length, name, file_type: "FOLDER" }),
+      transfers: async () => { calls.transfers += 1; return f.transfers ? f.transfers() : []; },
+      addTransfer: async () => { calls.add += 1; return f.addTransfer ? f.addTransfer() : { id: 1 }; },
+    } as unknown as PutioClient;
+    return { client, calls };
+  };
+
+  it("a running transfer with the hash: AlreadyAdded downloading, and it is tracked with the target", async () => {
+    const { client, calls } = fake({ transfers: async () => [{ id: 77, status: "DOWNLOADING", percent_done: 41.6, hash: hex }] });
+    const error = await sendToPutio(client, rel, target, folders).catch((e) => e);
+    expect(error).toBeInstanceOf(AlreadyAdded);
+    expect(error).toMatchObject({ state: "downloading", message: "Already downloading: 42%." });
+    expect(calls.add).toBe(0);
+    expect(pendingTransfers()[0]).toMatchObject({ transferID: 77, tmdbID: 7, season: 3, infoHash: hex });
+  });
+  it("one already followed is not saved twice", async () => {
+    const { client } = fake({ transfers: async () => [{ id: 77, status: "DOWNLOADING", hash: hex.toUpperCase() }] });
+    await sendToPutio(client, rel, target, folders).catch(() => {});
+    await sendToPutio(client, rel, target, folders).catch(() => {});
+    expect(pendingTransfers()).toHaveLength(1);
+  });
+  it("a completed transfer: AlreadyAdded inPutio", async () => {
+    const { client } = fake({ transfers: async () => [{ id: 5, status: "COMPLETED", hash: hex }] });
+    const error = await sendToPutio(client, rel, target, folders).catch((e) => e);
+    expect(error).toMatchObject({ state: "inPutio", message: "Already in your put.io." });
+    expect(pendingTransfers()).toHaveLength(0);
+  });
+  it("a failed transfer with the hash does not block", async () => {
+    const { client, calls } = fake({ transfers: async () => [{ id: 5, status: "ERROR", hash: hex }] });
+    await sendToPutio(client, rel, target, folders);
+    expect(calls.add).toBe(1);
+  });
+  it("base32 hashes compare equal to hex", async () => {
+    const base32 = "YEX6DQDLXISUVHOJ6UM3GNNKPQJWPKEK";
+    const { client } = fake({ transfers: async () => [{ id: 9, status: "COMPLETED", hash: hex }] });
+    const error = await sendToPutio(client, { ...rel, link: magnet(base32) }, target, folders).catch((e) => e);
+    expect(error).toBeInstanceOf(AlreadyAdded);
+  });
+  it("transfers() failing skips the check and sends", async () => {
+    const { client, calls } = fake({ transfers: async () => { throw new Error("offline"); } });
+    await sendToPutio(client, rel, target, folders);
+    expect(calls.add).toBe(1);
+  });
+  it("a 400 with the hash in put.io: AlreadyAdded", async () => {
+    let n = 0;
+    const { client } = fake({
+      transfers: async () => (n++ === 0 ? [] : [{ id: 8, status: "COMPLETED", hash: hex }]),
+      addTransfer: async () => { throw new PutioError(400, "bad"); },
+    });
+    expect(await sendToPutio(client, rel, target, folders).catch((e) => e)).toMatchObject({ state: "inPutio" });
+  });
+  it("a 400 without it: GetRefused, no folder retry", async () => {
+    const { client, calls } = fake({ addTransfer: async () => { throw new PutioError(400, "bad"); } });
+    const error = await sendToPutio(client, rel, target, folders).catch((e) => e);
+    expect(error).toBeInstanceOf(GetRefused);
+    expect(error.message).toBe("put.io refused this version. Try another one.");
+    expect(calls.add).toBe(1);
+    expect(calls.list).toBe(3); // one walk down the folders, not a second
+  });
+  it("checkAlreadyAdded finds a tracked transfer by id when the list lacks its hash", async () => {
+    const putio = { transfers: async () => [{ id: 3, status: "DOWNLOADING", percent_done: 10 }] };
+    const tracked = [{ transferID: 3, infoHash: hex, tmdbID: 1, kind: "movie" as const, title: "x", releaseName: "x", addedAt: 0 }];
+    await expect(checkAlreadyAdded(putio, hex, tracked)).rejects.toMatchObject({ state: "downloading" });
+    await expect(checkAlreadyAdded(putio, undefined, tracked)).resolves.toBeUndefined();
   });
 });

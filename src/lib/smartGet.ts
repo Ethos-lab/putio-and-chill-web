@@ -12,7 +12,8 @@ import type { GetTarget } from "./releaseQuery";
 import { isDiscImage, type ReleaseRejection } from "./releaseSafety";
 import { readJSON, writeJSON } from "./storage";
 import { bytes } from "./format";
-import { hashOf } from "./transfers";
+import { normalizeHash } from "../api/sources/magnet";
+import { hashOf, isFailed, isDone } from "./transfers";
 
 /** The preferred quality with the most seeders; else the nearest lower one; else the nearest higher one; unknown
  * quality last. Never a camera recording, never one bigger than the size cap (unknown sizes are allowed), never a
@@ -114,6 +115,35 @@ const PENDING_KEY = "pc.transfers.v1";
 export const pendingTransfers = (): PendingTransfer[] => readJSON<PendingTransfer[]>(PENDING_KEY, []);
 export const savePendingTransfers = (list: PendingTransfer[]) => writeJSON(PENDING_KEY, list);
 
+/** put.io already has this version: running (`downloading`) or finished (`inPutio`). */
+export class AlreadyAdded extends Error {
+  constructor(readonly state: "downloading" | "inPutio", readonly transfer: PutioTransfer) {
+    super(state === "downloading" ? `Already downloading: ${Math.round(transfer.percent_done ?? 0)}%.` : "Already in your put.io.");
+  }
+}
+
+/** put.io refused the version (a 400) and doesn't have it. */
+export class GetRefused extends Error {
+  constructor() { super("put.io refused this version. Try another one."); }
+}
+
+/** Throws `AlreadyAdded` when put.io has a transfer with this info-hash (or one followed here with it): running or
+ * finished. A failed one doesn't count. A transfer list that can't be read means no check. */
+export async function checkAlreadyAdded(putio: Pick<PutioClient, "transfers">, hash: string | undefined, tracked: PendingTransfer[]): Promise<void> {
+  const want = normalizeHash(hash);
+  if (!want) return;
+  let list: PutioTransfer[];
+  try { list = await putio.transfers(); } catch { return; }
+  throwIfListed(list, want, tracked);
+}
+
+function throwIfListed(list: PutioTransfer[], want: string, tracked: PendingTransfer[]): void {
+  const followed = new Set(tracked.filter((p) => normalizeHash(p.infoHash) === want).map((p) => p.transferID));
+  const found = [...list].reverse().find((t) => normalizeHash(t.hash) === want || followed.has(t.id));
+  if (!found || isFailed(found)) return;
+  throw new AlreadyAdded(isDone(found) ? "inPutio" : "downloading", found);
+}
+
 export async function sendToPutio(
   putio: PutioClient,
   release: Release,
@@ -121,6 +151,14 @@ export async function sendToPutio(
   folders: FolderSettings = loadSettings(),
 ): Promise<PutioTransfer> {
   const { rootID, path } = destination(folders, target.kind, target.title, target.season);
+  const hash = hashOf(release.link) ?? normalizeHash(release.infoHash);
+  const tracked = pendingTransfers();
+  try {
+    await checkAlreadyAdded(putio, hash, tracked);
+  } catch (error) {
+    follow(error, tracked, target, release, hash);
+    throw error;
+  }
   let parent: number;
   try {
     parent = await ensureFolder(putio, rootID, path);
@@ -131,10 +169,32 @@ export async function sendToPutio(
     }
     throw error;
   }
-  const transfer = await putio.addTransfer(release.link, parent);
-  const infoHash = hashOf(release.link) ?? release.infoHash;
+  let transfer: PutioTransfer;
+  try {
+    transfer = await putio.addTransfer(release.link, parent);
+  } catch (error) {
+    if (!(error instanceof Error && "status" in error && (error as { status: number }).status === 400)) throw error;
+    // A 400 is put.io refusing it: already there (another device added it a moment ago), or not taken at all.
+    const list = await putio.transfers().catch(() => undefined);
+    if (hash && list) {
+      try {
+        throwIfListed(list, hash, tracked);
+      } catch (already) {
+        follow(already, tracked, target, release, hash);
+        throw already;
+      }
+    }
+    throw new GetRefused();
+  }
+  const infoHash = hash ?? release.infoHash;
   savePendingTransfers([{ ...target, transferID: transfer.id, releaseName: release.name, link: release.link, infoHash, addedAt: Date.now() }, ...pendingTransfers()].slice(0, 50));
   return transfer;
+}
+
+/** A running transfer from another device starts being followed here (marks, pack settling) with this target. */
+function follow(error: unknown, tracked: PendingTransfer[], target: GetTargetForSend, release: Release, hash: string | undefined) {
+  if (!(error instanceof AlreadyAdded) || error.state !== "downloading" || tracked.some((p) => p.transferID === error.transfer.id)) return;
+  savePendingTransfers([{ ...target, transferID: error.transfer.id, releaseName: release.name, link: release.link, infoHash: hash, addedAt: Date.now() }, ...tracked].slice(0, 50));
 }
 
 /** Fewer seeders than this and an episode may never finish: its season is searched too. */

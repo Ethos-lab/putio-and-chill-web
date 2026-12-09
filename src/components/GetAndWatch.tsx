@@ -16,7 +16,7 @@ import { loadSettings, qualityName, useSettings } from "../lib/settings";
 import { badReleases, isBlocked } from "../lib/badReleases";
 import { sourcesStatus, sourcesVersionHeader, useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { reasonMessage, userMessage } from "../lib/getReasons";
-import { displayPath, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
+import { AlreadyAdded, displayPath, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
 import { hashOf, isDone, isRunning, markFor, type MarkState } from "../lib/transfers";
 import { catalogSeasonEpisodes, useToast } from "../state/hooks";
 import { useSession } from "../state/session";
@@ -103,7 +103,11 @@ export function useGetAndWatch() {
     if (!putio) throw new Error("Sign in to put.io first.");
     const { item, season, episode } = target;
     // Sent: the transfer watcher reads put.io now (and every 5 s while it runs), so the marks show it.
-    const transfer = () => sendRelease(putio, release, forSend(target)).then((t) => { void queryClient.invalidateQueries({ queryKey: ["transfers"] }); return t; });
+    // Already running on put.io (another device): now followed here, so the marks show it too.
+    const transfer = () => sendRelease(putio, release, forSend(target)).then(
+      (t) => { void queryClient.invalidateQueries({ queryKey: ["transfers"] }); return t; },
+      (error) => { if (error instanceof AlreadyAdded) void queryClient.invalidateQueries({ queryKey: ["transfers"] }); throw error; },
+    );
     const offer = await roomOffer(putio, release.sizeBytes, { title: item.title, kind: item.kind, tmdbID: target.text ? 0 : item.tmdbID, season, episode }).catch(() => undefined);
     if (!offer) return { transfer: await transfer() };
     let sent: PutioTransfer | undefined;
