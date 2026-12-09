@@ -4,6 +4,7 @@ import { parseIMDbRef } from "../../api/lists/imdb";
 import { lastSourceError } from "../../api/sources";
 import { hasTMDB } from "../../api/tmdb";
 import { lineUnder, NO_FILE_TEXT, problemText, sourcesSummary } from "../../lib/searchSourcesView";
+import { pickSubtitleLanguage } from "../../lib/profiles/personState";
 import { isSourceOn, languages, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
 import { reloadSourcesFile, useSearchSources } from "../../lib/sourcesFile";
 import { defaultMoviesPath, defaultTVPath, displayPath } from "../../lib/smartGet";
@@ -32,7 +33,7 @@ export function SubtitlesPage() {
   return (
     <>
       <Group footer="Subtitles turn on in this language when put.io (or OpenSubtitles) has them. The subtitles button in the player lists every track.">
-        <SelectRow label="Language" value={s.subtitleLanguage} options={languageOptions("Off")} onChange={(subtitleLanguage) => updateSettings({ subtitleLanguage })} />
+        <SelectRow label="Language" value={s.subtitleLanguage} options={languageOptions("Off")} onChange={(code) => updateSettings((c) => ({ ...c, subtitleLanguages: pickSubtitleLanguage(c.subtitleLanguages, code) }))} />
       </Group>
       <SubtitleStyleEditor style={s.subtitleStyle} onChange={(subtitleStyle) => updateSettings({ subtitleStyle })} />
       <Group title="OpenSubtitles" footer="In the player, the subtitles button searches OpenSubtitles when put.io's subtitles are missing or out of sync. Get a free API key at opensubtitles.com → API consumers. The key stays in this browser.">

@@ -2,6 +2,7 @@
  * Read them with useSettings(); outside React, loadSettings(). */
 import { useSyncExternalStore, type CSSProperties } from "react";
 import { isOldFolder } from "./folders";
+import { stampChange } from "./personChanges";
 import { keys, readJSON, writeJSON } from "./storage";
 
 /** A source turned on or off by its id (the recipe's id in search-sources.json). One with no entry is on. */
@@ -40,8 +41,11 @@ export interface AppSettings {
   autoPlayNextEpisode: boolean;
   /** A Get & Watch that finishes while its title is open counts down and plays. */
   autoPlayCountdown: boolean;
-  /** ISO 639-1 codes; null subtitles = off, null audio = the original track. */
+  /** Preferred subtitle languages in order (ISO 639-1); empty = off. Set this list: `subtitleLanguage` follows it. */
+  subtitleLanguages: string[];
+  /** The list's first entry, null = off (what older builds read). */
   subtitleLanguage: string | null;
+  /** ISO 639-1; null = the original track. */
   audioLanguage: string | null;
   subtitleStyle: SubtitleStyle;
   /** For OpenSubtitles results in the player (opensubtitles.com → API consumers). */
@@ -71,6 +75,7 @@ export const defaultSettings: AppSettings = {
   smartGet: { resolution: 1080, maxSizeGB: 10 },
   autoPlayNextEpisode: true,
   autoPlayCountdown: true,
+  subtitleLanguages: [],
   subtitleLanguage: null,
   audioLanguage: null,
   subtitleStyle: { size: "medium", background: "translucent", color: "white", typeface: "standard" },
@@ -86,10 +91,24 @@ export const defaultSettings: AppSettings = {
   keepOneVersion: true,
 };
 
+/** The settings that belong to a person (their profile's `settings`); the rest are the house's or this browser's.
+ * The IMDb link is the person's too, kept in the profile beside them (`imdbWatchlist`). */
+export const PERSONAL_KEYS: readonly (keyof AppSettings)[] = [
+  "audioLanguage", "subtitleLanguage", "subtitleLanguages", "subtitleStyle", "autoPlayNextEpisode", "autoPlayCountdown",
+  "defaultResolution", "oneTapGet", "smartGet",
+];
+
+/** `subtitleLanguage` as the list's first entry. */
+const withFirstLanguage = (s: AppSettings): AppSettings => ({ ...s, subtitleLanguage: s.subtitleLanguages[0] ?? null });
+
 /** Saved settings with defaults for anything newer. */
 function load(): AppSettings {
   const saved = readJSON<Partial<AppSettings> & { resolution?: number }>(keys.settings, {});
   const merged: AppSettings = { ...defaultSettings, ...saved, subtitleStyle: { ...defaultSettings.subtitleStyle, ...saved.subtitleStyle } };
+  // Before profiles there was one language.
+  merged.subtitleLanguages = Array.isArray(saved.subtitleLanguages)
+    ? saved.subtitleLanguages.filter((l): l is string => typeof l === "string")
+    : typeof saved.subtitleLanguage === "string" ? [saved.subtitleLanguage] : [];
   // The first web build kept only { resolution }.
   if (saved.resolution && !saved.smartGet) merged.smartGet = { ...defaultSettings.smartGet, resolution: saved.resolution };
   merged.sources = (Array.isArray(saved.sources) ? saved.sources : [])
@@ -97,8 +116,8 @@ function load(): AppSettings {
     .map((s) => ({ id: s.id, enabled: s.enabled }));
   // As in the iPhone app: never more often than every 5 minutes.
   merged.libraryUpdateMinutes = Math.max(5, Number(merged.libraryUpdateMinutes) || defaultSettings.libraryUpdateMinutes);
-  const cleaned = withoutOldFolderPicks(merged);
-  if (cleaned !== merged) writeJSON(keys.settings, cleaned);
+  const cleaned = withoutOldFolderPicks(withFirstLanguage(merged));
+  if (cleaned.moviesFolder !== merged.moviesFolder || cleaned.tvFolder !== merged.tvFolder) writeJSON(keys.settings, cleaned);
   return cleaned;
 }
 
@@ -116,8 +135,22 @@ const listeners = new Set<() => void>();
 
 export const loadSettings = (): AppSettings => current;
 
+/** A change made here: a personal one is stamped (lib/personChanges.ts) so it goes into the person's profile. */
 export function updateSettings(change: Partial<AppSettings> | ((s: AppSettings) => AppSettings)) {
-  current = typeof change === "function" ? change(current) : { ...current, ...change };
+  const before = current;
+  const next = withFirstLanguage(typeof change === "function" ? change(current) : { ...current, ...change });
+  if (PERSONAL_KEYS.some((k) => JSON.stringify(before[k]) !== JSON.stringify(next[k]))) stampChange("settings");
+  if (before.imdbWatchlist !== next.imdbWatchlist) stampChange("imdb");
+  set(next);
+}
+
+/** Settings put in place from a profile: not a change made here, so nothing is stamped. */
+export function replaceSettings(next: AppSettings): void {
+  set(withFirstLanguage(next));
+}
+
+function set(next: AppSettings) {
+  current = next;
   writeJSON(keys.settings, current);
   listeners.forEach((l) => l());
 }

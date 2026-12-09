@@ -226,28 +226,10 @@ export function audioLabels(tracks: { name?: string; lang?: string; channels?: s
   });
 }
 
-// MARK: Remembering picks (per put.io file, like the iPhone app)
+// MARK: Remembering picks (per put.io file, like the iPhone app): subtitleChoices.ts, small enough for the app's
+// first load (a profile carries them).
 
-export type SubtitleChoice =
-  | { source: "off" }
-  | { source: "putio"; key: string; label: string; language: string; offset: number }
-  | { source: "opensubtitles"; fileID: number; label: string; language: string; offset: number };
-
-const CHOICES = "pc.subtitle-choices.v1";
-const MAX_CHOICES = 300;
-
-export function savedChoice(fileID: number): SubtitleChoice | undefined {
-  return readJSON<Record<string, SubtitleChoice>>(CHOICES, {})[fileID];
-}
-
-export function saveChoice(fileID: number, choice: SubtitleChoice) {
-  const all = readJSON<Record<string, SubtitleChoice>>(CHOICES, {});
-  delete all[fileID];
-  all[fileID] = choice; // Re-inserted last, so the oldest go first when trimming.
-  const ids = Object.keys(all);
-  for (const id of ids.slice(0, Math.max(0, ids.length - MAX_CHOICES))) delete all[id];
-  writeJSON(CHOICES, all);
-}
+export { allChoices, replaceChoices, savedChoice, saveChoice, type SubtitleChoice } from "./subtitleChoices";
 
 // Downloaded OpenSubtitles files are kept, so re-watching never spends another of the day's downloads.
 const FILE_PREFIX = "pc.opensubtitles.file.";

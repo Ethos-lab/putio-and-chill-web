@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { PutioSubtitle } from "../../api/putio";
 import { creditsLength, nextUpCardState } from "./nextUp";
 import {
-  audioLabels, bestAudioIndex, bestTrack, cachedSubtitle, cacheSubtitle, decodeCueText, groupTracks, normalizeLanguage,
-  parseSubtitles, parseTime, savedChoice, saveChoice, srtToVtt, toWebVTT, trackTags,
+  allChoices, audioLabels, bestAudioIndex, bestTrack, cachedSubtitle, cacheSubtitle, decodeCueText, groupTracks, normalizeLanguage,
+  parseSubtitles, parseTime, replaceChoices, savedChoice, saveChoice, srtToVtt, toWebVTT, trackTags,
 } from "./subtitles";
 
 beforeEach(() => {
@@ -144,5 +144,18 @@ describe("next episode timing", () => {
     expect(nextUpCardState(1319, 1320, false, true)).toBe("end");
     expect(nextUpCardState(100, 1320, true, false)).toBe("end");
     expect(nextUpCardState(0, 0, false, false)).toBe("hidden");
+  });
+});
+
+describe("every pick at once (profiles)", () => {
+  it("lists the picks per file and replaces them all", () => {
+    saveChoice(42, { source: "off" });
+    saveChoice(7, { source: "putio", key: "k1", label: "English", language: "en", offset: 0 });
+    expect(allChoices()).toEqual({ 42: { source: "off" }, 7: { source: "putio", key: "k1", label: "English", language: "en", offset: 0 } });
+    replaceChoices({ 9: { source: "opensubtitles", fileID: 5, label: "Heat.srt", language: "fr", offset: 1.5 } });
+    expect(savedChoice(42)).toBeUndefined();
+    expect(savedChoice(9)).toEqual({ source: "opensubtitles", fileID: 5, label: "Heat.srt", language: "fr", offset: 1.5 });
+    replaceChoices({});
+    expect(allChoices()).toEqual({});
   });
 });

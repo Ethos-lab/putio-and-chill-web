@@ -7,8 +7,8 @@ import { library } from "../lib/library";
 import { candidateDetail, freedBy, requiredSpace, seenText, shortfall, type RoomCandidate, type RoomRules } from "../lib/makeRoom";
 import { canMakeRoom, deleteForRoom, freeSpace, neededFor, offerExplanation, offerMessage, offerTitle, planFor, purgeForRoom, type RoomOffer, type RoomStep } from "../lib/makeRoomRun";
 import { playingFileID } from "../lib/nowPlaying";
+import { myListItems } from "../lib/myList";
 import { loadSettings } from "../lib/settings";
-import { keys, readJSON } from "../lib/storage";
 import { busyFolders } from "../lib/transfers";
 import { refreshLibrary } from "../state/hooks";
 import { currentTransfers } from "../state/transfers";
@@ -37,7 +37,7 @@ export async function roomOffer(putio: PutioClient, size: number | undefined, ta
   const goal: RoomRules["target"] = { tmdbID: target.tmdbID, kind: target.kind, season: target.season };
   const plan = await planFor(putio, missing, {
     entries: library.entries, isWatched: (id) => library.isWatched(id), resumeSeconds: (e) => library.resumeSeconds(e),
-    myList: readJSON<CatalogItem[]>(keys.myList, []), target: goal, busyFolders: await savingFolders(putio),
+    myList: myListItems(), target: goal, busyFolders: await savingFolders(putio),
     lastSeen: (id) => library.lastSeen(id), playingFileID: playingFileID(),
   });
   return { title, size, avail, plan };

@@ -37,3 +37,54 @@ describe("settings", () => {
     expect(isSourceOn(loadSettings(), "x")).toBe(true);
   });
 });
+
+describe("personal settings", () => {
+  it("lists the personal keys", async () => {
+    const { PERSONAL_KEYS } = await import("./settings");
+    expect([...PERSONAL_KEYS].sort()).toEqual(["audioLanguage", "autoPlayCountdown", "autoPlayNextEpisode", "defaultResolution", "oneTapGet", "smartGet", "subtitleLanguage", "subtitleLanguages", "subtitleStyle"]);
+  });
+
+  it("an older save's one subtitle language becomes the list", async () => {
+    storage({ "pc.settings.v1": JSON.stringify({ subtitleLanguage: "fr" }) });
+    const { loadSettings } = await import("./settings");
+    expect(loadSettings().subtitleLanguages).toEqual(["fr"]);
+    expect(loadSettings().subtitleLanguage).toBe("fr");
+  });
+
+  it("defaults to no subtitle languages", async () => {
+    const { loadSettings } = await import("./settings");
+    expect(loadSettings().subtitleLanguages).toEqual([]);
+    expect(loadSettings().subtitleLanguage).toBeNull();
+  });
+
+  it("subtitleLanguage follows the list's first entry", async () => {
+    const { loadSettings, updateSettings } = await import("./settings");
+    updateSettings({ subtitleLanguages: ["de", "en"] });
+    expect(loadSettings().subtitleLanguage).toBe("de");
+    updateSettings({ subtitleLanguages: [] });
+    expect(loadSettings().subtitleLanguage).toBeNull();
+  });
+
+  it("stamps settings when a personal value changes, imdb when the link does, nothing for the house's", async () => {
+    const { updateSettings } = await import("./settings");
+    const { changedAt } = await import("./personChanges");
+    updateSettings({ makeRoom: false, libraryUpdateMinutes: 30 });
+    expect(changedAt()).toEqual({});
+    updateSettings({ autoPlayNextEpisode: true });
+    expect(changedAt()).toEqual({});
+    updateSettings({ autoPlayNextEpisode: false });
+    expect(changedAt().settings).toBeTypeOf("number");
+    expect(changedAt().imdb).toBeUndefined();
+    updateSettings({ imdbWatchlist: "https://www.imdb.com/user/ur1/watchlist" });
+    expect(changedAt().imdb).toBeTypeOf("number");
+  });
+
+  it("replaceSettings sets them without a stamp and tells listeners", async () => {
+    const { defaultSettings, loadSettings, replaceSettings } = await import("./settings");
+    const { changedAt } = await import("./personChanges");
+    replaceSettings({ ...defaultSettings, audioLanguage: "fr", subtitleLanguages: ["en"], imdbWatchlist: "x" });
+    expect(loadSettings()).toMatchObject({ audioLanguage: "fr", subtitleLanguages: ["en"], subtitleLanguage: "en", imdbWatchlist: "x" });
+    expect(changedAt()).toEqual({});
+    expect(JSON.parse(localStorage.getItem("pc.settings.v1")!).audioLanguage).toBe("fr");
+  });
+});

@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { tmdb, type CatalogItem, type MediaKind } from "../api/tmdb";
 import { library, type LibraryEntry } from "../lib/library";
 import { libraryScope } from "../lib/libraryScope";
+import { myListItems, subscribeMyList, toggleMyList } from "../lib/myList";
 import { playingFileID } from "../lib/nowPlaying";
 import { settleFinishedPacks } from "../lib/seasonPack";
 import { pendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { positionSync } from "../lib/positionSync";
 import { loadSettings, useSettings } from "../lib/settings";
-import { keys, readJSON, writeJSON } from "../lib/storage";
 import { placesFrom } from "../lib/versionReplacer";
 import { replaceOldVersions } from "../lib/versionReplaceRun";
 import type { PutioTransfer } from "../api/putio";
@@ -149,18 +149,13 @@ export function entryItem(entry: LibraryEntry): CatalogItem | undefined {
 
 const MyListContext = createContext<{ items: CatalogItem[]; has: (i: CatalogItem) => boolean; toggle: (i: CatalogItem) => void } | null>(null);
 
+/** My List (lib/myList.ts), re-rendering when it changes here or a profile's is put in place. */
 export function MyListProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CatalogItem[]>(() => readJSON(keys.myList, []));
+  const items = useSyncExternalStore(subscribeMyList, myListItems);
   const has = useCallback((i: CatalogItem) => items.some((x) => x.tmdbID === i.tmdbID && x.kind === i.kind), [items]);
-  const toggle = useCallback((i: CatalogItem) => {
-    setItems((current) => {
-      const exists = current.some((x) => x.tmdbID === i.tmdbID && x.kind === i.kind);
-      const next = exists ? current.filter((x) => !(x.tmdbID === i.tmdbID && x.kind === i.kind)) : [i, ...current];
-      writeJSON(keys.myList, next);
-      return next;
-    });
-  }, []);
-  return <MyListContext.Provider value={{ items, has, toggle }}>{children}</MyListContext.Provider>;
+  const toggle = useCallback((i: CatalogItem) => toggleMyList(i), []);
+  const value = useMemo(() => ({ items, has, toggle }), [items, has, toggle]);
+  return <MyListContext.Provider value={value}>{children}</MyListContext.Provider>;
 }
 
 export function useMyList() {

@@ -49,7 +49,10 @@ export const keys = {
   /** When each file was watched (lib/watched.ts). */
   watched: "pc.watched.v1",
   settings: "pc.settings.v1",
+  /** My List before profiles (a plain list): read once into `myListLog`, then removed (lib/myList.ts). */
   myList: "pc.mylist.v1",
+  /** My List as dated changes, newest first (lib/myList.ts). */
+  myListLog: "pc.mylist.log.v1",
   recentSearches: "pc.search.recent.v1",
   /** The last good search-sources.json read from put.io (lib/sourcesFile.ts). */
   sourcesFile: "pc.sourcesFile.v1",
@@ -63,6 +66,8 @@ export const keys = {
   hiddenCards: "pc.hiddenCards.v1",
   /** "false" while the person isn't the main profile: put.io's positions are neither read nor sent. */
   followsShared: "pc.library.followsShared.v1",
+  /** When this browser last changed the person's settings, searches and IMDb link (lib/personChanges.ts). */
+  personChangedAt: "pc.person.changedAt.v1",
   /** Wrong PIN tries on this device (lib/kids/kidsPin.ts). */
   kidsPinAttempts: "pc.kids.pinAttempts.v1",
 } as const;

@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { image, tmdb } from "../api/tmdb";
 import { PosterCard, titlePath } from "../components/Cards";
 import { useGetAndWatch, VersionsDialog, type GetTarget } from "../components/GetAndWatch";
 import { CloseIcon, PlayIcon, SearchIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
-import { keys, readJSON, writeJSON } from "../lib/storage";
+import { noteSearch, recentSearches, subscribeRecentSearches } from "../lib/recentSearches";
 import { useInPutio } from "./Home";
 
 function useDebounced(value: string, ms: number) {
@@ -20,7 +20,7 @@ function useDebounced(value: string, ms: number) {
 
 export function Search() {
   const [query, setQuery] = useState("");
-  const [recent, setRecent] = useState<string[]>(() => readJSON(keys.recentSearches, []));
+  const recent = useSyncExternalStore(subscribeRecentSearches, recentSearches);
   const [versions, setVersions] = useState<GetTarget | null>(null);
   const q = useDebounced(query.trim(), 300);
   const results = useQuery({ queryKey: ["search", q], queryFn: () => tmdb.search(q), enabled: q.length > 1, staleTime: 10 * 60_000 });
@@ -29,12 +29,7 @@ export function Search() {
   const get = useGetAndWatch();
   const [top, ...rest] = results.data ?? [];
 
-  function remember() {
-    if (!q) return;
-    const next = [q, ...recent.filter((r) => r !== q)].slice(0, 8);
-    setRecent(next);
-    writeJSON(keys.recentSearches, next);
-  }
+  const remember = () => noteSearch(q);
 
   return (
     <div className="page">
