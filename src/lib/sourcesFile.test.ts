@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.resetModules();
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const load = () => import("./sourcesFile");
 
@@ -60,8 +60,9 @@ describe("reloadSourcesFile", () => {
     await m.reloadSourcesFile("t", { force: true, lookup: found("u1", good) });
     expect((await m.reloadSourcesFile("t", { force: true, lookup: async () => undefined })).state).toBe("none");
     expect(m.sourcesVersionHeader()).toBeUndefined();
+    expect(m.sourcesStatus()).toMatchObject({ state: "none" });
     vi.resetModules();
-    expect((await load()).sourcesStatus().state).not.toBe("loaded");
+    expect((await load()).sourcesStatus()).toEqual({ state: "unknown" });
   });
 
   it("put.io unreachable keeps what was loaded", async () => {
@@ -111,11 +112,129 @@ describe("reloadSourcesFile", () => {
   });
 });
 
-describe("startSourcesFileLoader", () => {
-  it("returns a stop function and reads nothing without a token", async () => {
+/** The token hash is real async work, so give it time. */
+const flush = () => new Promise((r) => setTimeout(r, 60));
+const deferred = () => {
+  let resolve!: (v: { fileID: number; updatedAt: string; text: string } | undefined) => void;
+  const promise = new Promise<{ fileID: number; updatedAt: string; text: string } | undefined>((r) => { resolve = r; });
+  return { promise, resolve };
+};
+
+describe("races and accounts", () => {
+  let listeners: Map<string, () => void>;
+  let lookup: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    listeners = new Map();
+    lookup = vi.fn(found("u1", good));
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: (e: string, l: () => void) => listeners.set(e, l),
+      removeEventListener: (e: string, l: () => void) => { if (listeners.get(e) === l) listeners.delete(e); },
+    });
+    vi.stubGlobal("fetch", async (url: string) => {
+      lookup(url);
+      return new Response("", { status: 404 });
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("start reads with a token and not without", async () => {
     const m = await load();
-    const stop = m.startSourcesFileLoader(() => undefined);
-    expect(typeof stop).toBe("function");
+    m.startSourcesFileLoader(() => undefined)();
+    await flush();
+    expect(lookup).not.toHaveBeenCalled();
+    m.startSourcesFileLoader(() => "t");
+    await flush();
+    expect(lookup).toHaveBeenCalled();
+  });
+
+  it("stop removes the visibility listener", async () => {
+    const m = await load();
+    const stop = m.startSourcesFileLoader(() => "t");
+    await flush();
+    expect(listeners.has("visibilitychange")).toBe(true);
     stop();
+    expect(listeners.has("visibilitychange")).toBe(false);
+  });
+
+  it("a visible tab reads after an hour, not within it", async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const m = await load();
+    m.startSourcesFileLoader(() => "t");
+    await flush();
+    const first = lookup.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    now += 30 * 60_000;
+    listeners.get("visibilitychange")!();
+    await flush();
+    expect(lookup.mock.calls.length).toBe(first);
+    now += 31 * 60_000;
+    listeners.get("visibilitychange")!();
+    await flush();
+    expect(lookup.mock.calls.length).toBeGreaterThan(first);
+  });
+
+  it("sign-out during a read leaves it unknown and never saves the old file", async () => {
+    const m = await load();
+    const d = deferred();
+    const pending = m.reloadSourcesFile("t", { force: true, lookup: () => d.promise });
+    await flush();
+    m.clearSourcesFile();
+    d.resolve({ fileID: 1, updatedAt: "u1", text: good });
+    await pending;
+    expect(m.sourcesStatus()).toEqual({ state: "unknown" });
+    expect(localStorage.getItem("pc.sourcesFile.v1")).toBeNull();
+  });
+
+  it("overlapping reloads make one lookup", async () => {
+    const m = await load();
+    const d = deferred();
+    const spy = vi.fn(() => d.promise);
+    const a = m.reloadSourcesFile("t", { force: true, lookup: spy });
+    const b = m.reloadSourcesFile("t", { force: true, lookup: spy });
+    await flush();
+    d.resolve({ fileID: 1, updatedAt: "u1", text: good });
+    await Promise.all([a, b]);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("a read begun before sign-out does not block the next account's read", async () => {
+    const m = await load();
+    const d = deferred();
+    const old = m.reloadSourcesFile("a", { force: true, lookup: () => d.promise });
+    await flush();
+    m.clearSourcesFile();
+    const next = vi.fn(found("u9", good));
+    const reading = m.reloadSourcesFile("b", { force: true, lookup: next });
+    await flush();
+    d.resolve(undefined);
+    await Promise.all([old, reading]);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(m.sourcesVersionHeader()).toBe("1:u9");
+  });
+
+  it("another token reads at once, within the hour, and drops the old version", async () => {
+    const m = await load();
+    await m.reloadSourcesFile("a", { lookup: found("u1", good) });
+    expect(m.sourcesVersionHeader()).toBe("1:u1");
+    const d = deferred();
+    const pending = m.reloadSourcesFile("b", { lookup: () => d.promise });
+    await flush();
+    expect(m.sourcesStatus()).toEqual({ state: "unknown" });
+    expect(m.sourcesVersionHeader()).toBeUndefined();
+    d.resolve({ fileID: 2, updatedAt: "u7", text: good });
+    await pending;
+    expect(m.sourcesVersionHeader()).toBe("2:u7");
+  });
+
+  it("the cached copy of one account isn't kept for another after a page reload", async () => {
+    const m = await load();
+    await m.reloadSourcesFile("a", { lookup: found("u1", good) });
+    vi.resetModules();
+    const again = await load();
+    expect(again.sourcesStatus().state).toBe("loaded");
+    const s = await again.reloadSourcesFile("b", { lookup: async () => undefined });
+    expect(s.state).toBe("none");
   });
 });

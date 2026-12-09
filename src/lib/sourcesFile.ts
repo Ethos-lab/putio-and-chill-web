@@ -15,7 +15,13 @@ export type SourcesStatus =
 /** How often coming back to the tab reads the file again. */
 const REFRESH_MS = 3_600_000;
 
-interface Cached { text: string; version: string; readAt: number }
+interface Cached { text: string; version: string; readAt: number; /** Which put.io account it belongs to (accountKey). */ account?: string }
+
+/** A short SHA-256 prefix of the token: tells accounts apart without keeping the token. */
+async function accountKey(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return [...new Uint8Array(digest).slice(0, 6)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 function fromCache(): SourcesStatus {
   const cached = readJSON<Partial<Cached> | null>(keys.sourcesFile, null);
@@ -28,6 +34,8 @@ function fromCache(): SourcesStatus {
 }
 
 let status: SourcesStatus = fromCache();
+/** The account the copy in use was read for; unknown for a copy saved before accounts were tracked. */
+let account: string | undefined = readJSON<Partial<Cached> | null>(keys.sourcesFile, null)?.account;
 let lastAttempt: number | undefined;
 let loading = false;
 /** Bumped by clearSourcesFile so a read that was under way for the old account is dropped. */
@@ -51,10 +59,16 @@ export function useSearchSources(): SourcesStatus {
 const noStoreFetch: typeof fetch = (input, init) => fetch(input, { ...init, cache: "no-store" });
 const browserLookup: typeof lookupSourcesFile = (token) => lookupSourcesFile(token, noStoreFetch);
 
-const describe = (error: unknown) => (error instanceof SourcesLookupError || error instanceof Error ? error.message : "put.io couldn't be read.");
+const messageOf = (error: unknown) => (error instanceof SourcesLookupError || error instanceof Error ? error.message : "put.io couldn't be read.");
 
 /** Reads now. `force` ignores the hourly limit (Reload). Never throws; failures land in the status. */
 export async function reloadSourcesFile(token: string, options: { force?: boolean; lookup?: typeof lookupSourcesFile } = {}): Promise<SourcesStatus> {
+  const requestedIn = epoch;
+  const key = await accountKey(token);
+  if (epoch !== requestedIn) return status;
+  // Another put.io account: nothing of the old one stays in use.
+  if (account !== undefined && account !== key) clearSourcesFile();
+  account = key;
   const now = Date.now();
   if (loading || (!options.force && lastAttempt !== undefined && now - lastAttempt < REFRESH_MS)) return status;
   loading = true;
@@ -68,7 +82,7 @@ export async function reloadSourcesFile(token: string, options: { force?: boolea
     } catch (error) {
       if (epoch !== startedIn) return status;
       // What was loaded stays in use; only with nothing loaded is there something to show.
-      if (status.state !== "loaded") set({ state: "error", message: describe(error), readAt: now });
+      if (status.state !== "loaded") set({ state: "error", message: messageOf(error), readAt: now });
       return status;
     }
     if (!found) {
@@ -79,7 +93,7 @@ export async function reloadSourcesFile(token: string, options: { force?: boolea
     const version = `${found.fileID}:${found.updatedAt}`;
     try {
       const file = decodeSourcesFile(found.text);
-      writeJSON(keys.sourcesFile, { text: found.text, version, readAt: now } satisfies Cached);
+      writeJSON(keys.sourcesFile, { text: found.text, version, readAt: now, account: key } satisfies Cached);
       set({ state: "loaded", file, version, readAt: now });
     } catch (error) {
       const message = error instanceof Error ? error.message : "search-sources.json couldn't be read.";
@@ -88,7 +102,8 @@ export async function reloadSourcesFile(token: string, options: { force?: boolea
     }
     return status;
   } finally {
-    loading = false;
+    // A read from before a sign-out must not end a newer one's "loading".
+    if (epoch === startedIn) loading = false;
   }
 }
 
@@ -111,5 +126,6 @@ export function clearSourcesFile(): void {
   lastAttempt = undefined;
   epoch += 1;
   loading = false;
+  account = undefined;
   set({ state: "unknown" });
 }
