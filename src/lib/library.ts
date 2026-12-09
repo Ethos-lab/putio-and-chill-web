@@ -1,15 +1,18 @@
 /** The videos in put.io that the library covers (libraryScope.ts: Movies, TV Series, picked folders, loose videos
  * at the top), matched to their movie or show (port of the iPhone app's LibraryIndex): shown at once from the last
  * load, then refreshed. Each name is looked up on TMDB once. */
-import { isFolder, isVideo, type PutioClient, type PutioFile } from "../api/putio";
+import { isFolder, isVideo, PutioError, type PutioClient, type PutioFile } from "../api/putio";
 import type { MediaKind } from "../api/tmdb";
 import { includesTopLevelFolder, scopeSignature, standardScope, type LibraryScope } from "./libraryScope";
 import { folderChain, noOverrides, overrideFor, withOverride, withoutOverrides, type FixMatchTarget, type MatchOverride, type MatchOverrides } from "./matchOverrides";
 import { normalizeTitle, pickMatch, pickShow } from "./matcher";
-import { carriedPosition, deviceSave, lastWatched, mergePosition, putioRead, samePosition, type Position } from "./positions";
+import { carriedPosition, deviceSave, lastWatched, mergePosition, otherDevicePosition, putioRead, samePosition, type Position } from "./positions";
+import { mergeWatchLog, setOwn } from "./profiles/logs";
+import type { TitleMark, WatchLogEntry, WatchProgressRecord } from "./profiles/profileFile";
+import { markWins, parseTitleKey, pruneMarks, titleKey } from "./profiles/titleMarks";
 import { parseReleaseName } from "./releaseName";
-import { keys, readJSON, writeJSON } from "./storage";
-import { markAfter, STARTED_SECONDS } from "./watched";
+import { keys, readJSON, readString, writeJSON, writeString } from "./storage";
+import { markAfter, mergeOtherDevice, STARTED_SECONDS } from "./watched";
 
 export interface LibraryMatch {
   tmdbID: number;
@@ -65,10 +68,27 @@ type Searcher = (kind: MediaKind, title: string, year?: number) => Promise<Searc
 /** A show's number of seasons (TMDB's number_of_seasons); undefined when unknown. */
 export type SeasonCounter = (tmdbID: number) => Promise<number | undefined>;
 
+/** One person's watch state as a profile file carries it (file ids in decimal). */
+export interface PersonWatch { positions: Record<string, WatchProgressRecord>; hiddenCards: Record<string, number>; log: WatchLogEntry[]; seen: Record<string, TitleMark> }
+
+/** Files the person holds something of that put.io said it no longer has (`gone`), and when each was first known
+ * missing from the library (`missingSince`, also for files deleted here), until it's back. */
+interface GoneRecord { missingSince: Record<string, number>; gone: number[] }
+
+/** What a file is, for its title's mark when the library doesn't have it (a watch log's play). */
+type TitleRef = { tmdbID: number; kind: string; season?: number; episode?: number };
+
+/** How long a file is known gone before its position and removed card leave the person's state. */
+export const FORGET_GONE_AFTER_MS = 30 * 86_400_000;
+/** put.io files asked about after a library update, at most (`confirmGone`). */
+export const GONE_CHECKS_PER_UPDATE = 12;
+const GONE_CHECK_EVERY_MS = 86_400_000;
+const GONE_CHECK_TIMEOUT_MS = 4000;
+/** A missing file's clock is remembered this long once nothing of it is held (a watch log play can't bring it back). */
+const REMEMBER_MISSING_MS = 3 * FORGET_GONE_AFTER_MS;
+
 const SKIPPED_FOLDERS = new Set(["subs", "subtitles", "sub", "sample", "samples", "screens", "screenshots", "proof", "artwork", "covers"]);
 const MAX_FOLDERS = 2000;
-/** A position for a file no longer in the library is kept this long (unless put.io doesn't have it yet). */
-const KEEP_GONE_POSITIONS_MS = 60 * 24 * 60 * 60_000;
 
 /** "Season 2" / "S02" folders: the season, and the show from the folder above it. */
 function seasonOfFolder(name: string): number | undefined {
@@ -123,13 +143,25 @@ export class LibraryIndex {
   private positions = this.loadPositions();
   /** File id → when it was watched (lib/watched.ts); this account's, like the positions. */
   private watched = readJSON<Record<number, number>>(keys.watched, {});
+  /** Seen per title (`m:<tmdb>`, `e:<tmdb>:<season>:<episode>`): whichever copy was watched. */
+  private marks = readJSON<Record<string, TitleMark>>(keys.titleMarks, {});
+  /** The person's plays on every device (this browser's as "Web"), newest first. */
+  private log = readJSON<WatchLogEntry[]>(keys.watchLog, []);
+  private goneRecord = readJSON<GoneRecord>(keys.goneFiles, { missingSince: {}, gone: [] });
+  private hiddenCards = readJSON<Record<string, number>>(keys.hiddenCards, {});
+  private follows = readString(keys.followsShared) !== "false";
+  /** When put.io last answered whether each file is there (this page load): asked again a day later. */
+  private goneCheckedAt = new Map<number, number>();
+  private confirming?: Promise<boolean>;
+  /** Bumped at sign-out: answers to questions asked before are another account's. */
+  private generation = 0;
   private lookups = new Map<string, Promise<CachedMatch | undefined>>();
   /** TMDB searches of this update: every episode of a show asks the same one. */
   private searches = new Map<string, Promise<SearchResult[]>>();
   /** Show id → number of seasons, once per show (a failed lookup is retried next time). */
   private seasonCounts = new Map<number, Promise<number | undefined>>();
   private listeners = new Set<() => void>();
-  private refreshing?: Promise<void>;
+  private refreshing?: Promise<boolean>;
   isRefreshing = false;
   progressText = "";
 
@@ -145,6 +177,12 @@ export class LibraryIndex {
   }
 
   get entries(): LibraryEntry[] { return this.snapshot.entries; }
+  private indexed?: { entries: LibraryEntry[]; byID: Map<number, LibraryEntry> };
+  /** The library's file `id` (looked up by id for every card on screen, so kept indexed per set of entries). */
+  private entryOf(id: number): LibraryEntry | undefined {
+    if (this.indexed?.entries !== this.entries) this.indexed = { entries: this.entries, byID: new Map(this.entries.map((e) => [e.id, e])) };
+    return this.indexed.byID.get(id);
+  }
   get updatedAt(): number { return this.snapshot.updatedAt; }
   /** The folders the last walk read: id → the folder it's in (0: the top of put.io), and their names. */
   get folderTree(): { parents: Record<number, number>; names: Record<number, string> } {
@@ -154,9 +192,14 @@ export class LibraryIndex {
   /** The entries were read with a different scope (an older build, or a folder picked since): read put.io again. */
   needsRescan(scope: LibraryScope) { return this.snapshot.updatedAt > 0 && this.snapshot.scope !== scopeSignature(scope); }
 
+  /** The main profile: put.io's positions are read and positions are sent there. Another profile keeps its own
+   * positions here only (put.io keeps one per account). */
+  get followsSharedWatchState(): boolean { return this.follows; }
+
   // MARK: Reading
 
-  resumeSeconds(entry: LibraryEntry): number { return this.positions[entry.id]?.seconds ?? entry.startFrom ?? 0; }
+  /** Where it was left: its position, else (the main profile's) put.io's from the list. */
+  resumeSeconds(entry: LibraryEntry): number { return this.positions[entry.id]?.seconds ?? (this.follows ? entry.startFrom ?? 0 : 0); }
 
   position(fileID: number): Position | undefined { return this.positions[fileID]; }
 
@@ -166,7 +209,54 @@ export class LibraryIndex {
       && (episode === undefined || e.match.episode === episode));
   }
 
-  isWatched(fileID: number): boolean { return this.watched[fileID] !== undefined; }
+  /** The file watched, or its title seen on another copy and this file not played again (30 s+) since. */
+  isWatched(fileID: number): boolean {
+    if (this.isFileWatched(fileID)) return true;
+    const entry = this.entryOf(fileID);
+    return entry ? this.isSeenOnAnotherCopy(entry) : false;
+  }
+
+  /** This file itself watched, whatever its title's mark says. */
+  isFileWatched(fileID: number): boolean { return this.watched[fileID] !== undefined; }
+
+  /** The title `entry` is was seen (its mark: on any copy, on any device of the person) and this file wasn't played
+   * again since. A peek (under 30 s), or a position older than the mark, doesn't count; one with no known date
+   * neither. */
+  private isSeenOnAnotherCopy(entry: LibraryEntry): boolean {
+    const key = entry.match && titleKey(entry.match);
+    const mark = key === undefined ? undefined : this.markOf(key);
+    if (!mark?.watched) return false;
+    const own = this.positions[entry.id];
+    if (!own || this.isFileWatched(entry.id) || own.seconds < STARTED_SECONDS || own.watchedAt === undefined) return true;
+    return own.watchedAt <= mark.at;
+  }
+
+  private markOf(key: string): TitleMark | undefined {
+    return Object.prototype.hasOwnProperty.call(this.marks, key) ? this.marks[key] : undefined;
+  }
+
+  /** A watched mark for the movie or episode (whether or not the library has a file of it). */
+  hasWatchedMark(t: { tmdbID: number; kind: string; season?: number; episode?: number }): boolean {
+    const key = titleKey(t);
+    return key !== undefined && this.markOf(key)?.watched === true;
+  }
+
+  /** The episodes of a show's season the person has seen: a copy here watched (`isWatched`), or, for an episode the
+   * library has no file of (deleted since), its mark. */
+  watchedEpisodes(tmdbID: number, season: number): Set<number> {
+    const files = this.matching(tmdbID, season);
+    const watched = new Set(files.filter((e) => this.isWatched(e.id)).flatMap((e) => (e.match?.episode === undefined ? [] : [e.match.episode])));
+    const held = new Set(files.map((e) => e.match?.episode));
+    for (const [key, mark] of Object.entries(this.marks)) {
+      const t = mark.watched ? parseTitleKey(key) : undefined;
+      if (t?.kind === "tv" && t.tmdbID === tmdbID && t.season === season && t.episode !== undefined && !held.has(t.episode)) watched.add(t.episode);
+    }
+    return watched;
+  }
+
+  titleMarks(): Readonly<Record<string, TitleMark>> { return this.marks; }
+
+  watchLog(): readonly WatchLogEntry[] { return this.log; }
 
   /** When it was watched (ms), if it is. */
   watchedAt(fileID: number): number | undefined { return this.watched[fileID]; }
@@ -249,27 +339,56 @@ export class LibraryIndex {
     return [...new Set([...active, ...changed].map((e) => e.id))].slice(0, limit);
   }
 
-  /** Files saved here that put.io doesn't have yet. */
+  /** Files saved here that put.io doesn't have yet (none for another profile: its positions never go there). */
   pendingPositions(): number[] {
+    if (!this.follows) return [];
     return Object.entries(this.positions).filter(([, p]) => p.pending).map(([id]) => Number(id));
   }
 
   // MARK: Writing
 
-  /** The player's position: newest, so it wins, and pending until put.io has it. A started one takes away a
-   * watched mark (a rewatch). */
-  noteProgress(fileID: number, seconds: number, duration?: number): Position {
+  /** The player's position: newest, so it wins, and pending until put.io has it (the main profile's). A started one
+   * takes away a watched mark (a rewatch), its title's too. */
+  noteProgress(fileID: number, seconds: number, duration?: number, now = Date.now()): Position {
     this.noteDuration(fileID, duration);
-    return this.takePosition(fileID, deviceSave(Math.floor(seconds), Date.now()));
+    return this.takePosition(fileID, this.ownSave(Math.floor(seconds), now), true);
   }
 
-  /** Watched to the end (or the next episode was played): marked watched now, and put.io's position reset. */
-  noteWatched(fileID: number, duration?: number): Position {
+  /** Watched to the end (or the next episode was played): marked watched now, its title too, and put.io's position
+   * reset. */
+  noteWatched(fileID: number, duration?: number, now = Date.now()): Position {
     this.noteDuration(fileID, duration);
-    const at = Date.now();
-    const position = this.takePosition(fileID, deviceSave(0, at));
-    this.setMark(fileID, at);
-    return position;
+    const previous = this.positions[fileID];
+    const next = mergePosition(previous, this.ownSave(0, now));
+    this.commit(fileID, next, now, { play: true });
+    return next;
+  }
+
+  /** A save here; only the main profile's wait for put.io. */
+  private ownSave(seconds: number, at: number): Position {
+    return { ...deviceSave(seconds, at), pending: this.follows };
+  }
+
+  /** The player's play of a file: its log entry (device "Web", title from the match) is updated. A peek at a watched
+   * file (under 30 s) isn't a play. */
+  notePlay(fileID: number, seconds: number, duration: number | undefined, watched: boolean, now = Date.now()): void {
+    if (!watched && seconds < STARTED_SECONDS && this.isWatched(fileID)) return;
+    const entry = this.entryOf(fileID);
+    const m = entry?.match;
+    const play: WatchLogEntry = { fileID, seconds: watched ? 0 : Math.floor(seconds), at: now, device: "Web" };
+    if (entry) play.name = entry.name;
+    if (m) {
+      play.tmdbID = m.tmdbID; play.kind = m.kind;
+      if (m.season !== undefined) play.season = m.season;
+      if (m.episode !== undefined) play.episode = m.episode;
+      play.title = m.title;
+      if (m.posterPath) play.posterPath = m.posterPath;
+    }
+    if (duration !== undefined && Number.isFinite(duration) && duration > 0) play.duration = Math.floor(duration);
+    if (watched) play.watched = true;
+    this.log = mergeWatchLog(this.log, [play]);
+    writeJSON(keys.watchLog, this.log);
+    this.emit();
   }
 
   private noteDuration(fileID: number, duration?: number) {
@@ -280,8 +399,9 @@ export class LibraryIndex {
   }
 
   /** put.io's position from a read that started at `readAt`. A changed value means it was watched since; 0 is kept
-   * too (finished elsewhere: watched, out of Continue Watching). */
-  notePutioPosition(fileID: number, seconds: number, readAt: number): Position {
+   * too (finished elsewhere: watched, out of Continue Watching). Only the main profile's. */
+  notePutioPosition(fileID: number, seconds: number, readAt: number): Position | undefined {
+    if (!this.follows) return this.positions[fileID];
     return this.takePosition(fileID, putioRead(Math.floor(seconds), readAt, seconds > 0 ? readAt : undefined));
   }
 
@@ -291,26 +411,162 @@ export class LibraryIndex {
     if (current?.pending && current.at === at) this.setPosition(fileID, { ...current, pending: false });
   }
 
-  private takePosition(fileID: number, incoming: Position): Position {
+  /** Plays from the person's other devices (the profile's watch log): newer positions win, watched plays mark their
+   * titles (also of files the library doesn't have). A file gone long ago (`longGone`) stays out. */
+  noteOtherDevices(log: readonly WatchLogEntry[], now = Date.now()): void {
+    if (!log.length) return;
+    const gone = this.longGone(now);
+    this.batch(() => {
+      for (const item of log) {
+        if (gone.has(item.fileID)) continue;
+        const incoming = otherDevicePosition(item.seconds, item.at, item.at);
+        const { position, mark } = mergeOtherDevice(this.positions[item.fileID], this.watched[item.fileID], incoming, item.watched ? item.at : undefined);
+        this.commit(item.fileID, position, mark, { play: true, title: logTitle(item) });
+        if (item.duration && item.duration > 0 && this.durations[item.fileID] === undefined) {
+          this.durations[item.fileID] = item.duration;
+          writeJSON(keys.durations, this.durations);
+        }
+      }
+      this.recordTitleMarksFromLog(log);
+      const merged = mergeWatchLog(this.log, [...log]);
+      if (JSON.stringify(merged) !== JSON.stringify(this.log)) {
+        this.log = merged;
+        this.dirty.add("log");
+      }
+    });
+  }
+
+  /** Positions, removed cards and title marks a profile's copy brought from another device: per file the newer
+   * position wins (as another device's plays), per title the newer mark. Files gone long ago stay out. */
+  noteProfileCopy(state: Pick<PersonWatch, "positions" | "hiddenCards" | "seen">, now = Date.now()): void {
+    const gone = this.longGone(now);
+    this.batch(() => {
+      for (const [key, record] of Object.entries(state.positions)) {
+        const id = Number(key);
+        if (gone.has(id)) continue;
+        const incoming: Position = { ...fromRecord(record), source: "otherDevice", pending: false };
+        const { position, mark } = mergeOtherDevice(this.positions[id], this.watched[id], incoming, record.finishedAt);
+        this.commit(id, position, mark);
+      }
+      for (const [key, card] of Object.entries(state.hiddenCards)) {
+        if (gone.has(Number(key)) || this.hiddenCards[key] === card) continue;
+        this.hiddenCards = { ...this.hiddenCards };
+        setOwn(this.hiddenCards, key, card);
+        this.dirty.add("hiddenCards");
+      }
+      for (const [key, mark] of Object.entries(state.seen)) this.noteMark(key, mark);
+    });
+  }
+
+  /** Marks titles seen from what's known of their files here (after a library update, a profile adopted): a
+   * watched file marks its title as of when it was watched. A newer mark stays (a title started again since). */
+  recordTitleMarks(): void {
+    this.batch(() => {
+      for (const e of this.entries) {
+        const key = e.match && titleKey(e.match);
+        const finished = this.watched[e.id];
+        if (key !== undefined && finished !== undefined) this.noteMark(key, { watched: true, at: finished });
+      }
+    });
+  }
+
+  /** Marks titles seen from the log's plays watched to the end (each as of its play), whether or not the library
+   * has the file now. */
+  private recordTitleMarksFromLog(log: readonly WatchLogEntry[]): void {
+    for (const item of log) {
+      const t = item.watched ? logTitle(item) : undefined;
+      const key = t && titleKey(t);
+      if (key !== undefined) this.noteMark(key, { watched: true, at: item.at });
+    }
+  }
+
+  /** A position put.io (or this device) reported, merged into the file's (newest wins). `play`: a play here. */
+  private takePosition(fileID: number, incoming: Position, play = false): Position {
     const previous = this.positions[fileID];
     const next = mergePosition(previous, incoming);
-    if (!samePosition(previous, next)) this.setPosition(fileID, next);
-    this.setMark(fileID, markAfter(this.watched[fileID], previous, next, incoming));
+    this.commit(fileID, next, markAfter(this.watched[fileID], previous, next, incoming), { play });
     return next;
   }
 
-  private setMark(fileID: number, mark: number | undefined) {
-    if (this.watched[fileID] === mark) return;
-    const marks = { ...this.watched };
-    if (mark === undefined) delete marks[fileID]; else marks[fileID] = mark;
-    this.watched = marks;
-    writeJSON(keys.watched, this.watched);
-    this.emit();
+  /** Sets a file's position and watched mark, and marks its title (port of native setPosition): seen when it was
+   * newly finished (as of then); unwatched on a rewatch (30 s or more) of a watched file, or on any play (`play`:
+   * here or on another device), as of the position's time, replacing only a watched mark it wins over. `title`: what
+   * the file is when the library doesn't have it. */
+  private commit(fileID: number, next: Position, mark: number | undefined, options: { play?: boolean; title?: TitleRef } = {}) {
+    const previous = this.positions[fileID];
+    const previousMark = this.watched[fileID];
+    const moved = !samePosition(previous, next);
+    if (!moved && mark === previousMark) return;
+    this.batch(() => {
+      if (moved) {
+        this.positions = { ...this.positions, [fileID]: next };
+        this.dirty.add("positions");
+      }
+      if (mark !== previousMark) {
+        const marks = { ...this.watched };
+        if (mark === undefined) delete marks[fileID]; else marks[fileID] = mark;
+        this.watched = marks;
+        this.dirty.add("watched");
+      }
+      const key = this.titleKeyOf(fileID, options.title);
+      if (key === undefined) return;
+      if (mark !== undefined) {
+        if (mark !== previousMark) this.noteMark(key, { watched: true, at: mark });
+      } else if (next.seconds >= STARTED_SECONDS && (previousMark !== undefined || options.play)) {
+        const current = this.markOf(key);
+        if (current?.watched) this.noteMark(key, { watched: false, at: next.at });
+      }
+    });
+  }
+
+  private titleKeyOf(fileID: number, title?: TitleRef): string | undefined {
+    const t = this.entryOf(fileID)?.match ?? title;
+    return t && titleKey(t);
+  }
+
+  /** `mark` for the title when it wins over the one there (`markWins`). */
+  private noteMark(key: string, mark: TitleMark) {
+    if (!markWins(mark, this.markOf(key))) return;
+    this.marks = { ...this.marks };
+    setOwn(this.marks, key, { watched: mark.watched, at: mark.at });
+    this.dirty.add("marks");
   }
 
   private setPosition(fileID: number, position: Position) {
-    this.positions = { ...this.positions, [fileID]: position };
-    writeJSON(keys.positions, this.positions);
+    this.batch(() => {
+      this.positions = { ...this.positions, [fileID]: position };
+      this.dirty.add("positions");
+    });
+  }
+
+  // Writes wait for the end of a batch (a library update notes many files at once), then go out together.
+  private batching = 0;
+  private dirty = new Set<"positions" | "watched" | "marks" | "log" | "gone" | "hiddenCards">();
+
+  private batch(run: () => void) {
+    this.batching++;
+    try {
+      run();
+    } finally {
+      this.batching--;
+      if (this.batching === 0) this.flush();
+    }
+  }
+
+  private flush() {
+    if (!this.dirty.size) return;
+    const parts = [...this.dirty];
+    this.dirty.clear();
+    for (const part of parts) {
+      switch (part) {
+        case "positions": writeJSON(keys.positions, this.positions); break;
+        case "watched": writeJSON(keys.watched, this.watched); break;
+        case "marks": writeJSON(keys.titleMarks, this.marks); break;
+        case "log": writeJSON(keys.watchLog, this.log); break;
+        case "gone": writeJSON(keys.goneFiles, this.goneRecord); break;
+        case "hiddenCards": writeJSON(keys.hiddenCards, this.hiddenCards); break;
+      }
+    }
     this.emit();
   }
 
@@ -323,40 +579,215 @@ export class LibraryIndex {
   }
 
   /** Keep one version: the new copy `to` takes a later position and the watched mark of the old copy `from` (pending,
-   * so put.io gets it); a new copy watched at or after them keeps its own. */
+   * so put.io gets it, the main profile's); a new copy watched at or after them keeps its own. */
   carryWatchState(from: number, to: number, now = Date.now()) {
     const mark = this.watched[from];
     const mine = lastWatched(this.positions[to]);
     const carried = carriedPosition(this.positions[from], this.positions[to], now);
-    if (carried) this.setPosition(to, carried);
-    if (mark !== undefined && this.watched[to] === undefined && !(mine !== undefined && mine >= mark)) this.setMark(to, mark);
+    const takesMark = mark !== undefined && this.watched[to] === undefined && !(mine !== undefined && mine >= mark);
+    if (!carried && !takesMark) return;
+    const next = carried ? { ...carried, pending: this.follows } : this.positions[to];
+    if (next) this.commit(to, next, takesMark ? mark : this.watched[to]);
+    else this.batch(() => {
+      this.watched = { ...this.watched, [to]: mark };
+      this.dirty.add("watched");
+      const key = this.titleKeyOf(to);
+      if (key !== undefined) this.noteMark(key, { watched: true, at: mark });
+    });
   }
 
-  forget(ids: number[]) {
+  /** Files deleted here: off the library at once, and their clocks (`longGone`) start now. */
+  forget(ids: number[], now = Date.now()) {
     const gone = new Set(ids);
+    if (!this.entries.some((e) => gone.has(e.id))) return;
     this.snapshot = { ...this.snapshot, entries: this.entries.filter((e) => !gone.has(e.id)) };
     writeJSON(keys.library, this.snapshot);
+    this.batch(() => {
+      const missing = { ...this.goneRecord.missingSince };
+      for (const id of gone) if (missing[id] === undefined) missing[id] = now;
+      this.goneRecord = { ...this.goneRecord, missingSince: missing };
+      this.dirty.add("gone");
+    });
     this.emit();
+  }
+
+  /** The person's state as their profile file carries it: the watched mark is the position's `finishedAt`. */
+  exportWatchState(): PersonWatch {
+    const positions: Record<string, WatchProgressRecord> = {};
+    for (const key of new Set([...Object.keys(this.positions), ...Object.keys(this.watched)])) {
+      const id = Number(key);
+      const finishedAt = this.watched[id];
+      const p = this.positions[id] ?? { seconds: 0, at: finishedAt, source: "device", watchedAt: finishedAt, pending: false };
+      const record: WatchProgressRecord = { seconds: p.seconds, at: p.at, source: p.source, pending: p.pending };
+      if (p.watchedAt !== undefined) record.watchedAt = p.watchedAt;
+      if (finishedAt !== undefined) record.finishedAt = finishedAt;
+      positions[String(id)] = record;
+    }
+    return { positions, hiddenCards: { ...this.hiddenCards }, log: this.log.map((e) => ({ ...e })), seen: { ...this.marks } };
+  }
+
+  /** Replaces the person's positions, marks, title marks, log and cards; `followsShared` false: put.io's positions
+   * are neither read nor sent. A file from before marks: its watched files mark their titles. */
+  adoptWatchState(state: PersonWatch, followsShared: boolean): void {
+    const positions: Record<number, Position> = {};
+    const watched: Record<number, number> = {};
+    for (const [key, record] of Object.entries(state.positions)) {
+      const id = Number(key);
+      if (!Number.isFinite(id)) continue;
+      positions[id] = fromRecord(record);
+      if (record.finishedAt !== undefined) watched[id] = record.finishedAt;
+    }
+    this.positions = positions;
+    this.watched = watched;
+    this.hiddenCards = { ...state.hiddenCards };
+    this.log = state.log.map((e) => ({ ...e }));
+    this.marks = { ...state.seen };
+    this.follows = followsShared;
+    writeString(keys.followsShared, followsShared ? null : "false");
+    this.batch(() => {
+      for (const part of ["positions", "watched", "marks", "log", "hiddenCards"] as const) this.dirty.add(part);
+      this.recordTitleMarks();
+    });
   }
 
   clear() {
     this.snapshot = { entries: [], updatedAt: 0 };
     this.positions = {};
     this.watched = {};
+    this.marks = {};
+    this.log = [];
+    this.goneRecord = { missingSince: {}, gone: [] };
+    this.hiddenCards = {};
+    this.goneCheckedAt.clear();
+    this.confirming = undefined;
+    this.generation++;
+    // The next account starts as its main profile until profiles say otherwise.
+    this.follows = true;
+    writeString(keys.followsShared, null);
     // Fix Match choices name this account's files and folders.
     this.overrides = noOverrides();
     writeJSON(keys.library, this.snapshot);
-    writeJSON(keys.positions, this.positions);
-    writeJSON(keys.watched, this.watched);
     writeJSON(keys.matchOverrides, this.overrides);
-    this.emit();
+    this.batch(() => {
+      for (const part of ["positions", "watched", "marks", "log", "gone", "hiddenCards"] as const) this.dirty.add(part);
+    });
+  }
+
+  // MARK: Files gone
+
+  /** Ids of files the person holds something of: a position, a watched mark, a removed card. */
+  private heldIDs(): Set<number> {
+    return new Set([...Object.keys(this.positions), ...Object.keys(this.watched), ...Object.keys(this.hiddenCards)].map(Number));
+  }
+
+  /** After an update: put.io's files it said it no longer has that the person holds something of start being
+   * missing (once); a file in the library again isn't missing (nor gone). The walk itself says nothing either way: it
+   * reads only the library's folders and can stop at its cap. */
+  private noteMissing(now: number) {
+    const present = new Set(this.entries.map((e) => e.id));
+    const held = this.heldIDs();
+    const gone = this.goneRecord.gone.filter((id) => !present.has(id));
+    const missing: Record<string, number> = {};
+    for (const [id, since] of Object.entries(this.goneRecord.missingSince)) if (!present.has(Number(id))) missing[id] = since;
+    for (const id of gone) if (held.has(id) && missing[id] === undefined) missing[id] = now;
+    // Remembered while something of the file is held, else a while past when it would have gone.
+    const kept = Object.fromEntries(Object.entries(missing).filter(([id, since]) => held.has(Number(id)) || now - since < REMEMBER_MISSING_MS));
+    const next: GoneRecord = { missingSince: kept, gone };
+    if (JSON.stringify(next) === JSON.stringify(this.goneRecord)) return;
+    this.batch(() => {
+      this.goneRecord = next;
+      this.dirty.add("gone");
+    });
+  }
+
+  /** Up to 12 put.io files the person holds a position or card of, not in the library, not asked today (this page
+   * load): 404 → gone (clock starts); there → clock stops; other errors or 4 s → nothing. True when anything changed. */
+  confirmGone(putio: Pick<PutioClient, "file">, now = Date.now()): Promise<boolean> {
+    this.confirming ??= this.askGone(putio, now).finally(() => { this.confirming = undefined; });
+    return this.confirming;
+  }
+
+  private async askGone(putio: Pick<PutioClient, "file">, now: number): Promise<boolean> {
+    const present = new Set(this.entries.map((e) => e.id));
+    const since = (id: number) => this.goneRecord.missingSince[id];
+    const due = [...this.heldIDs()].filter((id) => {
+      if (!(id >= 0) || present.has(id)) return false;
+      const checked = this.goneCheckedAt.get(id);
+      return checked === undefined || Math.abs(now - checked) >= GONE_CHECK_EVERY_MS;
+    });
+    // Those with no clock yet first, then those closest to being dropped.
+    const asked = due.sort((a, b) => {
+      const x = since(a), y = since(b);
+      if (x === undefined || y === undefined) return x === y ? a - b : x === undefined ? -1 : 1;
+      return x !== y ? x - y : a - b;
+    }).slice(0, GONE_CHECKS_PER_UPDATE);
+    if (!asked.length) return false;
+    const generation = this.generation;
+    const answers = await Promise.all(asked.map(async (id): Promise<[number, "gone" | "there" | "unknown"]> => {
+      try {
+        await withTimeout(GONE_CHECK_TIMEOUT_MS, putio.file(id));
+        return [id, "there"];
+      } catch (error) {
+        return [id, error instanceof PutioError && error.status === 404 ? "gone" : "unknown"];
+      }
+    }));
+    // Signed out meanwhile: these answers aren't about this account's files.
+    if (generation !== this.generation) return false;
+    const missing = { ...this.goneRecord.missingSince };
+    const gone = new Set(this.goneRecord.gone);
+    for (const [id, answer] of answers) {
+      if (answer === "unknown") continue;
+      if (answer === "gone") {
+        gone.add(id);
+        if (missing[id] === undefined) missing[id] = now;
+      } else {
+        gone.delete(id);
+        delete missing[id];
+      }
+      this.goneCheckedAt.set(id, now);
+    }
+    const next: GoneRecord = { missingSince: missing, gone: [...gone].sort((a, b) => a - b) };
+    if (JSON.stringify(next) === JSON.stringify(this.goneRecord)) return false;
+    this.batch(() => {
+      this.goneRecord = next;
+      this.dirty.add("gone");
+    });
+    return true;
+  }
+
+  /** Files missing from the library for 30 days or longer (and not back since). */
+  longGone(now = Date.now()): Set<number> {
+    const present = new Set(this.entries.map((e) => e.id));
+    return new Set(Object.entries(this.goneRecord.missingSince)
+      .filter(([id, since]) => now - since >= FORGET_GONE_AFTER_MS && !present.has(Number(id)))
+      .map(([id]) => Number(id)));
+  }
+
+  /** Drops positions, watched marks and removed cards of files long gone (`longGone`), never a position put.io
+   * wasn't sent yet; and unwatched title marks past 90 days. Watched title marks stay. */
+  pruneLongGone(now = Date.now()): void {
+    const gone = this.longGone(now);
+    this.batch(() => {
+      if (gone.size) {
+        const dropped = (id: number) => gone.has(id) && !this.positions[id]?.pending;
+        const positions = Object.fromEntries(Object.entries(this.positions).filter(([id]) => !dropped(Number(id))));
+        if (Object.keys(positions).length !== Object.keys(this.positions).length) { this.positions = positions; this.dirty.add("positions"); }
+        const watched = Object.fromEntries(Object.entries(this.watched).filter(([id]) => !dropped(Number(id))));
+        if (Object.keys(watched).length !== Object.keys(this.watched).length) { this.watched = watched; this.dirty.add("watched"); }
+        const cards = Object.fromEntries(Object.entries(this.hiddenCards).filter(([id]) => !gone.has(Number(id))));
+        if (Object.keys(cards).length !== Object.keys(this.hiddenCards).length) { this.hiddenCards = cards; this.dirty.add("hiddenCards"); }
+      }
+      const marks = pruneMarks(this.marks, now);
+      if (Object.keys(marks).length !== Object.keys(this.marks).length) { this.marks = marks; this.dirty.add("marks"); }
+    });
   }
 
   // MARK: Refreshing
 
   /** `afterChanges`: put.io just changed (the folder merge), so an update already running doesn't count.
    * `seasonCount` lets a show without the file's season be ruled out (pickShow). */
-  refresh(putio: PutioClient, search: Searcher, scope: LibraryScope = standardScope, options: { afterChanges?: boolean; seasonCount?: SeasonCounter } = {}): Promise<void> {
+  /** Resolves true when put.io was read (false: the library from last time is kept). */
+  refresh(putio: PutioClient, search: Searcher, scope: LibraryScope = standardScope, options: { afterChanges?: boolean; seasonCount?: SeasonCounter } = {}): Promise<boolean> {
     if (options.afterChanges && this.refreshing) return this.refreshing.then(() => this.refresh(putio, search, scope, { seasonCount: options.seasonCount }));
     this.refreshing ??= this.run(putio, search, scope, options.seasonCount).finally(() => {
       this.refreshing = undefined;
@@ -367,7 +798,7 @@ export class LibraryIndex {
     return this.refreshing;
   }
 
-  private async run(putio: PutioClient, search: Searcher, scope: LibraryScope, seasonCount?: SeasonCounter) {
+  private async run(putio: PutioClient, search: Searcher, scope: LibraryScope, seasonCount?: SeasonCounter): Promise<boolean> {
     this.isRefreshing = true;
     const startedAt = Date.now();
     const refreshedBefore = this.snapshot.updatedAt > 0;
@@ -381,7 +812,7 @@ export class LibraryIndex {
     try {
       videos = await this.walk(putio, scope, folders, folderNames);
     } catch {
-      return; // put.io couldn't be read: keep the library from last time.
+      return false; // put.io couldn't be read: keep the library from last time.
     }
     this.progressText = `Matching ${videos.length} videos…`;
     this.emit();
@@ -406,27 +837,24 @@ export class LibraryIndex {
     this.snapshot = { entries: this.withOverrides(entries, folders), updatedAt: Date.now(), scope: scopeSignature(scope), folders, folderNames };
     writeJSON(keys.library, this.snapshot);
     writeJSON(keys.matches, this.matches);
+    this.noteMissing(startedAt);
+    return true;
   }
 
   /** The list's start_from isn't in put.io's API definition, so only a position it does give counts; a missing or 0
-   * value never removes one. Positions are never dropped by a refresh, except old ones of files that are gone. */
+   * value never removes one. Positions are never dropped by a refresh (only files known gone: `pruneLongGone`).
+   * put.io's positions are the main profile's: another profile takes none. */
   private notePositionsFromList(entries: LibraryEntry[], startedAt: number, refreshedBefore: boolean) {
-    const next: Record<number, Position> = { ...this.positions };
-    const marks = { ...this.watched };
-    for (const e of entries) {
-      if (e.startFrom <= 0) continue;
-      const incoming = putioRead(e.startFrom, startedAt, refreshedBefore ? startedAt : undefined);
-      const merged = mergePosition(next[e.id], incoming);
-      const mark = markAfter(marks[e.id], next[e.id], merged, incoming);
-      if (mark === undefined) delete marks[e.id]; else marks[e.id] = mark;
-      next[e.id] = merged;
-    }
-    const present = new Set(entries.map((e) => e.id));
-    const cutoff = Date.now() - KEEP_GONE_POSITIONS_MS;
-    this.positions = Object.fromEntries(Object.entries(next).filter(([id, p]) => present.has(Number(id)) || p.pending || p.at >= cutoff));
-    this.watched = Object.fromEntries(Object.entries(marks).filter(([id, at]) => present.has(Number(id)) || at >= cutoff));
-    writeJSON(keys.positions, this.positions);
-    writeJSON(keys.watched, this.watched);
+    if (!this.follows) return;
+    this.batch(() => {
+      for (const e of entries) {
+        if (e.startFrom <= 0) continue;
+        const incoming = putioRead(e.startFrom, startedAt, refreshedBefore ? startedAt : undefined);
+        const previous = this.positions[e.id];
+        const next = mergePosition(previous, incoming);
+        this.commit(e.id, next, markAfter(this.watched[e.id], previous, next, incoming), { title: e.match });
+      }
+    });
   }
 
   /** Breadth-first through what `scope` covers: the top of put.io (its loose videos and in-scope folders), everything
@@ -594,6 +1022,23 @@ export class LibraryIndex {
 }
 
 export const library = new LibraryIndex();
+
+const fromRecord = (r: WatchProgressRecord): Position => {
+  const p: Position = { seconds: r.seconds, at: r.at, source: r.source, pending: r.pending };
+  if (r.watchedAt !== undefined) p.watchedAt = r.watchedAt;
+  return p;
+};
+
+/** The movie or episode a watch log play was, from what the log knows. */
+const logTitle = (item: WatchLogEntry): TitleRef | undefined =>
+  item.tmdbID !== undefined && item.kind !== undefined ? { tmdbID: item.tmdbID, kind: item.kind, season: item.season, episode: item.episode } : undefined;
+
+/** `work`, or a rejection once `ms` passed. */
+function withTimeout<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timed out")), ms); });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
 
 /** A video's length in whole seconds from put.io's listing; undefined when it hasn't measured it (or says 0). */
 export function videoLength(file: PutioFile): number | undefined {

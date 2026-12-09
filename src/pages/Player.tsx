@@ -16,6 +16,7 @@ import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
 import { notePlaying } from "../lib/nowPlaying";
 import { useSettings } from "../lib/settings";
+import { reachedWatched } from "../lib/watched";
 import { entryItem, useLibrary } from "../state/hooks";
 import { usePutio } from "../state/session";
 
@@ -103,7 +104,7 @@ function PlayerScreen({ id }: { id: number }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   const startAt = from !== null ? Number(from)
-    : entry ? lib.resumeSeconds(entry) : lib.position(id)?.seconds ?? file.data?.start_from ?? 0;
+    : entry ? lib.resumeSeconds(entry) : lib.position(id)?.seconds ?? (lib.followsSharedWatchState ? file.data?.start_from ?? 0 : 0);
   const ready = positionChecked && Boolean(entry || file.data);
   useEffect(() => {
     const el = video.current;
@@ -175,15 +176,18 @@ function PlayerScreen({ id }: { id: number }) {
     const position = Math.floor(el.currentTime);
     if (!force && Math.abs(position - lastSaved.current) < SAVE_EVERY) return;
     lastSaved.current = position;
+    // The play goes into the person's watch log (other devices see it), then the position is kept and sent.
+    lib.notePlay(id, position, el.duration, reachedWatched(position, el.duration));
     void positionSync.save(putio, id, position, el.duration);
-  }, [id, putio]);
+  }, [id, putio, lib]);
 
   // Watched: the end was reached, or the next episode was played (by the button or the countdown).
   const finish = useCallback((el: HTMLVideoElement | null = video.current) => {
     const length = el?.duration && Number.isFinite(el.duration) ? el.duration : undefined;
     if (el) lastSaved.current = Math.floor(el.currentTime);
+    lib.notePlay(id, 0, length, true);
     void positionSync.finish(putio, id, length);
-  }, [id, putio]);
+  }, [id, putio, lib]);
 
   useEffect(() => {
     // Held here: React has let go of the ref by the time this cleanup runs.

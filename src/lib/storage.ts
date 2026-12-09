@@ -53,6 +53,16 @@ export const keys = {
   recentSearches: "pc.search.recent.v1",
   /** The last good search-sources.json read from put.io (lib/sourcesFile.ts). */
   sourcesFile: "pc.sourcesFile.v1",
+  /** The person's seen marks per title (lib/profiles/titleMarks.ts). */
+  titleMarks: "pc.titleMarks.v1",
+  /** The person's plays on every device, newest first (lib/profiles/logs.ts). */
+  watchLog: "pc.watchLog.v1",
+  /** put.io files known to be gone: `{ missingSince: {id: ms}, gone: [id] }` (lib/library.ts). */
+  goneFiles: "pc.goneFiles.v1",
+  /** Continue Watching cards the person removed: file id → what the card showed. */
+  hiddenCards: "pc.hiddenCards.v1",
+  /** "false" while the person isn't the main profile: put.io's positions are neither read nor sent. */
+  followsShared: "pc.library.followsShared.v1",
   /** Wrong PIN tries on this device (lib/kids/kidsPin.ts). */
   kidsPinAttempts: "pc.kids.pinAttempts.v1",
 } as const;

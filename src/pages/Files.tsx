@@ -378,8 +378,8 @@ function Row({ file, selecting, selected, menuOpen, onToggle, onDownload, onMenu
 }
 
 function FileText({ file }: { file: PutioFile }) {
-  // The newest position known here wins over the list's (which put.io doesn't document).
-  const position = library.position(file.id)?.seconds ?? file.start_from ?? 0;
+  // The newest position known here wins over the list's (which put.io doesn't document, and is the main profile's).
+  const position = library.position(file.id)?.seconds ?? (library.followsSharedWatchState ? file.start_from ?? 0 : 0);
   const watched = isVideo(file) && position >= 30 ? ` · ${clock(position)} watched` : "";
   return (
     <span className="file-text">

@@ -1,6 +1,6 @@
 /** When a video counts as watched, and how a position change moves its watched mark. The rules match the native
  * apps, so every device agrees on what's finished. A mark is when it was watched (ms since 1970). */
-import type { Position } from "./positions";
+import { mergePosition, type Position } from "./positions";
 
 /** A position this far in counts as started (Continue Watching, resume). */
 export const STARTED_SECONDS = 30;
@@ -32,4 +32,13 @@ export function markAfter(mark: number | undefined, previous: Position | undefin
   if (incoming.seconds >= STARTED_SECONDS) return mark !== undefined && incoming.at > mark ? undefined : mark;
   if (incoming.seconds === 0 && previous && previous.seconds >= STARTED_SECONDS) return incoming.at;
   return mark;
+}
+
+/** Another device's position and whether it was finished there (`finishedAt`, native's), against this file's
+ * position and mark (native's `WatchProgress.merged`): a peek at a watched file (under 30 s, not finished) changes
+ * nothing; otherwise the newer `at` wins, and its watched state with it. */
+export function mergeOtherDevice(current: Position | undefined, mark: number | undefined, incoming: Position, finishedAt?: number): { position: Position; mark: number | undefined } {
+  if (mark !== undefined && finishedAt === undefined && incoming.seconds < STARTED_SECONDS) return { position: current ?? incoming, mark };
+  const wins = !current || incoming.at > current.at;
+  return { position: mergePosition(current, incoming), mark: wins ? finishedAt : mark };
 }

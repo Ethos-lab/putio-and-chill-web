@@ -1,11 +1,12 @@
 /** Watch positions: one record per file, merged so the newest value wins. The rules match the native apps exactly,
- * so every device settles on the same position. put.io's start-from is the shared copy; a save made here stays
- * pending until put.io has it. */
+ * so every device settles on the same position. put.io's start-from is the shared copy (the main profile's); a save
+ * made here stays pending until put.io has it. Another device's position comes from the profile's file or its watch
+ * log. */
 export interface Position {
   seconds: number;
   /** When this value was known to be true (ms since 1970). */
   at: number;
-  source: "device" | "putio";
+  source: "device" | "putio" | "otherDevice";
   /** When it was last watched anywhere, for Continue Watching's order; undefined when unknown. */
   watchedAt?: number;
   /** Saved here; put.io doesn't have it yet. */
@@ -18,11 +19,15 @@ export const deviceSave = (seconds: number, at: number): Position => ({ seconds,
 /** A position read from put.io; `at` is when the read started. */
 export const putioRead = (seconds: number, at: number, watchedAt?: number): Position => ({ seconds, at, source: "putio", watchedAt, pending: false });
 
+/** Another device's position (a profile file or a watch log play): the newer `at` wins, watchedAt the later. */
+export const otherDevicePosition = (seconds: number, at: number, watchedAt?: number): Position => ({ seconds, at, source: "otherDevice", watchedAt, pending: false });
+
 const latest = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
 
 export function mergePosition(current: Position | undefined, incoming: Position): Position {
   if (!current) return incoming;
   if (incoming.source === "device") return { ...incoming, watchedAt: incoming.at };
+  if (incoming.source === "otherDevice") return { ...(incoming.at > current.at ? incoming : current), watchedAt: latest(current.watchedAt, incoming.watchedAt) };
   // put.io has what we have: it's confirmed.
   if (incoming.seconds === current.seconds) return { ...current, pending: false, at: Math.max(current.at, incoming.at) };
   // put.io hasn't got our newer value yet, or we saved after the read began.

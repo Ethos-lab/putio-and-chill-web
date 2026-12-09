@@ -1,0 +1,54 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { LibraryIndex } from "./library";
+import { PositionSync } from "./positionSync";
+
+beforeEach(() => {
+  const store = new Map<string, string>();
+  globalThis.localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+    clear: () => store.clear(),
+    key: () => null,
+    length: 0,
+  } as Storage;
+});
+
+describe("PositionSync and profiles", () => {
+  function stub() {
+    const calls: string[] = [];
+    return {
+      calls,
+      getStartFrom: async (id: number) => { calls.push(`get ${id}`); return 1200; },
+      setStartFrom: async (id: number, seconds: number) => { calls.push(`set ${id} ${seconds}`); },
+      resetStartFrom: async (id: number) => { calls.push(`reset ${id}`); },
+    };
+  }
+  const heat = { id: 1, name: "Heat.1995.mkv", startFrom: 0, match: { tmdbID: 949, kind: "movie" as const, title: "Heat" } };
+
+  it("the main profile reads and sends put.io's positions", async () => {
+    localStorage.setItem("pc.library.v1", JSON.stringify({ entries: [heat], updatedAt: 1, scope: "standard" }));
+    const index = new LibraryIndex();
+    const putio = stub();
+    const sync = new PositionSync(index, 0);
+    await sync.save(putio, 1, 500, 6000);
+    await sync.check(putio);
+    expect(putio.calls).toEqual(["set 1 500", "get 1"]);
+  });
+
+  it("another profile's positions stay here: check, sends and reads make no put.io calls; finishing marks it here", async () => {
+    localStorage.setItem("pc.library.v1", JSON.stringify({ entries: [heat], updatedAt: 1, scope: "standard" }));
+    const index = new LibraryIndex();
+    index.adoptWatchState({ positions: {}, hiddenCards: {}, log: [], seen: {} }, false);
+    const putio = stub();
+    const sync = new PositionSync(index, 0);
+    await sync.check(putio);
+    await sync.save(putio, 1, 500, 6000);
+    await sync.sendPending(putio);
+    await sync.fetch(putio, 1, 1000);
+    await sync.finish(putio, 1, 6000);
+    expect(putio.calls).toEqual([]);
+    expect(index.isFileWatched(1)).toBe(true);
+    expect(index.pendingPositions()).toEqual([]);
+  });
+});

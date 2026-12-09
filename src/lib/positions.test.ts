@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carriedPosition, deviceSave, mergePosition, putioRead, type Position } from "./positions";
+import { carriedPosition, deviceSave, mergePosition, otherDevicePosition, putioRead, type Position } from "./positions";
 
 describe("mergePosition (newest wins, as in the native apps)", () => {
   const synced = (seconds: number, at: number, watchedAt?: number): Position => ({ seconds, at, source: "device", watchedAt, pending: false });
@@ -32,6 +32,12 @@ describe("mergePosition (newest wins, as in the native apps)", () => {
 
   it("finished elsewhere (0) replaces a synced position", () => {
     expect(mergePosition(synced(300, 20, 20), putioRead(0, 30))).toMatchObject({ seconds: 0, source: "putio" });
+  });
+
+  it("another device's position (a profile file, a watch log play) wins when it's newer, watched at the later time", () => {
+    expect(mergePosition(deviceSave(300, 10), otherDevicePosition(900, 20, 20))).toEqual({ seconds: 900, at: 20, source: "otherDevice", watchedAt: 20, pending: false });
+    expect(mergePosition(deviceSave(300, 30), otherDevicePosition(900, 20, 40))).toEqual({ seconds: 300, at: 30, source: "device", watchedAt: 40, pending: true });
+    expect(mergePosition(undefined, otherDevicePosition(900, 20))).toEqual(otherDevicePosition(900, 20));
   });
 });
 

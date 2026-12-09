@@ -3,6 +3,7 @@ import { PutioError, type PutioClient, type PutioFile } from "../api/putio";
 import { describeVideo, LibraryIndex, type LibraryEntry } from "./library";
 import { includesTopLevelFolder, libraryScope, standardScope } from "./libraryScope";
 import { PositionSync } from "./positionSync";
+import type { WatchLogEntry } from "./profiles/profileFile";
 
 beforeEach(() => {
   const store = new Map<string, string>();
@@ -533,5 +534,273 @@ describe("watch positions across devices", () => {
   it("brings over positions an older build kept in the library cache", () => {
     localStorage.setItem("pc.library.v1", JSON.stringify({ entries: [heat], updatedAt: T - 1000, progress: { 1: 640 } }));
     expect(new LibraryIndex().position(1)).toEqual({ seconds: 640, at: T - 1000, source: "device", pending: false });
+  });
+});
+
+describe("seen per title, other devices' plays, files gone, and only main follows put.io", () => {
+  const T = Date.parse("2027-01-15T08:00:00Z");
+  const DAY = 86_400_000;
+  const at = (ms: number) => vi.setSystemTime(T + ms);
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); at(0); });
+  afterEach(() => vi.useRealTimers());
+
+  const heat = (id: number): LibraryEntry => ({ id, name: `Heat.${id}.mkv`, startFrom: 0, match: { tmdbID: 949, kind: "movie", title: "Heat" } });
+  const ep = (id: number, episode: number): LibraryEntry => ({ id, name: `Breaking.Bad.S01E0${episode}.mkv`, startFrom: 0, match: { tmdbID: 1396, kind: "tv", title: "Breaking Bad", season: 1, episode } });
+  const withLibrary = (entries: LibraryEntry[]) => {
+    localStorage.setItem("pc.library.v1", JSON.stringify({ entries, updatedAt: T, scope: "standard" }));
+    return new LibraryIndex();
+  };
+  const gone = () => JSON.parse(localStorage.getItem("pc.goneFiles.v1") ?? "null") as { missingSince: Record<string, number>; gone: number[] } | null;
+  const logged = (fileID: number, extra: Partial<WatchLogEntry> = {}): WatchLogEntry =>
+    ({ fileID, name: "Breaking.Bad.S01E02.mkv", tmdbID: 1396, kind: "tv", season: 1, episode: 2, title: "Breaking Bad", seconds: 0, at: T, device: "iPhone", watched: true, ...extra });
+  /** put.io's file lookup: 404 for `missing`, there otherwise; records what was asked. */
+  const fileLookups = (missing: number[]) => {
+    const asked: number[] = [];
+    return {
+      asked,
+      file: async (id: number) => {
+        asked.push(id);
+        if (missing.includes(id)) throw new PutioError(404, "File not found");
+        return { id, name: "x.mkv", file_type: "VIDEO" } as PutioFile;
+      },
+    };
+  };
+
+  it("another copy of a watched movie is watched, until it's played again (30 s or more) after the mark", () => {
+    const index = withLibrary([heat(1), heat(2)]);
+    index.noteWatched(1);
+    expect(index.isWatched(2)).toBe(true);
+    expect(index.isFileWatched(2)).toBe(false);
+    at(60_000);
+    index.noteProgress(2, 10);
+    expect(index.isWatched(2)).toBe(true);
+    at(120_000);
+    index.noteProgress(2, 40);
+    expect(index.isWatched(2)).toBe(false);
+    expect(index.titleMarks()["m:949"]).toEqual({ watched: false, at: T + 120_000 });
+  });
+
+  it("a rewatch of the watched file marks its title unwatched at the play's time; the same millisecond too", () => {
+    const index = withLibrary([heat(1)]);
+    index.noteWatched(1);
+    expect(index.titleMarks()["m:949"]).toEqual({ watched: true, at: T });
+    index.noteProgress(1, 40);
+    expect(index.titleMarks()["m:949"]).toEqual({ watched: false, at: T });
+    at(60_000);
+    index.noteWatched(1);
+    at(120_000);
+    index.noteProgress(1, 40);
+    expect(index.titleMarks()["m:949"]).toEqual({ watched: false, at: T + 120_000 });
+  });
+
+  it("a season's watched episodes include one whose file is gone but whose mark is watched", () => {
+    const index = withLibrary([ep(1, 1), ep(2, 2), ep(3, 3)]);
+    index.noteWatched(1);
+    index.noteWatched(2);
+    index.forget([2]);
+    expect(index.hasWatchedMark({ tmdbID: 1396, kind: "tv", season: 1, episode: 2 })).toBe(true);
+    expect(index.hasWatchedMark({ tmdbID: 1396, kind: "tv", season: 1, episode: 3 })).toBe(false);
+    expect([...index.watchedEpisodes(1396, 1)].sort()).toEqual([1, 2]);
+  });
+
+  it("other devices' plays: a watched one marks its title, a newer position wins, a long-gone file's play is ignored", async () => {
+    const index = withLibrary([heat(1)]);
+    index.noteOtherDevices([logged(9)]);
+    expect(index.hasWatchedMark({ tmdbID: 1396, kind: "tv", season: 1, episode: 2 })).toBe(true);
+    expect(index.watchLog().map((e) => e.fileID)).toEqual([9]);
+
+    index.noteProgress(1, 300); // at T
+    index.noteOtherDevices([logged(1, { seconds: 900, at: T + 60_000, watched: false, name: "Heat.1.mkv", tmdbID: 949, kind: "movie" })]);
+    expect(index.position(1)).toMatchObject({ seconds: 900, source: "otherDevice", watchedAt: T + 60_000 });
+    index.noteOtherDevices([logged(1, { seconds: 100, at: T - 60_000, watched: false })]);
+    expect(index.position(1)?.seconds).toBe(900);
+
+    // File 5: a position here, gone from put.io for over 30 days.
+    index.noteProgress(5, 700);
+    index.markSent(5, T);
+    await index.confirmGone(fileLookups([5]));
+    at(31 * DAY);
+    index.pruneLongGone();
+    expect(index.position(5)).toBeUndefined();
+    index.noteOtherDevices([logged(5, { seconds: 700, at: T + 31 * DAY - 1000, watched: false })]);
+    expect(index.position(5)).toBeUndefined();
+  });
+
+  it("a profile copy's positions merge like another device's; its marks by title", () => {
+    const index = withLibrary([ep(1, 2), ep(2, 2)]);
+    index.noteWatched(1);
+    at(2 * DAY);
+    index.noteProgress(1, 600); // A rewatch.
+    index.noteProfileCopy({
+      positions: { 2: { seconds: 0, at: T + DAY, source: "otherDevice", pending: false, finishedAt: T + DAY } },
+      hiddenCards: { 2: 3 },
+      seen: { "e:1396:1:2": { watched: true, at: T + DAY } },
+    });
+    expect(index.titleMarks()["e:1396:1:2"]).toEqual({ watched: false, at: T + 2 * DAY });
+    expect(index.isFileWatched(2)).toBe(true);
+    expect(index.exportWatchState().hiddenCards).toEqual({ 2: 3 });
+    index.noteProfileCopy({ positions: {}, hiddenCards: {}, seen: { "e:1396:1:2": { watched: true, at: T + 3 * DAY } } });
+    expect(index.titleMarks()["e:1396:1:2"]).toEqual({ watched: true, at: T + 3 * DAY });
+  });
+
+  it("confirmGone: a 404 starts the clock, 30 days on the position goes (unless pending), a file still there stops it", async () => {
+    const index = withLibrary([heat(1)]);
+    index.adoptWatchState({ positions: {
+      5: { seconds: 700, at: T, source: "otherDevice", pending: false },
+      6: { seconds: 800, at: T, source: "device", pending: true },
+      7: { seconds: 900, at: T, source: "otherDevice", pending: false },
+    }, hiddenCards: { 5: 1 }, log: [], seen: {} }, true);
+    const putio = fileLookups([5, 6]);
+    expect(await index.confirmGone(putio)).toBe(true);
+    expect(putio.asked.sort()).toEqual([5, 6, 7]);
+    expect(gone()?.missingSince).toEqual({ 5: T, 6: T });
+    expect(index.longGone(T + 29 * DAY)).toEqual(new Set());
+    expect(index.longGone(T + 31 * DAY)).toEqual(new Set([5, 6]));
+    index.pruneLongGone(T + 31 * DAY);
+    expect(index.position(5)).toBeUndefined();
+    expect(index.exportWatchState().hiddenCards).toEqual({});
+    expect(index.position(6)?.seconds).toBe(800); // Not sent to put.io yet: kept.
+    expect(index.position(7)?.seconds).toBe(900);
+    // Back from put.io's trash: there after all.
+    at(2 * DAY);
+    const back = fileLookups([]);
+    expect(await index.confirmGone(back)).toBe(true);
+    expect(back.asked.sort()).toEqual([6, 7]); // Nothing of 5 is held any more.
+    expect(gone()?.missingSince).toEqual({ 5: T });
+    expect(index.longGone(T + 40 * DAY)).toEqual(new Set([5]));
+  });
+
+  it("confirmGone asks put.io about 12 files at most per update, each at most once a day; errors start no clock", async () => {
+    const positions = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [100 + i, { seconds: 700, at: T, source: "otherDevice" as const, pending: false }]));
+    const index = withLibrary([]);
+    index.adoptWatchState({ positions, hiddenCards: {}, log: [], seen: {} }, false);
+    const failing = { asked: [] as number[], file: async (id: number): Promise<PutioFile> => { failing.asked.push(id); throw new Error("offline"); } };
+    expect(await index.confirmGone(failing)).toBe(false);
+    expect(failing.asked).toHaveLength(12);
+    expect(gone()?.missingSince ?? {}).toEqual({});
+    const putio = fileLookups(Array.from({ length: 13 }, (_, i) => 100 + i));
+    await index.confirmGone(putio);
+    expect(putio.asked).toHaveLength(12);
+    at(60_000);
+    await index.confirmGone(putio);
+    expect(putio.asked).toHaveLength(13);
+    at(120_000);
+    await index.confirmGone(putio);
+    expect(putio.asked).toHaveLength(13); // Asked today already.
+    expect(Object.keys(gone()?.missingSince ?? {})).toHaveLength(13);
+    at(DAY + 60_000);
+    await index.confirmGone(putio);
+    expect(putio.asked).toHaveLength(25);
+  });
+
+  it("a file deleted here starts its clock at once", () => {
+    const index = withLibrary([heat(7)]);
+    index.noteProgress(7, 700);
+    at(5000);
+    index.forget([7]);
+    expect(gone()?.missingSince).toEqual({ 7: T + 5000 });
+    expect(index.longGone(T + 5000 + 30 * DAY)).toEqual(new Set([7]));
+  });
+
+  it("a refresh no longer drops a 61-day-old position of a file missing from the library", async () => {
+    const putio = { list: async () => ({ files: [{ id: 1, name: "Heat.1995.mkv", file_type: "VIDEO" }] }) } as unknown as PutioClient;
+    const search = async () => [{ tmdbID: 949, title: "Heat", year: 1995 }];
+    const index = new LibraryIndex();
+    index.noteProgress(8, 700);
+    index.markSent(8, T);
+    index.noteWatched(9);
+    index.markSent(9, T);
+    at(61 * DAY);
+    await index.refresh(putio, search);
+    expect(index.position(8)?.seconds).toBe(700);
+    expect(index.isFileWatched(9)).toBe(true);
+  });
+
+  it("another profile doesn't follow put.io: no list positions, nothing pending, no put.io calls", async () => {
+    const putio = { list: async () => ({ files: [{ id: 1, name: "Heat.1995.mkv", file_type: "VIDEO", start_from: 300 }] }) } as unknown as PutioClient;
+    const search = async () => [{ tmdbID: 949, title: "Heat", year: 1995 }];
+    const index = new LibraryIndex();
+    index.adoptWatchState({ positions: {}, hiddenCards: {}, log: [], seen: {} }, false);
+    expect(index.followsSharedWatchState).toBe(false);
+    expect(new LibraryIndex().followsSharedWatchState).toBe(false); // Remembered.
+    await index.refresh(putio, search);
+    expect(index.position(1)).toBeUndefined();
+    expect(index.resumeSeconds(index.entries[0])).toBe(0);
+    index.noteProgress(1, 400);
+    expect(index.resumeSeconds(index.entries[0])).toBe(400);
+    expect(index.pendingPositions()).toEqual([]);
+    const calls: string[] = [];
+    const stub = {
+      getStartFrom: async (id: number) => { calls.push(`get ${id}`); return 0; },
+      setStartFrom: async (id: number) => { calls.push(`set ${id}`); },
+      resetStartFrom: async (id: number) => { calls.push(`reset ${id}`); },
+    };
+    const sync = new PositionSync(index, 0);
+    await sync.check(stub);
+    await sync.save(stub, 1, 500, 6000);
+    await sync.fetch(stub, 1, 1000);
+    expect(calls).toEqual([]);
+    expect(index.position(1)?.seconds).toBe(500);
+  });
+
+  it("exports the watched mark as finishedAt and takes it back", () => {
+    const index = withLibrary([heat(1), ep(2, 2)]);
+    index.noteWatched(1);
+    index.noteProgress(2, 600);
+    index.notePlay(2, 600, 3000, false);
+    const state = index.exportWatchState();
+    expect(state.positions["1"]).toMatchObject({ seconds: 0, finishedAt: T, pending: true });
+    expect(state.positions["2"].finishedAt).toBeUndefined();
+    expect(state.seen).toEqual({ "m:949": { watched: true, at: T } });
+    expect(state.log).toEqual([{ fileID: 2, name: "Breaking.Bad.S01E02.mkv", tmdbID: 1396, kind: "tv", season: 1, episode: 2, title: "Breaking Bad", seconds: 600, duration: 3000, at: T, device: "Web" }]);
+
+    const other = withLibrary([heat(1), ep(2, 2)]);
+    other.adoptWatchState({ positions: {}, hiddenCards: {}, log: [], seen: {} }, false);
+    expect(other.isWatched(1)).toBe(false);
+    other.adoptWatchState(state, true);
+    expect(other.isFileWatched(1)).toBe(true);
+    expect(other.watchedAt(1)).toBe(T);
+    expect(other.resumeSeconds(other.entries[1])).toBe(600);
+    expect(other.exportWatchState()).toEqual(state);
+  });
+
+  it("a profile file from before marks: its watched files mark their titles when adopted", () => {
+    const index = withLibrary([ep(1, 2)]);
+    index.adoptWatchState({ positions: { 1: { seconds: 0, at: T, source: "otherDevice", pending: false, finishedAt: T + 5 } }, hiddenCards: {}, log: [], seen: {} }, false);
+    expect(index.titleMarks()).toEqual({ "e:1396:1:2": { watched: true, at: T + 5 } });
+  });
+
+  it("a play's log entry: watched at the end, a peek at a watched file isn't logged", () => {
+    const index = withLibrary([heat(1)]);
+    index.notePlay(1, 2000, 6000.7, true);
+    expect(index.watchLog()).toEqual([{ fileID: 1, name: "Heat.1.mkv", tmdbID: 949, kind: "movie", title: "Heat", seconds: 0, duration: 6000, at: T, device: "Web", watched: true }]);
+    index.noteWatched(1);
+    at(1000);
+    index.notePlay(1, 10, 6000, false);
+    expect(index.watchLog()[0].at).toBe(T);
+  });
+
+  it("recordTitleMarks: finished files mark their titles after an update", () => {
+    localStorage.setItem("pc.watched.v1", JSON.stringify({ 2: T + 7 }));
+    const index = withLibrary([ep(2, 2)]);
+    expect(index.titleMarks()).toEqual({});
+    index.recordTitleMarks();
+    expect(index.titleMarks()).toEqual({ "e:1396:1:2": { watched: true, at: T + 7 } });
+  });
+
+  it("signing out forgets the marks, the log, the gone files and the cards", async () => {
+    const index = withLibrary([heat(1)]);
+    index.noteWatched(1);
+    index.noteOtherDevices([logged(9)]);
+    index.noteProgress(5, 700);
+    await index.confirmGone(fileLookups([5]));
+    index.adoptWatchState({ ...index.exportWatchState(), hiddenCards: { 5: 1 } }, false);
+    index.clear();
+    for (const key of ["pc.titleMarks.v1", "pc.watchLog.v1", "pc.goneFiles.v1", "pc.hiddenCards.v1"]) {
+      expect(JSON.parse(localStorage.getItem(key) ?? "null")).toEqual(key === "pc.goneFiles.v1" ? { missingSince: {}, gone: [] } : key === "pc.watchLog.v1" ? [] : {});
+    }
+    expect(index.followsSharedWatchState).toBe(true);
+    expect(index.titleMarks()).toEqual({});
+    expect(index.watchLog()).toEqual([]);
   });
 });

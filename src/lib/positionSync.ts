@@ -1,5 +1,6 @@
 /** Keeps watch positions in step with put.io without reading the whole library: saves go out (and wait, pending,
- * when put.io can't be reached), and positions from other devices are read when the app comes to the front. */
+ * when put.io can't be reached), and positions from other devices are read when the app comes to the front.
+ * put.io's positions are the main profile's: for another profile nothing is read or sent (saves are kept here). */
 import { PutioError, type PutioClient } from "../api/putio";
 import { library, type LibraryIndex } from "./library";
 import { reachedWatched } from "./watched";
@@ -45,12 +46,14 @@ export class PositionSync {
   }
 
   sendPending(putio: StartFromClient): Promise<void> {
+    if (!this.lib.followsSharedWatchState) return Promise.resolve();
     return Promise.all(this.lib.pendingPositions().map((id) => this.send(putio, id))).then(() => {});
   }
 
   /** Sends saves still waiting, then (at most every 30 s) reads put.io's positions for the files most likely to
    * have moved on another device. A file that fails or takes too long is skipped until the next check. */
   async check(putio: StartFromClient): Promise<void> {
+    if (!this.lib.followsSharedWatchState) return;
     const due = Date.now() - this.lastCheck >= CHECK_EVERY_MS;
     if (due) this.lastCheck = Date.now();
     await this.sendPending(putio);
@@ -63,8 +66,10 @@ export class PositionSync {
     await Promise.all(Array.from({ length: CHECK_PARALLEL }, worker));
   }
 
-  /** put.io's position for one file, merged in (newest wins). Rejects when it can't be read in time. */
+  /** put.io's position for one file, merged in (newest wins). Rejects when it can't be read in time. Another
+   * profile's positions are only ever here: nothing is asked. */
   async fetch(putio: StartFromClient, fileID: number, timeoutMs: number): Promise<void> {
+    if (!this.lib.followsSharedWatchState) return;
     const readAt = Date.now();
     const seconds = await withTimeout(timeoutMs, (signal) => putio.getStartFrom(fileID, signal));
     this.lib.notePutioPosition(fileID, seconds, readAt);

@@ -145,6 +145,8 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
     document.getElementById(`episode-${askedEpisode}`)?.scrollIntoView({ block: "center" });
   }, [askedEpisode, asked, season, episodes.data]);
   const inSeason = lib.matching(item.tmdbID, season);
+  // Seen per episode: a copy here watched, or its watched mark when its file is gone.
+  const seen = lib.watchedEpisodes(item.tmdbID, season);
   // One rule for every season: each aired episode is in put.io. The shown season's episode list says what aired
   // (another's when loaded before), else TMDB's last aired episode and the season's episode count.
   const queryClient = useQueryClient();
@@ -209,22 +211,21 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
         const files = inSeason.filter((f) => f.match?.episode === ep.number);
         return (
           <EpisodeRow key={ep.number} detail={detail} season={season} episode={ep} isBest={best > 0 && ep.rating === best}
-            files={files} mark={markOf(ep.number, files)} onVersions={onVersions} />
+            files={files} done={seen.has(ep.number)} mark={markOf(ep.number, files)} onVersions={onVersions} />
         );
       })}
     </section>
   );
 }
 
-function EpisodeRow({ detail, season, episode, files, isBest, mark, onVersions }: {
-  detail: TitleDetail; season: number; episode: Episode; files: LibraryEntry[]; isBest: boolean; mark?: MarkState; onVersions: (t: GetTarget) => void;
+function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVersions }: {
+  detail: TitleDetail; season: number; episode: Episode; files: LibraryEntry[]; isBest: boolean; done: boolean; mark?: MarkState; onVersions: (t: GetTarget) => void;
 }) {
   const lib = useLibrary();
   const get = useGetAndWatch();
   const [menu, setMenu] = useState(false);
   const watched = [...files].sort((a, b) => lib.resumeSeconds(b) - lib.resumeSeconds(a))[0];
   const estimate = episode.runtimeMinutes ? episode.runtimeMinutes * 60 : undefined;
-  const done = files.some((f) => lib.isWatched(f.id));
   const fraction = watched ? lib.watchedFraction(watched, estimate) ?? (done ? 1 : undefined) : undefined;
   const remaining = watched ? lib.remainingSeconds(watched, estimate) : undefined;
   const resume = watched ? lib.resumeSeconds(watched) : 0;

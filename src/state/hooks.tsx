@@ -53,9 +53,19 @@ export const catalogSeasonCount = (tmdbID: number) => tmdb.seasonCount(tmdbID);
 export const catalogSeasonEpisodes = (tmdbID: number, season: number): Promise<number | undefined> =>
   tmdb.detail("tv", tmdbID).then((d) => d.seasons.find((s) => s.number === season)?.episodeCount || undefined);
 
-/** `afterChanges`: put.io just changed, so a refresh already running (which may have read the old state) doesn't count. */
-export function refreshLibrary(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, afterChanges = false) {
-  return library.refresh(putio, catalogSearch, libraryScope(loadSettings()), { afterChanges, seasonCount: catalogSeasonCount });
+/** `afterChanges`: put.io just changed, so a refresh already running (which may have read the old state) doesn't count.
+ * Once put.io was read: finished files mark their titles, put.io is asked about files the person holds something of
+ * that the library doesn't have (lib/library.ts `confirmGone`), and those gone 30 days are dropped. Those checks
+ * don't hold up the returned promise. */
+export function refreshLibrary(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, afterChanges = false): Promise<void> {
+  const refreshed = library.refresh(putio, catalogSearch, libraryScope(loadSettings()), { afterChanges, seasonCount: catalogSeasonCount });
+  void refreshed.then(async (read) => {
+    if (!read) return;
+    library.recordTitleMarks();
+    await library.confirmGone(putio);
+    library.pruneLongGone();
+  }).catch(() => {}); // The returned promise reports a failed update.
+  return refreshed.then(() => {});
 }
 
 /** Settles finished season and episode downloads the app sent, each once (lib/seasonPack.ts): packs go into the
