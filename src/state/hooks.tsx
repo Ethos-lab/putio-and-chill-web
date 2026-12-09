@@ -43,6 +43,9 @@ function everyMinute(check: () => void) {
 /** How the library looks files up on TMDB (also Fix Match's Match Automatically). */
 export const catalogSearch = (kind: MediaKind, title: string, year?: number) => tmdb.searchKind(kind, title, year);
 export const catalogSeasonCount = (tmdbID: number) => tmdb.seasonCount(tmdbID);
+/** How many episodes a show's season has (TMDB); undefined when unknown. Sizes Smart Get's limit for a season pack. */
+export const catalogSeasonEpisodes = (tmdbID: number, season: number): Promise<number | undefined> =>
+  tmdb.detail("tv", tmdbID).then((d) => d.seasons.find((s) => s.number === season)?.episodeCount || undefined);
 
 /** `afterChanges`: put.io just changed, so a refresh already running (which may have read the old state) doesn't count. */
 export function refreshLibrary(putio: NonNullable<ReturnType<typeof useSession>["putio"]>, afterChanges = false) {

@@ -55,6 +55,19 @@ describe("LibraryIndex", () => {
     expect(index.continueWatching().map((e) => e.id)).toEqual([2, 1]);
   });
 
+  it("records every episode of a finished season pack for the show it was sent for", async () => {
+    const packTree: Record<number, PutioFile[]> = {
+      0: [{ id: 9, name: "TV Series", file_type: "FOLDER" }],
+      9: [{ id: 10, name: "Severance.S02.1080p", file_type: "FOLDER", parent_id: 9 }],
+      10: [file(2, "Severance.S02E04.1080p.mkv", { parent_id: 10 }), file(3, "E05.mkv", { parent_id: 10 })],
+    };
+    const index = new LibraryIndex();
+    await index.refresh({ list: async (id: number) => ({ files: packTree[id] ?? [] }) } as unknown as PutioClient, async () => []);
+    expect(index.matching(777)).toHaveLength(0);
+    index.recordPack({ id: 10, name: "Severance.S02.1080p" }, { tmdbID: 777, title: "Severance" });
+    expect(index.matching(777, 2).map((e) => e.match?.episode).sort()).toEqual([4, 5]);
+  });
+
   it("uses put.io's length for videos started outside this app", async () => {
     const started = { list: async () => ({ files: [file(1, "Extremely.Wicked.2019.mkv", { start_from: 6000, video_metadata: { duration: 6420.4 } })] }) } as unknown as PutioClient;
     const index = new LibraryIndex();

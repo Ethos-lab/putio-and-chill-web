@@ -11,6 +11,7 @@ import { explain, userMessage, type NoMatchReason } from "./getReasons";
 import type { GetTarget } from "./releaseQuery";
 import { isDiscImage, type ReleaseRejection } from "./releaseSafety";
 import { readJSON, writeJSON } from "./storage";
+import { bytes } from "./format";
 
 /** The preferred quality with the most seeders; else the nearest lower one; else the nearest higher one; unknown
  * quality last. Never a camera recording, never one bigger than the size cap (unknown sizes are allowed), never a
@@ -132,12 +133,59 @@ export async function sendToPutio(
   return transfer;
 }
 
-/** A season pack offered for an episode that's missing or weak (Task 7 produces these; nothing is sent with one). */
+/** Fewer seeders than this and an episode may never finish: its season is searched too. */
+export const WEAK_SEEDERS = 5;
+/** How many times the episode's seeders a pack needs to be worth offering the whole season. */
+export const PACK_SEEDER_FACTOR = 3;
+
+/** No usable episode, or the best has fewer than `WEAK_SEEDERS` (unknown counts as none). */
+export const isWeak = (episode: Release | undefined) => (episode?.seeders ?? 0) < WEAK_SEEDERS;
+
+/** The Smart Get rule for a whole season: the size limit is per episode, so it's multiplied by the season's episode
+ * count; with the count unknown, packs have no limit. */
+export function packRule(rule: SmartGetRule, seasonEpisodes: number | undefined): SmartGetRule {
+  return { ...rule, maxSizeGB: rule.maxSizeGB !== null && seasonEpisodes && seasonEpisodes > 0 ? rule.maxSizeGB * seasonEpisodes : null };
+}
+
+/** Pure: given the episode pick (or none) and the season search, what to do. A healthy episode is kept; otherwise the
+ * pack Smart Get picks is offered when there's no episode or it has at least `PACK_SEEDER_FACTOR`× its seeders. */
+export function seasonDecision(episode: Release | undefined, packs: Release[], rule: SmartGetRule, seasonEpisodes: number | undefined):
+  | { kind: "episode"; release: Release } | { kind: "offer"; pack: Release } | { kind: "none" } {
+  if (episode && !isWeak(episode)) return { kind: "episode", release: episode };
+  const pack = pickRelease(packs, packRule(rule, seasonEpisodes));
+  if (pack && (!episode || (pack.seeders ?? 0) >= PACK_SEEDER_FACTOR * Math.max(episode.seeders ?? 0, 1))) return { kind: "offer", pack };
+  return episode ? { kind: "episode", release: episode } : { kind: "none" };
+}
+
+/** What a send records for a download: the title, and the season and episode it was asked for (a pack sent for one
+ * episode keeps the episode, so Continue Watching and next-up find it). */
+export type GetTargetForSend = Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "addedAt">;
+
+/** The send half: one release to put.io for the target. The page asks to make room first (MakeRoom.tsx). */
+export function sendRelease(putio: PutioClient, release: Release, target: GetTargetForSend): Promise<PutioTransfer> {
+  return sendToPutio(putio, release, target);
+}
+
+/** A season pack offered for an episode that's missing or weak; nothing is sent with one. `packEpisodes` is the
+ * season's episode count from TMDB, when known. */
 export interface SeasonOffer { pack: Release; episode?: Release; season: number; episodeNumber: number; packEpisodes?: number }
+
+/** "Episode 1 isn't available. Download all of Season 1 instead? (12.4 GB · 180 seeders)", or, for a weak one,
+ * "Episode 1 has only 2 seeders and may not finish. …". */
+export function seasonQuestionText(offer: SeasonOffer): string {
+  const { pack, episode, season, episodeNumber } = offer;
+  const seeders = episode?.seeders ?? 0;
+  const lead = episode
+    ? `Episode ${episodeNumber} has only ${seeders} ${seeders === 1 ? "seeder" : "seeders"} and may not finish.`
+    : `Episode ${episodeNumber} isn't available.`;
+  const detail = [pack.sizeBytes !== undefined ? bytes(pack.sizeBytes) : "", pack.seeders !== undefined ? `${pack.seeders} seeders` : ""].filter(Boolean).join(" · ");
+  return `${lead} Download all of Season ${season} instead?${detail ? ` (${detail})` : ""}`;
+}
 
 export type SmartGetResult =
   | { kind: "sent"; release: Release; transfer: PutioTransfer }
-  | { kind: "noMatch"; reason: NoMatchReason }
+  /** `seasonChecked`: an episode whose season was searched too, with nothing better. */
+  | { kind: "noMatch"; reason: NoMatchReason; seasonChecked?: boolean }
   | { kind: "seasonOffer"; offer: SeasonOffer }
   | { kind: "failed"; message: string };
 
@@ -151,10 +199,33 @@ export interface SmartGetDeps {
   check: (release: Release) => Promise<ReleaseRejection | undefined>;
   /** Sends one release to put.io for the target. */
   send: (release: Release) => Promise<PutioTransfer>;
+  /** The episode's season's episode count (TMDB), for the pack's size limit; asked only when the season is searched. */
+  seasonEpisodes?: () => Promise<number | undefined>;
 }
 
+/** The checked pick from a finished search, and why there's none. */
+async function pickFrom(snapshot: ReleaseSnapshot & { asked: number }, rule: SmartGetRule, deps: SmartGetDeps): Promise<{ release?: Release; reason: NoMatchReason }> {
+  const failed = snapshot.failures.map((f) => deps.sourceName(f.source));
+  const hidden = snapshot.hidden ?? 0;
+  let rejected = 0;
+  const release = await pickCheckedRelease(snapshot.releases, rule, async (r) => {
+    const rejection = await deps.check(r);
+    if (rejection) rejected += 1;
+    return rejection;
+  });
+  if (!snapshot.releases.length && !hidden) {
+    return { release, reason: failed.length >= snapshot.asked ? { kind: "sourcesDidNotAnswer", names: failed } : { kind: "nothingFound", failed } };
+  }
+  const counts = explain(snapshot.releases, rule, hidden);
+  return { release, reason: { kind: "noneUsable", ...counts, fake: counts.fake + rejected, failed } };
+}
+
+const isEpisode = (t: GetTarget): t is GetTarget & { season: number; episode: number } =>
+  !t.text && t.item.kind === "tv" && t.season !== undefined && t.episode !== undefined;
+
 /** Searches, picks with the Smart Get rule, and sends; or says why nothing was sent. Failed sources are named only
- * when nothing usable came back. */
+ * when nothing usable came back. For an episode that's missing or weak, its season is searched too, and a better pack
+ * comes back as a `seasonOffer` (nothing sent) for the page to ask about. */
 export async function smartGet(target: GetTarget, deps: SmartGetDeps): Promise<SmartGetResult> {
   let snapshot: ReleaseSnapshot & { asked: number };
   try {
@@ -162,26 +233,27 @@ export async function smartGet(target: GetTarget, deps: SmartGetDeps): Promise<S
   } catch (error) {
     return { kind: "failed", message: userMessage(error) };
   }
-  const failed = snapshot.failures.map((f) => deps.sourceName(f.source));
-  const hidden = snapshot.hidden ?? 0;
   if (snapshot.asked === 0) return { kind: "noMatch", reason: { kind: "noSources" } };
-  let rejected = 0;
-  const best = await pickCheckedRelease(snapshot.releases, deps.rule, async (r) => {
-    const rejection = await deps.check(r);
-    if (rejection) rejected += 1;
-    return rejection;
-  });
-  if (best) {
+  const found = await pickFrom(snapshot, deps.rule, deps);
+  let seasonChecked = false;
+  if (isEpisode(target) && isWeak(found.release)) {
+    const season = await deps.search({ ...target, episode: undefined }).catch(() => undefined);
+    if (season && season.asked > 0) {
+      seasonChecked = true;
+      const episodes = await deps.seasonEpisodes?.().catch(() => undefined);
+      const pack = (await pickFrom(season, packRule(deps.rule, episodes), deps)).release;
+      const decision = seasonDecision(found.release, pack ? [pack] : [], deps.rule, episodes);
+      if (decision.kind === "offer") {
+        return { kind: "seasonOffer", offer: { pack: decision.pack, episode: found.release, season: target.season, episodeNumber: target.episode, packEpisodes: episodes } };
+      }
+    }
+  }
+  if (found.release) {
     try {
-      return { kind: "sent", release: best, transfer: await deps.send(best) };
+      return { kind: "sent", release: found.release, transfer: await deps.send(found.release) };
     } catch (error) {
       return { kind: "failed", message: userMessage(error) };
     }
   }
-  if (!snapshot.releases.length && !hidden) {
-    const reason: NoMatchReason = failed.length >= snapshot.asked ? { kind: "sourcesDidNotAnswer", names: failed } : { kind: "nothingFound", failed };
-    return { kind: "noMatch", reason };
-  }
-  const counts = explain(snapshot.releases, deps.rule, hidden);
-  return { kind: "noMatch", reason: { kind: "noneUsable", ...counts, fake: counts.fake + rejected, failed } };
+  return seasonChecked ? { kind: "noMatch", reason: found.reason, seasonChecked } : { kind: "noMatch", reason: found.reason };
 }

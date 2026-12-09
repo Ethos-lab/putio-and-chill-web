@@ -14,11 +14,12 @@ import { loadSettings, qualityName, useSettings } from "../lib/settings";
 import { badReleases, isBlocked } from "../lib/badReleases";
 import { sourcesStatus, sourcesVersionHeader, useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { reasonMessage, userMessage } from "../lib/getReasons";
-import { displayPath, sendToPutio, smartGet } from "../lib/smartGet";
-import { useToast } from "../state/hooks";
+import { displayPath, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
+import { catalogSeasonEpisodes, useToast } from "../state/hooks";
 import { useSession } from "../state/session";
 import { CloseIcon } from "./Icons";
 import { askToMakeRoom, NotEnoughSpace, roomOffer } from "./MakeRoom";
+import { askSeasonQuestion } from "./SeasonQuestion";
 import "../styles/versions.css";
 
 export type { GetTarget } from "../lib/releaseQuery";
@@ -36,6 +37,10 @@ async function withIMDbID(target: GetTarget): Promise<GetTarget> {
 /** What a reason names: "S02E05", "Season 2", the title (or the typed text). */
 const whatFor = (t: GetTarget) =>
   t.text ? t.text : t.episode !== undefined && t.season !== undefined ? `S${String(t.season).padStart(2, "0")}E${String(t.episode).padStart(2, "0")}` : t.season !== undefined ? `Season ${t.season}` : t.item.title;
+
+/** What a send records: a season pack sent for an episode keeps the episode's target. */
+const forSend = ({ item, season, episode }: GetTarget): GetTargetForSend =>
+  ({ tmdbID: item.tmdbID, kind: item.kind, title: item.title, season, episode, posterPath: item.posterPath, backdropPath: item.backdropPath });
 
 const label = (t: GetTarget) => (t.episode !== undefined ? `S${t.season} E${t.episode}` : t.season !== undefined ? `Season ${t.season}` : t.item.title);
 
@@ -91,7 +96,7 @@ export function useGetAndWatch() {
   async function place(target: GetTarget, release: Release): Promise<{ transfer: PutioTransfer; note?: string }> {
     if (!putio) throw new Error("Sign in to put.io first.");
     const { item, season, episode } = target;
-    const transfer = () => sendToPutio(putio, release, { tmdbID: item.tmdbID, kind: item.kind, title: item.title, season, episode, posterPath: item.posterPath, backdropPath: item.backdropPath });
+    const transfer = () => sendRelease(putio, release, forSend(target));
     const offer = await roomOffer(putio, release.sizeBytes, { title: item.title, kind: item.kind, tmdbID: target.text ? 0 : item.tmdbID, season, episode }).catch(() => undefined);
     if (!offer) return { transfer: await transfer() };
     let sent: PutioTransfer | undefined;
@@ -102,7 +107,9 @@ export function useGetAndWatch() {
 
   const sentMessage = (target: GetTarget, release: Release) => {
     const where = target.text ? "" : ` → ${displayPath(loadSettings(), target.item.kind, target.item.title, target.season)}`;
-    return `Sending ${label(target)} to put.io (${resolutionLabel(release.parsed.resolution) || "unknown quality"})${where}`;
+    // A season pack sent for one episode.
+    const what = target.episode !== undefined && release.parsed.episode === undefined ? `Season ${target.season}` : label(target);
+    return `Sending ${what} to put.io (${resolutionLabel(release.parsed.resolution) || "unknown quality"})${where}`;
   };
 
   /** Versions' send: toasts the result or put.io's own words, and rethrows so the row can try again. */
@@ -127,6 +134,8 @@ export function useGetAndWatch() {
     const current = loadSettings();
     if (!current.oneTapGet) { openVersions(target, deps); return; }
     if (!enabledProviders(current, sourcesStatus(), fetcher).length) { toast(noProvidersMessage(hasSources(sourcesStatus()))); return; }
+    // A pack offered for a missing or weak episode, asked about once Getting… is over.
+    let offer: SeasonOffer | undefined;
     setBusy(true);
     try {
       const blocked = badReleases();
@@ -137,6 +146,7 @@ export function useGetAndWatch() {
         search: (t) => search(t),
         sourceName: (id) => sourceName(sourcesStatus(), id),
         rule: current.smartGet,
+        seasonEpisodes: () => (target.season !== undefined ? catalogSeasonEpisodes(target.item.tmdbID, target.season) : Promise.resolve(undefined)),
         check: async (r) => (isBlocked(r, blocked) ? { kind: "knownBad" } : fileRejection(r, reader)),
         send: async (release) => {
           try {
@@ -151,13 +161,20 @@ export function useGetAndWatch() {
       });
       if (result.kind === "sent") toast(note ?? sentMessage(target, result.release));
       else if (result.kind === "failed") { if (!declined) toast(result.message); }
-      else if (result.kind === "noMatch") {
-        toast(reasonMessage(result.reason, whatFor(target), { limitGB: current.smartGet.maxSizeGB }));
+      else if (result.kind === "seasonOffer") offer = result.offer;
+      else {
+        toast(reasonMessage(result.reason, whatFor(target), { limitGB: current.smartGet.maxSizeGB, seasonChecked: result.seasonChecked }));
         if (result.reason.kind !== "noSources") openVersions(target, deps);
       }
     } finally {
       setBusy(false);
     }
+    if (!offer) return;
+    // Nothing was sent: ask. Either download uses the episode's target, so the episode plays once it's in.
+    const answer = await askSeasonQuestion(offer, target.item.title);
+    const release = answer === "season" ? offer.pack : answer === "episode" ? offer.episode : undefined;
+    if (answer === "choose") openVersions(target, deps);
+    else if (release) await send(target, release).catch(() => {});
   }
 
   return { busy, getBest, releases, search, send, canGet, cantGet, deps };
@@ -185,6 +202,10 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
   const settings = useSettings();
   const sources = useSearchSources();
   const [snapshot, setSnapshot] = useState<ReleaseSnapshot>({ releases: [], failures: [], pending: [] });
+  // An episode's season is searched alongside: its packs go under Whole season, and send for the episode.
+  const forEpisode = !target.text && target.season !== undefined && target.episode !== undefined;
+  const [packs, setPacks] = useState<Release[]>([]);
+  const [packsDone, setPacksDone] = useState(!forEpisode);
   // Known once the search ends (a movie's IMDb id may be looked up first).
   const [query, setQuery] = useState<ReleaseQuery>();
   const [started, setStarted] = useState(false);
@@ -199,6 +220,11 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
     deps.search(target, (s) => { setStarted(true); setSnapshot(s); }, controller.signal)
       .then((result) => setQuery(result.query))
       .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Search failed."); });
+    if (forEpisode) {
+      deps.search({ ...target, episode: undefined }, (s) => setPacks(s.releases), controller.signal)
+        .then((result) => setPacks(result.releases), () => {})
+        .finally(() => { if (!controller.signal.aborted) setPacksDone(true); });
+    }
     return () => controller.abort();
     // One search per opened dialog.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -211,19 +237,21 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const everything = useMemo(() => [...snapshot.releases, ...packs], [snapshot.releases, packs]);
   const resolutions = useMemo(() => {
-    const found = new Set<number>(snapshot.releases.map((r) => r.parsed.resolution).filter((r) => r > 0));
+    const found = new Set<number>(everything.map((r) => r.parsed.resolution).filter((r) => r > 0));
     if (resolution !== null) found.add(resolution);
     return [...found].sort((a, b) => b - a);
-  }, [snapshot.releases, resolution]);
-  const count = (r: number) => snapshot.releases.filter((x) => x.parsed.resolution === r).length;
-  const rows = useMemo(
-    () => sortReleases(resolution === null ? snapshot.releases : snapshot.releases.filter((r) => r.parsed.resolution === resolution), sort),
-    [snapshot.releases, resolution, sort],
-  );
+  }, [everything, resolution]);
+  const count = (r: number) => everything.filter((x) => x.parsed.resolution === r).length;
+  const shown = (list: Release[]) => sortReleases(resolution === null ? list : list.filter((r) => r.parsed.resolution === resolution), sort);
+  const rows = shown(snapshot.releases);
+  const packRows = shown(packs);
 
   const searching = !error && (!started || snapshot.pending.length > 0 || Boolean(snapshot.checkingFiles));
-  const allFailed = !searching && !snapshot.releases.length && snapshot.failures.length > 0;
+  const allFailed = !searching && !everything.length && snapshot.failures.length > 0;
+  // "No versions" only once both the episode and its season came back empty.
+  const nothing = !searching && packsDone && !error && !allFailed && !everything.length;
   const heading = target.text ? `“${target.text}”` : target.episode !== undefined ? `${target.item.title} · S${target.season} E${target.episode}` : target.season !== undefined ? `${target.item.title} · Season ${target.season}` : target.item.title;
 
   async function get(release: Release) {
@@ -235,6 +263,32 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
       setSending(undefined);
     }
   }
+
+  const row = (r: Release) => {
+    const key = releaseKey(r);
+    return (
+      <li key={key}>
+        <div className="version-main">
+          <div className="version-tags">
+            {resolutionLabel(r.parsed.resolution) && <span className="tag tag-strong">{resolutionLabel(r.parsed.resolution)}</span>}
+            {r.parsed.source && <span className="tag">{r.parsed.source}</span>}
+            {r.parsed.codec && <span className="tag">{r.parsed.codec}</span>}
+            {r.parsed.hdr.map((h) => <span key={h} className="tag">{h}</span>)}
+            {r.parsed.audio && <span className="tag">{r.parsed.audio}</span>}
+          </div>
+          <div className="version-name">{r.name}</div>
+          <div className="version-meta small">
+            {r.sizeBytes !== undefined && <span>{bytes(r.sizeBytes)}</span>}
+            {r.seeders !== undefined && <span className={r.seeders > 0 ? "version-seeders" : "version-dead"}>{r.seeders} seeders</span>}
+            {r.sources.map((s) => <span key={s} className="version-source">{s}</span>)}
+          </div>
+        </div>
+        <button type="button" className="pill pill-primary pill-small" disabled={sending !== undefined} aria-label={`Get ${r.name}`} onClick={() => void get(r)}>
+          {sending === key ? "Sending…" : "Get"}
+        </button>
+      </li>
+    );
+  };
 
   const settingsLink = (page: string, text: string) => (
     <a href={`/settings?page=${page}`} onClick={(e) => { e.preventDefault(); onClose(); deps.openSettings(page); }}>{text}</a>
@@ -253,7 +307,7 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
 
         <div className="versions-controls">
           <div className="chips versions-chips" role="group" aria-label="Quality">
-            <button type="button" className="chip" aria-pressed={resolution === null} onClick={() => setResolution(null)}>All{snapshot.releases.length ? ` · ${snapshot.releases.length}` : ""}</button>
+            <button type="button" className="chip" aria-pressed={resolution === null} onClick={() => setResolution(null)}>All{everything.length ? ` · ${everything.length}` : ""}</button>
             {resolutions.map((r) => (
               <button key={r} type="button" className="chip" aria-pressed={resolution === r} onClick={() => setResolution(r)}>{qualityName(r)} · {count(r)}</button>
             ))}
@@ -268,44 +322,25 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
 
         <div className="versions-status muted small" role="status" aria-live="polite">
           {searching && <span>{snapshot.checkingFiles ? "Checking files…" : `Searching ${snapshot.pending.length ? snapshot.pending.map((id) => sourceName(sources, id)).join(", ") : "every source"}…`}</span>}
+          {!searching && !error && !packsDone && <span>Searching for the whole season… </span>}
           {!searching && (snapshot.hidden ?? 0) > 0 && <span>{snapshot.hidden === 1 ? "1 version that looks fake is hidden." : `${snapshot.hidden} versions that look fake are hidden.`} </span>}
           {!searching && snapshot.failures.length > 0 && !allFailed && <span>{snapshot.failures.map((f) => f.message).join(" ")}</span>}
         </div>
 
         {error && <p className="error-text">{error} {settingsLink("sources", "Open Settings")}</p>}
         {allFailed && <p className="error-text">{snapshot.failures.map((f) => f.message).join(" ")} {settingsLink("sources", "Check sources")}</p>}
-        {!searching && !error && !allFailed && !snapshot.releases.length && <p className="muted">{noVersionsMessage(query)}</p>}
-        {!searching && resolution !== null && snapshot.releases.length > 0 && !rows.length && (
+        {nothing && <p className="muted">{noVersionsMessage(query)}</p>}
+        {!searching && resolution !== null && everything.length > 0 && !rows.length && !packRows.length && (
           <p className="muted">None in {qualityName(resolution)} yet. <button type="button" className="link-button" onClick={() => setResolution(null)}>Show all</button></p>
         )}
 
-        <ul className="versions">
-          {rows.map((r) => {
-            const key = releaseKey(r);
-            return (
-              <li key={key}>
-                <div className="version-main">
-                  <div className="version-tags">
-                    {resolutionLabel(r.parsed.resolution) && <span className="tag tag-strong">{resolutionLabel(r.parsed.resolution)}</span>}
-                    {r.parsed.source && <span className="tag">{r.parsed.source}</span>}
-                    {r.parsed.codec && <span className="tag">{r.parsed.codec}</span>}
-                    {r.parsed.hdr.map((h) => <span key={h} className="tag">{h}</span>)}
-                    {r.parsed.audio && <span className="tag">{r.parsed.audio}</span>}
-                  </div>
-                  <div className="version-name">{r.name}</div>
-                  <div className="version-meta small">
-                    {r.sizeBytes !== undefined && <span>{bytes(r.sizeBytes)}</span>}
-                    {r.seeders !== undefined && <span className={r.seeders > 0 ? "version-seeders" : "version-dead"}>{r.seeders} seeders</span>}
-                    {r.sources.map((s) => <span key={s} className="version-source">{s}</span>)}
-                  </div>
-                </div>
-                <button type="button" className="pill pill-primary pill-small" disabled={sending !== undefined} aria-label={`Get ${r.name}`} onClick={() => void get(r)}>
-                  {sending === key ? "Sending…" : "Get"}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <ul className="versions">{rows.map(row)}</ul>
+        {packRows.length > 0 && (
+          <>
+            <h3 className="versions-section">Whole season</h3>
+            <ul className="versions" aria-label={`Whole season ${target.season}`}>{packRows.map(row)}</ul>
+          </>
+        )}
       </div>
     </div>
   );

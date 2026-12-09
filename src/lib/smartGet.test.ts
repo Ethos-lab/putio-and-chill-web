@@ -5,7 +5,7 @@ import type { Release } from "../api/sources/types";
 import { parseReleaseName } from "./releaseName";
 import { defaultSettings, withoutOldFolderPicks } from "./settings";
 import type { GetTarget } from "./releaseQuery";
-import { destination, displayPath, ensureFolder, folderName, folderPath, pickRelease, smartGet, type SmartGetDeps } from "./smartGet";
+import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pickRelease, seasonDecision, seasonQuestionText, smartGet, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
 
 const GB = 1_000_000_000;
 const release = (name: string, seeders: number | undefined, sizeBytes?: number): Release => ({ name, link: name, seeders, sizeBytes, sources: ["test"], parsed: parseReleaseName(name) });
@@ -146,5 +146,119 @@ describe("smartGet", () => {
     const result = await smartGet(target, base(async () => snap([release("X.2024.1080p.WEB", 5)]), { send: async () => { throw new PutioError(400, "put.io 400"); } }));
     expect(result.kind).toBe("failed");
     expect(JSON.stringify(result)).not.toContain("400");
+  });
+});
+
+describe("seasonDecision", () => {
+  const ep = (seeders: number) => release("Old.Show.S01E01.720p.HDTV", seeders, 1 * GB);
+  const pack = (seeders: number, gb = 8) => release("Old.Show.S01.720p.HDTV", seeders, gb * GB);
+
+  it("uses the native thresholds", () => {
+    expect(WEAK_SEEDERS).toBe(5);
+    expect(PACK_SEEDER_FACTOR).toBe(3);
+  });
+
+  it("offers a healthy pack when the episode is missing", () => {
+    expect(seasonDecision(undefined, [pack(180, 12)], rule(720, 10), 10)).toEqual({ kind: "offer", pack: pack(180, 12) });
+  });
+
+  it("offers the pack for a weak episode when it has at least 3× the seeders", () => {
+    expect(seasonDecision(ep(2), [pack(7)], rule(720, 10), 10)).toMatchObject({ kind: "offer", pack: { seeders: 7 } });
+    expect(seasonDecision(ep(2), [pack(6)], rule(720, 10), 10)).toMatchObject({ kind: "offer" });
+  });
+
+  it("keeps the weak episode when the pack isn't much better", () => {
+    expect(seasonDecision(ep(2), [pack(4)], rule(720, 10), 10)).toEqual({ kind: "episode", release: ep(2) });
+  });
+
+  it("keeps a healthy episode whatever the pack", () => {
+    expect(seasonDecision(ep(9), [pack(900)], rule(720, 10), 10)).toEqual({ kind: "episode", release: ep(9) });
+  });
+
+  it("multiplies the size cap by the season's episodes", () => {
+    expect(seasonDecision(undefined, [pack(50, 95)], rule(720, 10), 10)).toMatchObject({ kind: "offer" });
+    expect(seasonDecision(undefined, [pack(50, 120)], rule(720, 10), 10)).toEqual({ kind: "none" });
+    expect(seasonDecision(undefined, [pack(50, 95)], rule(720, 10), 8)).toEqual({ kind: "none" });
+  });
+
+  it("has no pack cap when the episode count is unknown", () => {
+    expect(seasonDecision(undefined, [pack(50, 200)], rule(720, 10), undefined)).toMatchObject({ kind: "offer" });
+  });
+
+  it("is none when there's neither", () => {
+    expect(seasonDecision(undefined, [], rule(720, 10), 10)).toEqual({ kind: "none" });
+  });
+});
+
+describe("smartGet for an episode", () => {
+  const sent: Release[] = [];
+  const target = { item: { tmdbID: 9, kind: "tv", title: "Old Show" }, season: 1, episode: 1 } as GetTarget;
+  const snap = (releases: Release[]) => ({ releases, failures: [], pending: [], asked: 2 });
+  const deps = (episode: Release[], season: Release[], extra: Partial<SmartGetDeps> = {}) => {
+    const asked: GetTarget[] = [];
+    const d: SmartGetDeps = {
+      search: async (t) => { asked.push(t); return snap(t.episode !== undefined ? episode : season); },
+      sourceName: (id) => id, rule: rule(720, 10), check: async () => undefined,
+      send: async (r) => { sent.push(r); return { id: 8 } as PutioTransfer; },
+      seasonEpisodes: async () => 10, ...extra,
+    };
+    return { d, asked };
+  };
+  beforeEach(() => { sent.length = 0; });
+
+  it("never looks at the season for a healthy episode", async () => {
+    const good = release("Old.Show.S01E01.720p.WEB", 9, GB);
+    const { d, asked } = deps([good], [release("Old.Show.S01.720p.WEB", 900, 8 * GB)]);
+    expect(await smartGet(target, d)).toMatchObject({ kind: "sent", release: good });
+    expect(asked).toHaveLength(1);
+  });
+
+  it("offers the season for a missing episode and sends nothing", async () => {
+    const pack = release("Old.Show.S01.1080p.WEB", 180, 12 * GB);
+    const { d, asked } = deps([], [pack]);
+    expect(await smartGet(target, d)).toEqual({ kind: "seasonOffer", offer: { pack, episode: undefined, season: 1, episodeNumber: 1, packEpisodes: 10 } });
+    expect(asked.map((t) => t.episode)).toEqual([1, undefined]);
+    expect(asked[1].season).toBe(1);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("offers a much better pack for a weak episode", async () => {
+    const weak = release("Old.Show.S01E01.720p.HDTV", 2, GB);
+    const pack = release("Old.Show.S01.720p.HDTV", 9, 8 * GB);
+    expect(await smartGet(target, deps([weak], [pack]).d)).toMatchObject({ kind: "seasonOffer", offer: { pack, episode: weak } });
+  });
+
+  it("sends the weak episode when the pack isn't much better", async () => {
+    const weak = release("Old.Show.S01E01.720p.HDTV", 2, GB);
+    expect(await smartGet(target, deps([weak], [release("Old.Show.S01.720p.HDTV", 4, 8 * GB)]).d)).toMatchObject({ kind: "sent", release: weak });
+    expect(sent).toEqual([weak]);
+  });
+
+  it("says the season was checked when neither is usable", async () => {
+    const result = await smartGet(target, deps([], [release("Old.Show.S01.2160p.WEB", 180, 120 * GB)]).d);
+    expect(result).toEqual({ kind: "noMatch", reason: { kind: "nothingFound", failed: [] }, seasonChecked: true });
+  });
+
+  it("checks the pack's files like any winner", async () => {
+    const pack = release("Old.Show.S01.720p.HDTV", 90, 8 * GB);
+    const result = await smartGet(target, deps([], [pack], { check: async (r) => (r === pack ? { kind: "knownBad" } : undefined) }).d);
+    expect(result).toMatchObject({ kind: "noMatch", seasonChecked: true });
+  });
+
+  it("allows any pack size when the episode count is unknown", async () => {
+    const pack = release("Old.Show.S01.2160p.WEB", 180, 200 * GB);
+    expect(await smartGet(target, deps([], [pack], { seasonEpisodes: async () => undefined }).d)).toMatchObject({ kind: "seasonOffer", offer: { pack } });
+  });
+});
+
+describe("seasonQuestionText", () => {
+  const pack = release("Old.Show.S01.1080p.WEB", 180, 12_400_000_000);
+  it("words a missing episode as the spec", () => {
+    expect(seasonQuestionText({ pack, season: 1, episodeNumber: 1 })).toBe("Episode 1 isn't available. Download all of Season 1 instead? (12.4 GB · 180 seeders)");
+  });
+  it("words a weak episode as the spec", () => {
+    expect(seasonQuestionText({ pack, episode: release("Old.Show.S01E01.720p", 2), season: 1, episodeNumber: 1 }))
+      .toBe("Episode 1 has only 2 seeders and may not finish. Download all of Season 1 instead? (12.4 GB · 180 seeders)");
+    expect(seasonQuestionText({ pack, episode: release("Old.Show.S01E01.720p", 1), season: 1, episodeNumber: 1 })).toContain("only 1 seeder and");
   });
 });

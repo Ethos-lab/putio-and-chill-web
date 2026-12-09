@@ -536,6 +536,12 @@ export class LibraryIndex {
     this.saveEntries(this.withOverrides(this.entries));
   }
 
+  /** A finished season pack the app sent for a show: every video in its folder is that show (each episode from its
+   * name), whatever automatic matching would make of the pack's name. Kept like a Fix Match choice. */
+  recordPack(folder: { id: number; name: string }, show: { tmdbID: number; title: string; posterPath?: string | null; backdropPath?: string | null }) {
+    this.fixMatch({ kind: "folder", id: folder.id, name: folder.name }, { tmdbID: show.tmdbID, mediaType: "tv", title: show.title, posterPath: show.posterPath, backdropPath: show.backdropPath });
+  }
+
   /** Match Automatically: forgets every choice covering these files (their own, any folder above them, their name)
    * and the folder's own, then matches every library file that lost its choice like a new one (its old automatic
    * verdict is what Fix Match was correcting). Returns how many files went back to automatic matching. */
