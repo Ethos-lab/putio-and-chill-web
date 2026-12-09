@@ -1,8 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useNavigate } from "react-router-dom";
 import { enabledProviders, hasSources, releaseKey, searchReleases, sortReleases, sourceName, type ReleaseSnapshot, type ReleaseSort } from "../api/sources";
 import { fileListReader, fileRejection } from "../api/sources/fileLists";
+import { normalizeHash } from "../api/sources/magnet";
 import { proxyFetcher, type RecipeFetcher } from "../api/sources/recipes/fetcher";
 import type { Release, ReleaseQuery } from "../api/sources/types";
 import type { PutioTransfer } from "../api/putio";
@@ -15,8 +17,11 @@ import { badReleases, isBlocked } from "../lib/badReleases";
 import { sourcesStatus, sourcesVersionHeader, useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { reasonMessage, userMessage } from "../lib/getReasons";
 import { displayPath, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
+import { hashOf, isDone, isRunning, markFor, type MarkState } from "../lib/transfers";
 import { catalogSeasonEpisodes, useToast } from "../state/hooks";
 import { useSession } from "../state/session";
+import { useTransfers } from "../state/transfers";
+import { DownloadMark } from "./DownloadMark";
 import { CloseIcon } from "./Icons";
 import { askToMakeRoom, NotEnoughSpace, roomOffer } from "./MakeRoom";
 import { askSeasonQuestion } from "./SeasonQuestion";
@@ -62,6 +67,7 @@ interface VersionsDeps {
 export function useGetAndWatch() {
   const { putio, putioToken } = useSession();
   const toast = useToast();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const settings = useSettings();
   const status = useSearchSources();
@@ -96,7 +102,8 @@ export function useGetAndWatch() {
   async function place(target: GetTarget, release: Release): Promise<{ transfer: PutioTransfer; note?: string }> {
     if (!putio) throw new Error("Sign in to put.io first.");
     const { item, season, episode } = target;
-    const transfer = () => sendRelease(putio, release, forSend(target));
+    // Sent: the transfer watcher reads put.io now (and every 5 s while it runs), so the marks show it.
+    const transfer = () => sendRelease(putio, release, forSend(target)).then((t) => { void queryClient.invalidateQueries({ queryKey: ["transfers"] }); return t; });
     const offer = await roomOffer(putio, release.sizeBytes, { title: item.title, kind: item.kind, tmdbID: target.text ? 0 : item.tmdbID, season, episode }).catch(() => undefined);
     if (!offer) return { transfer: await transfer() };
     let sent: PutioTransfer | undefined;
@@ -215,6 +222,13 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
   const [sort, setSort] = useState<ReleaseSort>("seeders");
   const [sending, setSending] = useState<string>();
   const closeButton = useRef<HTMLButtonElement>(null);
+  // A version put.io already has (by hash): finished gets the check, downloading the clock.
+  const { byHash, stalled } = useTransfers();
+  const markOf = (r: Release): MarkState | undefined => {
+    const hash = normalizeHash(r.infoHash) ?? hashOf(r.link);
+    const t = hash ? byHash.get(hash) : undefined;
+    return t && (isDone(t) || isRunning(t)) ? markFor(t, stalled.has(t.id)) : undefined;
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -267,6 +281,7 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
 
   const row = (r: Release) => {
     const key = releaseKey(r);
+    const mark = markOf(r);
     return (
       <li key={key}>
         <div className="version-main">
@@ -284,6 +299,8 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
             {r.sources.map((s) => <span key={s} className="version-source">{s}</span>)}
           </div>
         </div>
+        {mark?.kind === "ready" && <span className="in-putio small"><DownloadMark state={mark} /><span aria-hidden="true">In put.io</span></span>}
+        {mark?.kind === "downloading" && <DownloadMark state={mark} withText />}
         <button type="button" className="pill pill-primary pill-small" disabled={sending !== undefined} aria-label={`Get ${r.name}`} onClick={() => void get(r)}>
           {sending === key ? "Sending…" : "Get"}
         </button>

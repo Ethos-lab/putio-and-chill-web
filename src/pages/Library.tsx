@@ -1,5 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { image } from "../api/tmdb";
 import type { PutioTransfer } from "../api/putio";
@@ -9,16 +9,18 @@ import { FixMatchDialog } from "../components/FixMatch";
 import { retryMakingRoom } from "../components/MakeRoom";
 import { CloseIcon, FolderIcon, MoreIcon, PlayIcon, RefreshIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
-import { bytes, speed } from "../lib/format";
+import { bytes } from "../lib/format";
 import type { LibraryEntry } from "../lib/library";
 import { entriesRequest, type FixMatchRequest } from "../lib/matchOverrides";
 import { badReleases } from "../lib/badReleases";
-import { fakeMessage, isFakeTransfer, reviewFinishedDownload } from "../lib/fakeDownloads";
+import { fakeMessage, isFakeTransfer } from "../lib/fakeDownloads";
 import { isOutOfSpace } from "../lib/makeRoom";
 import { settledPacks } from "../lib/seasonPack";
 import { pendingTransfers, savePendingTransfers, type PendingTransfer } from "../lib/smartGet";
-import { refreshLibrary, settlePacks, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
+import { isDone, isFailed, statusText } from "../lib/transfers";
+import { refreshLibrary, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
 import { usePutio } from "../state/session";
+import { useTransfers } from "../state/transfers";
 
 type Filter = "all" | "movie" | "tv" | "other";
 
@@ -142,68 +144,18 @@ function ago(time: number) {
   return hours < 24 ? `${hours} h ago` : new Date(time).toLocaleDateString();
 }
 
-const isDone = (t: PutioTransfer) => t.status === "COMPLETED" || t.status === "SEEDING";
-const isFailed = (t: PutioTransfer) => t.status === "ERROR";
-
-/** Everything on its way to put.io (what Get & Watch sent first), live; finished ones play. */
+/** Everything on its way to put.io (what Get & Watch sent first), live; finished ones play. The app-wide watcher
+ * (state/transfers.tsx) reads put.io, looks finished downloads through and settles season packs. */
 function Transfers() {
   const putio = usePutio();
   const toast = useToast();
   const client = useQueryClient();
-  const transfers = useQuery({ queryKey: ["transfers"], queryFn: () => putio.transfers(), refetchInterval: 5000 });
-  const pending = pendingTransfers();
-  const finished = useRef(new Set<number>());
-  // Finished downloads the app sent are looked through once: a fake (a program, or no video) is removed.
-  const doneSince = useRef(new Map<number, number>());
-  const reviewing = useRef(new Set<number>());
-  const reviewed = useRef(new Set<number>());
-  // Reviewed and not fake: season and episode downloads among them are settled (once each, kept across loads).
-  const genuine = useRef(new Set<number>());
-  const [reviews, setReviews] = useState(0);
-  const [, setFakesFound] = useState(0);
+  const transfers = useTransfers();
+  const { pending, stalled } = transfers;
   const bad = badReleases();
 
-  // A transfer that finishes adds files: read the library again (once per transfer).
-  useEffect(() => {
-    const done = (transfers.data ?? []).filter(isDone).map((t) => t.id).filter((id) => !finished.current.has(id));
-    if (!done.length) return;
-    const first = finished.current.size === 0;
-    done.forEach((id) => finished.current.add(id));
-    if (!first) void refreshLibrary(putio);
-  }, [transfers.data, putio]);
-
-  useEffect(() => {
-    for (const t of (transfers.data ?? []).filter(isDone)) {
-      const p = pending.find((x) => x.transferID === t.id);
-      if (!p || reviewed.current.has(t.id) || reviewing.current.has(t.id) || isFakeTransfer(t, p, bad)) continue;
-      if (!doneSince.current.has(t.id)) doneSince.current.set(t.id, Date.now());
-      reviewing.current.add(t.id);
-      void reviewFinishedDownload(putio, t, p, doneSince.current.get(t.id)!).then((result) => {
-        reviewing.current.delete(t.id);
-        if (result === "wait") return;
-        reviewed.current.add(t.id);
-        if (result === "ok") { genuine.current.add(t.id); setReviews((n) => n + 1); }
-        if (result === "fake") {
-          toast(fakeMessage);
-          setFakesFound((n) => n + 1);
-          void refreshLibrary(putio);
-        }
-      });
-    }
-    // `pending` and `bad` are read fresh from storage each render; the poll drives this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transfers.data, putio]);
-
-  useEffect(() => {
-    const items = (transfers.data ?? []).filter((t) => genuine.current.has(t.id))
-      .flatMap((t) => { const p = pending.find((x) => x.transferID === t.id); return p ? [{ transfer: t, pending: p }] : []; });
-    if (items.length) void settlePacks(putio, items, toast).then((n) => { if (n) setReviews((x) => x + 1); });
-    // `pending` is read fresh from storage each render; reviews and every poll (a failed read tries again) drive this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transfers.dataUpdatedAt, reviews, putio]);
-
   const packs = settledPacks();
-  const shown = (transfers.data ?? []).filter((t) => !isDone(t) || pending.some((p) => p.transferID === t.id)).slice(0, 12);
+  const shown = transfers.live.filter((t) => !isDone(t) || pending.some((p) => p.transferID === t.id)).slice(0, 12);
   if (!shown.length) return null;
 
   /** put.io stopped it for lack of space: make room (asking first), then retry it. */
@@ -237,7 +189,7 @@ function Transfers() {
           const label = p ? `${p.title}${p.episode !== undefined ? ` · S${p.season} E${p.episode}` : p.season !== undefined ? ` · Season ${p.season}` : ""}` : t.name ?? "Transfer";
           const pack = packs[t.id];
           const missing = done && pack?.kind === "missing" ? pack.message : undefined;
-          const status = fake ? fakeMessage : missing ?? (done ? "Ready to watch" : isFailed(t) ? t.error_message || "Didn't download" : [`${t.percent_done ?? 0}%`, speed(t.down_speed)].filter(Boolean).join(" · "));
+          const status = fake ? fakeMessage : missing ?? (done ? "Ready to watch" : isFailed(t) ? t.error_message || "Didn't download" : statusText(t, stalled.has(t.id)));
           return (
             <div key={t.id} className="transfer">
               {p?.posterPath ? <img src={image(p.posterPath, "w185")} alt="" /> : <div className="transfer-fallback" />}

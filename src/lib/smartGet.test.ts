@@ -5,7 +5,8 @@ import type { Release } from "../api/sources/types";
 import { parseReleaseName } from "./releaseName";
 import { defaultSettings, withoutOldFolderPicks } from "./settings";
 import type { GetTarget } from "./releaseQuery";
-import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pickRelease, seasonDecision, seasonQuestionText, smartGet, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
+import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pendingTransfers, pickRelease, seasonDecision, seasonQuestionText, sendToPutio, smartGet, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
+import type { PutioClient } from "../api/putio";
 
 const GB = 1_000_000_000;
 const release = (name: string, seeders: number | undefined, sizeBytes?: number): Release => ({ name, link: name, seeders, sizeBytes, sources: ["test"], parsed: parseReleaseName(name) });
@@ -260,5 +261,31 @@ describe("seasonQuestionText", () => {
     expect(seasonQuestionText({ pack, episode: release("Old.Show.S01E01.720p", 2), season: 1, episodeNumber: 1 }))
       .toBe("Episode 1 has only 2 seeders and may not finish. Download all of Season 1 instead? (12.4 GB · 180 seeders)");
     expect(seasonQuestionText({ pack, episode: release("Old.Show.S01E01.720p", 1), season: 1, episodeNumber: 1 })).toContain("only 1 seeder and");
+  });
+});
+
+describe("sendToPutio", () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    globalThis.localStorage = {
+      getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k), clear: () => store.clear(), key: () => null, length: 0,
+    } as Storage;
+  });
+  const putio = (id: number) => ({
+    list: async () => ({ files: [] }), createFolder: async (name: string) => ({ id: name.length, name, file_type: "FOLDER" }),
+    addTransfer: async () => ({ id }),
+  }) as unknown as PutioClient;
+  const folders = { moviesFolder: null, tvFolder: null, seasonFolders: true };
+  const target = { tmdbID: 7, kind: "tv" as const, title: "Show", season: 3 };
+
+  it("keeps the info-hash of the magnet link sent, for the marks", async () => {
+    const hash = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a";
+    await sendToPutio(putio(11), { ...release("Show.S03.1080p", 9), link: `magnet:?xt=urn:btih:${hash.toUpperCase()}&dn=x` }, target, folders);
+    expect(pendingTransfers()[0]).toMatchObject({ transferID: 11, infoHash: hash });
+  });
+  it("falls back to the release's own hash for a link that isn't a magnet", async () => {
+    await sendToPutio(putio(12), { ...release("Show.S03.1080p", 9), link: "https://example.com/x.torrent", infoHash: "abc" }, target, folders);
+    expect(pendingTransfers()[0]).toMatchObject({ transferID: 12, infoHash: "abc" });
   });
 });

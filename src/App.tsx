@@ -16,6 +16,7 @@ import { SignIn } from "./pages/SignIn";
 import { Title } from "./pages/Title";
 import { MyListProvider, ToastProvider, useAccount, useOldFolderMerge, usePositionChecks } from "./state/hooks";
 import { SessionProvider, useSession } from "./state/session";
+import { TransfersProvider } from "./state/transfers";
 
 // The player brings hls.js: loaded only when something plays.
 const Player = lazy(() => import("./pages/Player").then((m) => ({ default: m.Player })));
@@ -60,9 +61,11 @@ export function App() {
       <SessionProvider>
         <MyListProvider>
           <ToastProvider>
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-              <Routed />
-            </BrowserRouter>
+            <TransfersProvider>
+              <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <Routed />
+              </BrowserRouter>
+            </TransfersProvider>
           </ToastProvider>
         </MyListProvider>
       </SessionProvider>

@@ -16,6 +16,13 @@ export const PlayIcon = (p: Props) => <Icon fill="currentColor" {...p}><path d="
 export const PauseIcon = (p: Props) => <Icon fill="currentColor" {...p}><rect x="6" y="4.5" width="4" height="15" rx="1" /><rect x="14" y="4.5" width="4" height="15" rx="1" /></Icon>;
 export const PlusIcon = (p: Props) => <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>;
 export const CheckIcon = (p: Props) => <Icon strokeWidth={2.6} {...p}><path d="M5 12l5 5L20 7" /></Icon>;
+/** Filled marks (DownloadMark): a dark glyph on a disc of the current color. */
+const Disc = ({ children, ...p }: Props) => (
+  <Icon {...p}><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" /><g stroke="#07070b" strokeWidth={2.4}>{children}</g></Icon>
+);
+export const CheckCircleIcon = (p: Props) => <Disc {...p}><path d="M7.5 12.2l3 3 6-6.2" /></Disc>;
+export const ClockIcon = (p: Props) => <Disc {...p}><path d="M12 7v5.2l3.2 2" /></Disc>;
+export const AlertCircleIcon = (p: Props) => <Disc {...p}><path d="M12 7v6M12 16.6v.2" /></Disc>;
 export const InfoIcon = (p: Props) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></Icon>;
 export const ChevronLeft = (p: Props) => <Icon strokeWidth={2.4} {...p}><path d="M15 5l-7 7 7 7" /></Icon>;
 export const ChevronRight = (p: Props) => <Icon strokeWidth={2.4} {...p}><path d="M9 5l7 7-7 7" /></Icon>;

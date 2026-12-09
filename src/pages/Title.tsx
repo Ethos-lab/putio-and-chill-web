@@ -3,13 +3,19 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { image, tmdb, type Episode, type MediaKind, type TitleDetail } from "../api/tmdb";
 import { playPath, WatchedBar, WatchedChip } from "../components/Cards";
+import { DownloadMark } from "../components/DownloadMark";
 import { useGetAndWatch, VersionsDialog, type GetTarget } from "../components/GetAndWatch";
 import { CheckIcon, CloudDown, InfoIcon, LayersIcon, MoreIcon, PlayIcon, PlusIcon, TrailerIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
 import { left as leftLabel, runtime } from "../lib/format";
+import { badReleases } from "../lib/badReleases";
+import { isFakeTransfer } from "../lib/fakeDownloads";
 import type { LibraryEntry } from "../lib/library";
+import { settledPacks } from "../lib/seasonPack";
+import { episodeMark, markFor, seasonMark, seasonTransfer, statusText, transferFor, type MarkState } from "../lib/transfers";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList } from "../state/hooks";
+import { useTransfers } from "../state/transfers";
 import { CatalogShelf } from "./Home";
 // Cast & Crew links share the person page's styles.
 import "../styles/person.css";
@@ -143,6 +149,35 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
   const haveAll = aired.length > 0 && aired.every((e) => inSeason.some((f) => f.match?.episode === e.number));
   const best = Math.max(...(episodes.data ?? []).map((e) => e.rating ?? 0));
   const target: GetTarget = { item, imdbID: detail.imdbID, season };
+  // Marks: where each season and episode is with put.io.
+  const { live, pending, stalled } = useTransfers();
+  const packs = settledPacks();
+  const bad = badReleases();
+  // The season shown: every aired episode in put.io; another: as many episodes as TMDB lists.
+  const wholeSeason = (n: number) => {
+    if (n === season) return haveAll;
+    const count = detail.seasons.find((s) => s.number === n)?.episodeCount ?? 0;
+    return count > 0 && new Set(lib.matching(item.tmdbID, n).flatMap((f) => (f.match?.episode !== undefined ? [f.match.episode] : []))).size >= count;
+  };
+  const seasonMarks = new Map(detail.seasons.map((s) => [s.number, seasonMark(pending, live, item.tmdbID, s.number, wholeSeason(s.number), stalled)]));
+  const optionText = (n: number, name: string) => {
+    const mark = seasonMarks.get(n);
+    if (!mark) return name;
+    return `${name} · ${mark.text ?? (mark.state.kind === "ready" ? "In put.io" : "Downloading")}`;
+  };
+  const selectedMark = seasonMarks.get(season);
+  const getting = detail.seasons.flatMap((s) => {
+    const t = seasonTransfer(pending, live, item.tmdbID, s.number);
+    return t ? [{ number: s.number, transfer: t }] : [];
+  });
+  const markOf = (episode: number, files: LibraryEntry[]): MarkState | undefined => {
+    const t = transferFor(pending, live, item.tmdbID, season, episode);
+    const p = t && pending.find((x) => x.transferID === t.id);
+    return episodeMark(t, {
+      inPutio: files.length > 0, stalled: t ? stalled.has(t.id) : false,
+      fake: t ? isFakeTransfer(t, p, bad) : false, packMissing: t ? packs[t.id]?.kind === "missing" : false,
+    });
+  };
 
   return (
     <section className="episodes" aria-labelledby="season-heading">
@@ -150,8 +185,9 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
         <h2 id="season-heading" className="season-select">
           <label className="visually-hidden" htmlFor="season">Season</label>
           <select id="season" value={season} onChange={(e) => setSeason(Number(e.target.value))}>
-            {detail.seasons.map((s) => <option key={s.number} value={s.number}>{s.name}</option>)}
+            {detail.seasons.map((s) => <option key={s.number} value={s.number}>{optionText(s.number, s.name)}</option>)}
           </select>
+          {selectedMark && <DownloadMark state={selectedMark.state} label={selectedMark.state.kind === "downloading" && !selectedMark.text ? "Episodes downloading" : undefined} />}
         </h2>
         {!haveAll && (
           <div className="actions">
@@ -160,17 +196,25 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
           </div>
         )}
       </div>
-      {episodes.isLoading && <p className="muted">Loading episodes…</p>}
-      {(episodes.data ?? []).map((ep) => (
-        <EpisodeRow key={ep.number} detail={detail} season={season} episode={ep} isBest={best > 0 && ep.rating === best}
-          files={inSeason.filter((f) => f.match?.episode === ep.number)} onVersions={onVersions} />
+      {getting.map(({ number, transfer }) => (
+        <p key={number} className="season-getting small">
+          <DownloadMark state={markFor(transfer, stalled.has(transfer.id))} />Getting Season {number} · {statusText(transfer, stalled.has(transfer.id))}
+        </p>
       ))}
+      {episodes.isLoading && <p className="muted">Loading episodes…</p>}
+      {(episodes.data ?? []).map((ep) => {
+        const files = inSeason.filter((f) => f.match?.episode === ep.number);
+        return (
+          <EpisodeRow key={ep.number} detail={detail} season={season} episode={ep} isBest={best > 0 && ep.rating === best}
+            files={files} mark={markOf(ep.number, files)} onVersions={onVersions} />
+        );
+      })}
     </section>
   );
 }
 
-function EpisodeRow({ detail, season, episode, files, isBest, onVersions }: {
-  detail: TitleDetail; season: number; episode: Episode; files: LibraryEntry[]; isBest: boolean; onVersions: (t: GetTarget) => void;
+function EpisodeRow({ detail, season, episode, files, isBest, mark, onVersions }: {
+  detail: TitleDetail; season: number; episode: Episode; files: LibraryEntry[]; isBest: boolean; mark?: MarkState; onVersions: (t: GetTarget) => void;
 }) {
   const lib = useLibrary();
   const get = useGetAndWatch();
@@ -195,7 +239,7 @@ function EpisodeRow({ detail, season, episode, files, isBest, onVersions }: {
         {fraction !== undefined && <WatchedBar fraction={fraction} />}
       </div>
       <div className="episode-text">
-        <div className="episode-title">{episode.number}. {episode.name}</div>
+        <div className="episode-title">{episode.number}. {episode.name} <DownloadMark state={mark} withText /></div>
         <div className="meta-row small">
           {episode.rating ? <span className="strong">★ {episode.rating.toFixed(1)}</span> : null}
           {runtime(episode.runtimeMinutes) && <span className="muted">{runtime(episode.runtimeMinutes)}</span>}

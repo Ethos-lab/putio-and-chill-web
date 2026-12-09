@@ -104,6 +104,12 @@ h2 { font-size: 21px; font-weight: 600; }
 /* Badges */
 .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; color: rgba(255, 255, 255, 0.82); }
 .in-putio { display: inline-flex; align-items: center; gap: 5px; color: var(--good); font-weight: 600; }
+/* DownloadMark: where something is with put.io. */
+.download-mark { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; vertical-align: middle; white-space: nowrap; }
+.download-mark svg { flex: none; }
+.mark-ready { color: var(--good); }
+.mark-downloading { color: var(--okay); }
+.mark-failed { color: var(--poor); }
 .badge-tmdb, .badge-imdb { padding: 2px 7px; border-radius: 5px; font-weight: 800; font-size: 12px; text-decoration: none; }
 .badge-tmdb { background: var(--tmdb); color: #0d253f; }
 .badge-imdb { background: var(--imdb); color: #000; }
@@ -162,6 +168,8 @@ h2 { font-size: 21px; font-weight: 600; }
 .episodes-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .season-select select { appearance: none; background: none; border: none; font-size: 24px; font-weight: 600; padding: 4px 28px 4px 0; cursor: pointer; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'><path d='M6 9l6 6 6-6'/></svg>"); background-repeat: no-repeat; background-position: right center; }
 .season-select option { background: #1b1b22; font-size: 16px; }
+.season-select { display: inline-flex; align-items: center; gap: 8px; }
+.season-getting { display: flex; align-items: center; gap: 6px; margin: -4px 0 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 .episode { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; padding: 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.07); }
 .episode-still { flex: none; width: 220px; display: flex; flex-direction: column; gap: 6px; }
 .still { position: relative; width: 220px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #1d2430; }

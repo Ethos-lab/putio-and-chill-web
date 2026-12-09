@@ -12,6 +12,7 @@ import type { GetTarget } from "./releaseQuery";
 import { isDiscImage, type ReleaseRejection } from "./releaseSafety";
 import { readJSON, writeJSON } from "./storage";
 import { bytes } from "./format";
+import { hashOf } from "./transfers";
 
 /** The preferred quality with the most seeders; else the nearest lower one; else the nearest higher one; unknown
  * quality last. Never a camera recording, never one bigger than the size cap (unknown sizes are allowed), never a
@@ -104,6 +105,8 @@ export interface PendingTransfer {
   releaseName: string;
   /** The magnet or torrent link sent, so a download that turns out fake can be remembered (older saves lack it). */
   link?: string;
+  /** The release's info-hash (lowercase hex when read from a magnet link), so marks match it by hash. */
+  infoHash?: string;
   addedAt: number;
 }
 
@@ -114,7 +117,7 @@ export const savePendingTransfers = (list: PendingTransfer[]) => writeJSON(PENDI
 export async function sendToPutio(
   putio: PutioClient,
   release: Release,
-  target: Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "addedAt">,
+  target: Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt">,
   folders: FolderSettings = loadSettings(),
 ): Promise<PutioTransfer> {
   const { rootID, path } = destination(folders, target.kind, target.title, target.season);
@@ -129,7 +132,8 @@ export async function sendToPutio(
     throw error;
   }
   const transfer = await putio.addTransfer(release.link, parent);
-  savePendingTransfers([{ ...target, transferID: transfer.id, releaseName: release.name, link: release.link, addedAt: Date.now() }, ...pendingTransfers()].slice(0, 50));
+  const infoHash = hashOf(release.link) ?? release.infoHash;
+  savePendingTransfers([{ ...target, transferID: transfer.id, releaseName: release.name, link: release.link, infoHash, addedAt: Date.now() }, ...pendingTransfers()].slice(0, 50));
   return transfer;
 }
 
@@ -159,7 +163,7 @@ export function seasonDecision(episode: Release | undefined, packs: Release[], r
 
 /** What a send records for a download: the title, and the season and episode it was asked for (a pack sent for one
  * episode keeps the episode, so Continue Watching and next-up find it). */
-export type GetTargetForSend = Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "addedAt">;
+export type GetTargetForSend = Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt">;
 
 /** The send half: one release to put.io for the target. The page asks to make room first (MakeRoom.tsx). */
 export function sendRelease(putio: PutioClient, release: Release, target: GetTargetForSend): Promise<PutioTransfer> {
