@@ -66,9 +66,18 @@ request goes through `/proxy/source/<recipe id>?url=<encoded https URL>`. The br
 3. Adds the recipe's own headers on the server, so a browser User-Agent can be set.
 4. Returns only the status, the body (cut at 5 MB) and the content type.
 
-The parsed file is cached for 1 hour under a SHA-256 of the token and the file version (id and `updated_at`), so a
-Reload in Settings takes effect at once. The token is never logged. The dev server runs the same code
-(`src/api/sources/sourceProxy.ts`).
+Answers the proxy makes itself carry an `x-proxy-error: 1` header and a plain sentence, which the browser shows next
+to the source's name. A source's own error answer is shown in plain words ("didn't answer", "refused the search"),
+never its status number. The proxy answers 502 when put.io's file list or the file can't be read, when the file is
+broken and there's no last good copy, when a source can't be reached, redirects more than three times or stops
+answering partway, and for anything unexpected; it never answers a bare 500.
+
+The file is cached for 1 hour under a SHA-256 of the token and the file version (id and `updated_at`), so a Reload in
+Settings takes effect at once; a browser still sending an older version gets that entry too, so an edited file costs
+one lookup. Each good read is also kept as the account's last good copy (for 30 days, under a SHA-256 of the token and
+a fixed label): while the file in put.io is broken, the proxy uses it, as the browser keeps its own last good copy. A
+cache hit doesn't check the token with put.io again, so a revoked token keeps working for up to an hour. The token is
+never logged. The dev server runs the same code (`src/api/sources/sourceProxy.ts`).
 
 `npm run check:names` keeps site names out of what ships. It scans `dist/` and `functions/` for a list of source
 names and hosts (`scripts/check-no-source-names.mjs`) and exits 1 if one is found. Add new names to that list.

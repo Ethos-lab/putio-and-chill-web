@@ -82,7 +82,9 @@ Replaces the Sources page.
 ### No sources
 
 Get, Smart Get and Versions say "No search sources are set up. Add search-sources.json to your put.io." instead of
-"No match".
+"No match". That message is for "no file" only: while the file is still being read they say "Still reading
+search-sources.json…", and when it couldn't be read "search-sources.json couldn't be read. See Settings → Search
+Sources."
 
 ## 2. The proxy only reaches hosts in the user's own file
 
@@ -106,14 +108,20 @@ body of a POST.
 4. Fetch with the recipe's own headers (a browser User-Agent, for example, which a browser can't set) and the recipe's
    redirect rule: `redirects: false` returns the redirect as an error, as native. Otherwise at most three redirects,
    each checked by rule 3 again.
-5. Return only the status, the body (cut off at 5 MB) and the content type, with `Cache-Control: no-store`, as today.
+5. Return only the status, the body (cut off at 5 MB) and the content type, with `Cache-Control: no-store`, as today. Answers the
+   proxy makes itself carry `x-proxy-error: 1` and a plain sentence the browser may show; problems on the way to a
+   source are 502, never 500.
 
 ### Caching
 
 The parsed file is cached in the Cloudflare Cache API for an hour. The key is a SHA-256 of the token plus the file's id
 and `updated_at`, which the browser sends in `x-sources-version` (from its own loader), so a Reload in Settings takes
 effect at once. Without that header the function looks the file up again. The token is never logged and never stored
-except as part of that hash.
+except as part of that hash. A cache hit doesn't check the token with put.io again, so a revoked token keeps working
+for up to an hour.
+
+When the file in put.io is broken, the proxy uses the account's last good copy (kept under a SHA-256 of the token and
+a fixed label, written on every good read), as the browser does; with none, it answers 502.
 
 ### What stays
 
