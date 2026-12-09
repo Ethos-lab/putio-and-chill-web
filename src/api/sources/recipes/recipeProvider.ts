@@ -6,7 +6,7 @@ import { titleWords } from "../../../lib/showTitle";
 import { infoHashFromMagnet, makeMagnet, normalizeHash } from "../magnet";
 import { anySignal, matchesQuery, queryIMDbID, SourceError, type Release, type ReleaseQuery, type SourceID, type SourceProvider } from "../types";
 import { sendRecipeRequest, sourceProxyURL, truncatedError, type RecipeFetcher, type RecipeRequest } from "./fetcher";
-import { captures, decodeEntities, fieldNumber, HTMLRow, plainText, recipeFields, textSize, type RecipeFields } from "./htmlPicker";
+import { captures, decodeEntities, fieldNumber, HTMLRow, isWholeNumber, plainText, recipeFields, textSize, type RecipeFields } from "./htmlPicker";
 import { pickItems, pickNumber, pickString, type JSONItem } from "./jsonPicker";
 import type { RequestRecipe, SourceRecipe, SourcesFile } from "./sourcesFile";
 import { pathEncode, renderTemplate, templateValues } from "./template";
@@ -266,7 +266,7 @@ class Engine {
         if (fields.value(rule.field)?.toLowerCase() === rule.equals.toLowerCase()) return false;
       } else if ("between" in rule) {
         const text = fields.value(rule.field);
-        const number = fields.int(rule.field) ?? (text !== undefined && /^[+-]?\d+$/.test(text) ? Number(text) : undefined);
+        const number = fields.int(rule.field) ?? (text !== undefined && isWholeNumber(text) ? Number(text) : undefined);
         if (number !== undefined && number >= rule.between[0] && number <= rule.between[1]) return false;
       } else {
         const value = fields.value(rule.field);
@@ -318,7 +318,7 @@ class Engine {
         const found = fields.value(match.title);
         if (query.kind !== "movie" || found === undefined) return false;
         const yearText = match.year === undefined ? undefined : fields.value(match.year);
-        const year = yearText !== undefined && /^[+-]?\d+$/.test(yearText.trim()) ? Number(yearText) : undefined;
+        const year = yearText !== undefined && isWholeNumber(yearText.trim()) ? Number(yearText) : undefined;
         if (query.year !== undefined && year !== undefined && Math.abs(query.year - year) > 1) return false;
         return titleWords(found).join("") === titleWords(query.title).join("");
       }

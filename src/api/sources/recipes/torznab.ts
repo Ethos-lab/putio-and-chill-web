@@ -6,6 +6,7 @@ import { searchTitle } from "../../../lib/showTitle";
 import { infoHashFromMagnet, makeMagnet, normalizeHash } from "../magnet";
 import { matchesQuery, queryIMDbID, SourceError, type Release, type ReleaseQuery, type SourceID, type SourceProvider } from "../types";
 import { sendRecipeRequest, truncatedError, type RecipeFetcher } from "./fetcher";
+import { decodeEntities, isWholeNumber } from "./htmlPicker";
 import type { SourceRecipe } from "./sourcesFile";
 
 export function torznabProvider(recipe: SourceRecipe, fetcher: RecipeFetcher): SourceProvider {
@@ -38,7 +39,7 @@ export function torznabProvider(recipe: SourceRecipe, fetcher: RecipeFetcher): S
   };
 }
 
-const whole = (text: string | undefined) => (text !== undefined && /^[+-]?\d+$/.test(text.trim()) ? Number(text.trim()) : undefined);
+const whole = (text: string | undefined) => (text !== undefined && isWholeNumber(text.trim()) ? Number(text.trim()) : undefined);
 
 /** The server's address with the search: `t=movie|tvsearch|search`, the IMDb id (digits) or the title, the
  * categories. */
@@ -129,9 +130,6 @@ function attributesOf(text: string): Record<string, string> {
 function xmlText(text: string): string {
   return text.split(/(<!\[CDATA\[[\s\S]*?\]\]>)/).map((part) => part.startsWith("<![CDATA[")
     ? part.slice(9, -3)
-    : part
-      .replace(/&#(\d+);/g, (whole, n: string) => (Number(n) <= 0x10ffff ? String.fromCodePoint(Number(n)) : whole))
-      .replace(/&#x([0-9a-f]+);/gi, (whole, n: string) => (parseInt(n, 16) <= 0x10ffff ? String.fromCodePoint(parseInt(n, 16)) : whole))
-      .replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"))
+    : decodeEntities(part))
     .join("");
 }

@@ -22,7 +22,12 @@ export function recipeFields(string: (name: string) => string | undefined, int: 
 export function fieldNumber(field: FieldRecipe, text: string): number | undefined {
   if (field.sizeText) return textSize(text);
   const digits = text.replace(/,/g, "").trim();
-  return /^[+-]?\d+$/.test(digits) ? Number(digits) : undefined;
+  return isWholeNumber(digits) ? Number(digits) : undefined;
+}
+
+/** Digits with an optional sign, nothing else: "-12", "+3", "584". */
+export function isWholeNumber(text: string): boolean {
+  return /^[+-]?\d+$/.test(text);
 }
 
 const regexes = new Map<string, RegExp | null>();
