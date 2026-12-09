@@ -4,7 +4,7 @@ import { parseReleaseName, type ParsedRelease } from "../../../lib/releaseName";
 import type { TorrentFile } from "../../../lib/releaseSafety";
 import { titleWords } from "../../../lib/showTitle";
 import { infoHashFromMagnet, makeMagnet, normalizeHash } from "../magnet";
-import { anySignal, matchesQuery, queryIMDbID, SourceError, type Release, type ReleaseQuery, type SourceID, type SourceProvider } from "../types";
+import { anySignal, matchesQuery, queryIMDbID, SourceError, type Release, type ReleaseQuery, type SourceProvider } from "../types";
 import { sendRecipeRequest, sourceProxyURL, truncatedError, type RecipeFetcher, type RecipeRequest } from "./fetcher";
 import { captures, decodeEntities, fieldNumber, HTMLRow, isWholeNumber, plainText, recipeFields, textSize, type RecipeFields } from "./htmlPicker";
 import { pickItems, pickNumber, pickString, type JSONItem } from "./jsonPicker";
@@ -19,8 +19,7 @@ export function providersFromFile(file: SourcesFile, fetcher: RecipeFetcher): So
 
 /** JSON and web-page recipes. */
 export function recipeProvider(recipe: SourceRecipe, fetcher: RecipeFetcher): SourceProvider {
-  // SourceID is a fixed list until the app reads every source from the file.
-  const id = recipe.id as SourceID;
+  const id = recipe.id;
   return {
     id,
     async releases(query: ReleaseQuery, signal?: AbortSignal): Promise<Release[]> {
@@ -137,7 +136,7 @@ class Engine {
         root = JSON.parse(response.text);
       } catch {
         if (response.truncated) throw truncatedError(this.recipe.id);
-        throw new SourceError(this.recipe.id as SourceID, "sent something unreadable");
+        throw new SourceError(this.recipe.id, "sent something unreadable");
       }
       const found = pickItems(root, this.recipe.results);
       items.push(...found);

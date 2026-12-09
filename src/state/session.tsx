@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChillClient } from "../api/chill";
 import { PutioClient } from "../api/putio";
 import { library } from "../lib/library";
+import { clearSourcesFile, startSourcesFileLoader } from "../lib/sourcesFile";
 import { keys, readString, writeString } from "../lib/storage";
 
 interface Session {
@@ -41,7 +42,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setChillToken(null);
     // Another account must never see this one's library.
     library.clear();
+    clearSourcesFile();
   }, [setPutioToken, setChillToken]);
+
+  // Reads the user's search-sources.json while a put.io token exists.
+  useEffect(() => {
+    if (!putioToken) return;
+    return startSourcesFileLoader(() => putioToken);
+  }, [putioToken]);
 
   const value = useMemo<Session>(() => ({
     putio: putioToken ? new PutioClient(putioToken) : undefined,

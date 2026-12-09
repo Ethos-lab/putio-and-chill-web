@@ -4,7 +4,7 @@ import { chillSignInURL } from "../../api/chill";
 import { parseIMDbRef } from "../../api/lists/imdb";
 import { sourceNames } from "../../api/sources";
 import { hasTMDB } from "../../api/tmdb";
-import { languages, qualityName, updateSettings, useSettings, type AppSettings, type SourceConfig } from "../../lib/settings";
+import { isSourceOn, languages, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
 import { defaultMoviesPath, defaultTVPath, displayPath } from "../../lib/smartGet";
 import { refreshLibrary, useLibrary } from "../../state/hooks";
 import { useSession } from "../../state/session";
@@ -73,7 +73,7 @@ export function SmartGetPage() {
   );
 }
 
-const sourceAbout: Record<SourceConfig["id"], string> = {
+const sourceAbout: Record<string, string> = {
   chill: "The indexers you use on chill.institute.",
   yts: "Movies: small, good-quality encodes.",
   eztv: "TV episodes and season packs.",
@@ -86,12 +86,11 @@ const sourceAbout: Record<SourceConfig["id"], string> = {
 export function SourcesPage() {
   const s = useSettings();
   const { chill } = useSession();
-  const toggle = (id: SourceConfig["id"], enabled: boolean) => updateSettings((c: AppSettings) => ({ ...c, sources: c.sources.map((x) => (x.id === id ? { ...x, enabled } : x)) }));
   return (
     <Group footer="Get & Watch and Versions ask every source that's on at the same time and show the same torrent found on several as one, with the most seeders any of them reports. A source that doesn't answer in 12 seconds is skipped.">
-      {s.sources.map((src) => (
-        <ToggleRow key={src.id} label={src.id === "apibay" ? "The Pirate Bay (apibay)" : sourceNames[src.id]} checked={src.enabled} onChange={(on) => toggle(src.id, on)}
-          description={src.id === "chill" && !chill ? `${sourceAbout.chill} Not connected: connect it in Connected Services.` : sourceAbout[src.id]} />
+      {Object.keys(sourceNames).map((id) => (
+        <ToggleRow key={id} label={id === "apibay" ? "The Pirate Bay (apibay)" : sourceNames[id]} checked={isSourceOn(s, id)} onChange={(on) => setSourceOn(id, on)}
+          description={id === "chill" && !chill ? `${sourceAbout.chill} Not connected: connect it in Connected Services.` : sourceAbout[id]} />
       ))}
     </Group>
   );

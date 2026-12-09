@@ -94,10 +94,8 @@ describe("searchReleases", () => {
   });
 
   it("uses the sources turned on, and chill only when connected", () => {
-    const sources = [
-      { id: "chill", name: "chill", enabled: true }, { id: "yts", name: "YTS", enabled: true }, { id: "knaben", name: "Knaben", enabled: false },
-    ] as const;
-    expect(enabledProviders({ sources: [...sources] }).map((p) => p.id)).toEqual(["yts"]);
+    const off = ["eztv", "apibay", "knaben", "torrentscsv", "torrentgalaxy"].map((id) => ({ id, enabled: false }));
+    expect(enabledProviders({ sources: [{ id: "chill", enabled: true }, ...off] }).map((p) => p.id)).toEqual(["yts"]);
   });
 });
 

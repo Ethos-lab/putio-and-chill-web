@@ -2,7 +2,7 @@
  * `/proxy/source/<recipeID>?url=<address>`, which reaches only the hosts of that recipe in the caller's own
  * search-sources.json and adds the recipe's request headers there; the browser sends only the method, the address,
  * the body and its content type. */
-import { SourceError, type SourceID } from "../types";
+import { SourceError } from "../types";
 import { readCapped, sourceProxyURL } from "./proxyWire";
 
 export { MAX_ANSWER_BYTES, readCapped, SOURCE_PROXY_PREFIX, sourceProxyURL } from "./proxyWire";
@@ -28,8 +28,7 @@ export type RecipeFetcher = (recipeID: string, request: RecipeRequest) => Promis
 /** Sends a request through the fetcher: a failure to reach the source or an answer outside the 200s is a
  * SourceError; a cancelled search stays cancelled. */
 export async function sendRecipeRequest(recipeID: string, fetcher: RecipeFetcher, request: RecipeRequest): Promise<RecipeResponse> {
-  // SourceID is a fixed list until the app reads every source from the file.
-  const source = recipeID as SourceID;
+  const source = recipeID;
   let response: RecipeResponse;
   try {
     response = await fetcher(recipeID, request);
@@ -42,7 +41,7 @@ export async function sendRecipeRequest(recipeID: string, fetcher: RecipeFetcher
 }
 
 /** For an answer cut at 5 MB in which nothing could be read. */
-export const truncatedError = (recipeID: string) => new SourceError(recipeID as SourceID, "sent an answer cut at 5 MB", { truncated: true });
+export const truncatedError = (recipeID: string) => new SourceError(recipeID, "sent an answer cut at 5 MB", { truncated: true });
 
 /** The browser fetcher: POST/GET to `/proxy/source/<id>?url=<encoded>` with x-putio-token and x-sources-version. */
 export function proxyFetcher(token: () => string | undefined, sourcesVersion: () => string | undefined): RecipeFetcher {

@@ -4,14 +4,13 @@
 import { parseReleaseName } from "../../../lib/releaseName";
 import { searchTitle } from "../../../lib/showTitle";
 import { infoHashFromMagnet, makeMagnet, normalizeHash } from "../magnet";
-import { matchesQuery, queryIMDbID, SourceError, type Release, type ReleaseQuery, type SourceID, type SourceProvider } from "../types";
+import { matchesQuery, queryIMDbID, SourceError, type Release, type ReleaseQuery, type SourceProvider } from "../types";
 import { sendRecipeRequest, truncatedError, type RecipeFetcher } from "./fetcher";
 import { decodeEntities, isWholeNumber } from "./htmlPicker";
 import type { SourceRecipe } from "./sourcesFile";
 
 export function torznabProvider(recipe: SourceRecipe, fetcher: RecipeFetcher): SourceProvider {
-  // SourceID is a fixed list until the app reads every source from the file.
-  const id = recipe.id as SourceID;
+  const id = recipe.id;
   return {
     id,
     async releases(query: ReleaseQuery, signal?: AbortSignal): Promise<Release[]> {

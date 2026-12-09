@@ -1,13 +1,12 @@
 /** The app's settings (the iPhone app's AppSettings, minus what only a device can do), saved in this browser.
  * Read them with useSettings(); outside React, loadSettings(). */
 import { useSyncExternalStore, type CSSProperties } from "react";
-import type { SourceID } from "../api/sources/types";
 import { isOldFolder } from "./folders";
 import { keys, readJSON, writeJSON } from "./storage";
 
+/** A source turned on or off by its id (the recipe's id in search-sources.json). One with no entry is on. */
 export interface SourceConfig {
-  id: SourceID;
-  name: string;
+  id: string;
   enabled: boolean;
 }
 
@@ -61,20 +60,12 @@ export interface AppSettings {
   /** A download that doesn't fit in put.io offers to delete the oldest titles in Movies and TV Series (always asking
    * first). Off: just says there isn't enough space. */
   makeRoom: boolean;
+  /** A new download replaces an older version of the same title (the old one goes to put.io's Trash). */
+  keepOneVersion: boolean;
 }
 
-export const defaultSources: SourceConfig[] = [
-  { id: "chill", name: "chill.institute", enabled: true },
-  { id: "yts", name: "YTS", enabled: true },
-  { id: "eztv", name: "EZTV", enabled: true },
-  { id: "apibay", name: "The Pirate Bay (apibay)", enabled: true },
-  { id: "knaben", name: "Knaben", enabled: true },
-  { id: "torrentscsv", name: "Torrents.csv", enabled: true },
-  { id: "torrentgalaxy", name: "TorrentGalaxy", enabled: true },
-];
-
 export const defaultSettings: AppSettings = {
-  sources: defaultSources,
+  sources: [],
   defaultResolution: null,
   oneTapGet: true,
   smartGet: { resolution: 1080, maxSizeGB: 10 },
@@ -92,15 +83,18 @@ export const defaultSettings: AppSettings = {
   autoCleanDays: null,
   imdbWatchlist: null,
   makeRoom: true,
+  keepOneVersion: true,
 };
 
-/** Saved settings with defaults for anything newer (and every known source, in order). */
+/** Saved settings with defaults for anything newer. */
 function load(): AppSettings {
   const saved = readJSON<Partial<AppSettings> & { resolution?: number }>(keys.settings, {});
   const merged: AppSettings = { ...defaultSettings, ...saved, subtitleStyle: { ...defaultSettings.subtitleStyle, ...saved.subtitleStyle } };
   // The first web build kept only { resolution }.
   if (saved.resolution && !saved.smartGet) merged.smartGet = { ...defaultSettings.smartGet, resolution: saved.resolution };
-  merged.sources = defaultSources.map((d) => ({ ...d, enabled: saved.sources?.find((s) => s.id === d.id)?.enabled ?? d.enabled }));
+  merged.sources = (Array.isArray(saved.sources) ? saved.sources : [])
+    .filter((s): s is SourceConfig => typeof s?.id === "string" && typeof s.enabled === "boolean" && s.id !== "chill")
+    .map((s) => ({ id: s.id, enabled: s.enabled }));
   // As in the iPhone app: never more often than every 5 minutes.
   merged.libraryUpdateMinutes = Math.max(5, Number(merged.libraryUpdateMinutes) || defaultSettings.libraryUpdateMinutes);
   const cleaned = withoutOldFolderPicks(merged);
@@ -132,7 +126,11 @@ export function useSettings(): AppSettings {
   return useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => current);
 }
 
-export const isSourceEnabled = (s: AppSettings, id: SourceConfig["id"]) => s.sources.some((x) => x.id === id && x.enabled);
+export const isSourceOn = (s: Pick<AppSettings, "sources">, id: string) => s.sources.find((x) => x.id === id)?.enabled ?? true;
+
+export function setSourceOn(id: string, on: boolean) {
+  updateSettings((s) => ({ ...s, sources: [...s.sources.filter((x) => x.id !== id), { id, enabled: on }] }));
+}
 
 /** The languages offered for audio and subtitles (the iPhone app's list). */
 export const languages: { code: string; name: string }[] = [

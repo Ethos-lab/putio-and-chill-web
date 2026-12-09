@@ -6,7 +6,8 @@ import { Group, NavRow, glyphs } from "../components/settings/Controls";
 import { AboutPage, FoldersPage, LibraryPage, PlaybackPage, ServicesPage, SmartGetPage, SourcesPage, SubtitlesPage } from "../components/settings/Pages";
 import { TopBar } from "../components/TopBar";
 import { bytes } from "../lib/format";
-import { languageName, qualityName, useSettings } from "../lib/settings";
+import { sourceNames } from "../api/sources";
+import { isSourceOn, languageName, qualityName, useSettings } from "../lib/settings";
 import { useAccount } from "../state/hooks";
 import { useSession } from "../state/session";
 
@@ -47,7 +48,7 @@ export function Settings() {
 function Hub() {
   const s = useSettings();
   const session = useSession();
-  const enabled = s.sources.filter((x) => x.enabled && (x.id !== "chill" || session.chill)).length;
+  const enabled = Object.keys(sourceNames).filter((id) => isSourceOn(s, id) && (id !== "chill" || session.chill)).length;
   const smartGet = s.oneTapGet ? [qualityName(s.smartGet.resolution), s.smartGet.maxSizeGB ? `≤ ${s.smartGet.maxSizeGB} GB` : ""].filter(Boolean).join(" · ") : "Off";
   const connected = [Boolean(session.chill), Boolean(s.imdbWatchlist), Boolean(s.openSubtitlesKey)].filter(Boolean).length;
   return (

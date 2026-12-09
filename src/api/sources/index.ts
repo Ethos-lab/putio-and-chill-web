@@ -6,7 +6,7 @@
 import type { ChillClient } from "../chill";
 import { badReleases, isBlocked } from "../../lib/badReleases";
 import { describeRejection, releaseRejection, type ReleaseRejection } from "../../lib/releaseSafety";
-import type { AppSettings } from "../../lib/settings";
+import { isSourceOn, type AppSettings } from "../../lib/settings";
 import { apibay } from "./apibay";
 import { eztv } from "./eztv";
 import { knaben } from "./knaben";
@@ -19,18 +19,19 @@ import { yts } from "./yts";
 export type { Release, ReleaseQuery, SourceID, SourceProvider } from "./types";
 export { releaseKey } from "./types";
 
-const direct: Record<Exclude<SourceID, "chill">, SourceProvider> = { yts, eztv, apibay, knaben, torrentscsv: torrentsCSV, torrentgalaxy: torrentGalaxy };
+const direct: Record<string, SourceProvider> = { yts, eztv, apibay, knaben, torrentscsv: torrentsCSV, torrentgalaxy: torrentGalaxy };
 
-export const sourceNames: Record<SourceID, string> = {
+export const sourceNames: Record<string, string> = {
   chill: "chill.institute", yts: "YTS", eztv: "EZTV", apibay: "The Pirate Bay", knaben: "Knaben", torrentscsv: "Torrents.csv",
   torrentgalaxy: "TorrentGalaxy",
 };
 
 /** The sources to ask: those turned on, in Settings' order; chill.institute only when it's connected. */
 export function enabledProviders(settings: Pick<AppSettings, "sources">, chill?: ChillClient): SourceProvider[] {
-  return settings.sources.filter((s) => s.enabled).flatMap((s): SourceProvider[] => {
-    if (s.id === "chill") return chill ? [chill] : [];
-    return [direct[s.id]];
+  // The six built-in sources and chill, until recipes from the user's file replace them.
+  return ["chill", ...Object.keys(direct)].filter((id) => isSourceOn(settings, id)).flatMap((id): SourceProvider[] => {
+    if (id === "chill") return chill ? [chill] : [];
+    return [direct[id]];
   });
 }
 

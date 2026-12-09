@@ -47,4 +47,6 @@ export const keys = {
   settings: "pc.settings.v1",
   myList: "pc.mylist.v1",
   recentSearches: "pc.search.recent.v1",
+  /** The last good search-sources.json read from put.io (lib/sourcesFile.ts). */
+  sourcesFile: "pc.sourcesFile.v1",
 } as const;

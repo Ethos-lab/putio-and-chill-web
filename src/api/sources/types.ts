@@ -4,7 +4,8 @@ import type { ParsedRelease } from "../../lib/releaseName";
 import type { TorrentFile } from "../../lib/releaseSafety";
 import { sameShow, searchTitle } from "../../lib/showTitle";
 
-export type SourceID = "chill" | "yts" | "eztv" | "apibay" | "knaben" | "torrentscsv" | "torrentgalaxy";
+/** A source's id: a recipe's id in search-sources.json, or "chill". */
+export type SourceID = string;
 
 export interface Release {
   name: string;
