@@ -146,7 +146,9 @@ export class ProfileController {
   /** What the screens show (the same object until something changes). */
   readonly view = (): ProfilesView => this.current;
 
+  /** Who's watching? is needed. Never while a video plays: the player stays until playback stops, then it asks. */
   needsPicker(): boolean {
+    if (this.deps.isPlaying()) return false;
     const snapshot = this.profiles.snapshot();
     return needsPicker({ profiles: snapshot.all, rememberedID: this.profiles.rememberedID(), activeID: snapshot.activeID });
   }
@@ -313,49 +315,54 @@ export class ProfileController {
   // MARK: - Pick, switch
 
   /** Who's watching?: held history goes to main unless this is main; captures and saves the current profile; applies
-   * and remembers this one. Waits while a video plays. */
-  async pick(id: string): Promise<void> {
-    if (!this.find(id) || this.stopped()) return;
+   * and remembers this one. Waits while a video plays. Returns what to show when the pick can't be made (the held
+   * history has nowhere to go: main can't be read). */
+  async pick(id: string): Promise<string | undefined> {
+    if (!this.find(id) || this.stopped()) return undefined;
     const generation = this.generation;
     // The player is another page: the switch waits until it closes (its positions would land in the next profile).
     while (this.deps.isPlaying()) {
       await sleep(PLAYING_POLL_MS);
-      if (generation !== this.generation) return;
+      if (generation !== this.generation) return undefined;
     }
     const wasPicked = this.picked;
     // Before waiting: a start under way doesn't apply another profile when it finishes.
     this.picked = true;
     if (!this.started) await waitAtMost(this.start(), PICK_WAITS_MS);
-    if (generation !== this.generation) return;
-    await this.switchTo(id, this.clock());
+    if (generation !== this.generation) return undefined;
+    const problem = await this.switchTo(id, this.clock());
     if (this.profiles.snapshot().activeID !== id || this.appliedID !== id) this.picked = wasPicked;
     this.changed();
+    return problem;
   }
 
-  private async switchTo(id: string, now: number): Promise<void> {
+  private async switchTo(id: string, now: number): Promise<string | undefined> {
     const generation = this.generation;
-    if (!this.find(id)) return;
-    // This browser's history nobody took goes into the main profile, so nothing is lost.
+    if (!this.find(id)) return undefined;
+    // This browser's history nobody took goes into the main profile, so nothing is lost; with main unreadable it
+    // stays held here and the pick waits.
     let claimed: Profile | undefined;
     const main = this.mainProfile();
-    if (this.unclaimed && main) {
+    if (this.unclaimed) {
+      if (!main) return HISTORY_PROBLEM;
       claimed = this.claimNow(main.id, now);
-      if (!claimed) return;
+      if (!claimed) return HISTORY_PROBLEM;
     }
     if (this.appliedIsMain && !this.find(id)!.isMain) {
       // Leaving main: what put.io doesn't have yet goes first (what's left waits in `mainUnsent`).
       const applyGeneration = this.applyGeneration;
       await this.sendPendingBriefly();
-      if (generation !== this.generation || applyGeneration !== this.applyGeneration) return;
+      if (generation !== this.generation || applyGeneration !== this.applyGeneration) return undefined;
     }
     // From here to the apply nothing waits: the capture is of the profile left, the apply of the next.
     now = Math.max(now, this.clock());
     const previous = this.keepActiveIfChanged(now);
     const target = this.find(id);
-    if (!target) return;
+    if (!target) return undefined;
     this.apply(target, true, now);
     if (previous) await this.saveProfile(previous, now);
     if (claimed && claimed.id !== previous?.id && generation === this.generation) await this.saveProfile(claimed, now);
+    return undefined;
   }
 
   /** Gives the held history to `id` (kept here; the caller saves): positions, plays, My List, marks, subtitle picks; a
@@ -571,7 +578,10 @@ export class ProfileController {
   async saveIfChanged(options: { throttled?: boolean } = {}): Promise<void> {
     const now = this.clock();
     const id = this.appliedID;
-    if (this.stopped() || this.acct === undefined || id === undefined || this.unclaimed) return;
+    if (this.stopped()) return;
+    // Playback stopped: Who's watching?, held back while it played, shows now.
+    if (this.current.needsPicker !== this.needsPicker()) this.changed();
+    if (this.acct === undefined || id === undefined || this.unclaimed) return;
     // Deleted on another device (and not left yet: a video was playing): left now if nothing plays.
     if (this.isGone(id)) {
       this.fallBackFromDeleted(now);
@@ -611,10 +621,20 @@ export class ProfileController {
     this.followDemotedMain(now);
     this.fallBackFromDeleted(now);
     if (applyGeneration !== this.applyGeneration || id === undefined || this.appliedID !== id || !before) return;
-    const after = this.find(id);
-    if (!after) return;
+    const read = this.find(id);
+    if (!read) return;
     // The read sent what put.io didn't have of it (or tries again next time): no need to upload it once more.
-    this.lastSaved = after;
+    this.lastSaved = read;
+    // Changes made here while put.io was read go into the copy too (they're newer than the capture above), so
+    // putting the read's changes in place keeps them; the next save sends them.
+    this.keepActiveIfChanged(Math.max(now, this.clock()));
+    const after = this.find(id) ?? read;
+    // Made a Kids profile (or no longer one) elsewhere: the next page load fails closed on the right age.
+    if (isKidsProfile(after) !== this.appliedIsKids) {
+      this.appliedIsKids = isKidsProfile(after);
+      this.recordApplied();
+      this.changed();
+    }
     if (after === before || sameEncoded(after, before)) return;
     this.adoptChangesFromElsewhere(before, after);
   }
@@ -789,8 +809,8 @@ export class ProfileController {
 
   // MARK: - Sign-out
 
-  /** Sign-out: capture, one save (≤ 5 s), then forget the account's copies, pick, held history and the person. Main's
-   * positions put.io didn't take stay kept for this account's next sign-in. */
+  /** Sign-out: capture, one save (≤ 5 s), then forget the account's copies, pick, held history, main's positions put.io
+   * didn't take, and the person. Only the deleted-here memory stays (30 days). */
   async leave(): Promise<void> {
     if (this.disposed) return;
     const now = this.clock();
@@ -806,9 +826,11 @@ export class ProfileController {
     const asMain = account !== undefined && this.appliedIsMain && !this.unclaimed;
     if (asMain) work.push(this.deps.sendPending());
     await waitAtMost(Promise.allSettled(work), LEAVE_SEND_MS);
-    if (asMain) this.keepMainUnsent();
     this.profiles.forgetAccount(now);
-    if (account !== undefined) this.kv.write(unclaimedKey(account), null);
+    if (account !== undefined) {
+      this.kv.write(unclaimedKey(account), null);
+      this.kv.write(mainUnsentKey(account), null);
+    }
     this.kv.write(APPLIED_KEY, null);
     this.deps.person.clear();
     this.acct = undefined;

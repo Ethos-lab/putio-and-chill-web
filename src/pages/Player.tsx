@@ -15,6 +15,7 @@ import { clock } from "../lib/format";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
 import { notePlaying } from "../lib/nowPlaying";
+import { accountEpoch } from "../lib/signOut";
 import { useSettings } from "../lib/settings";
 import { reachedWatched } from "../lib/watched";
 import { entryItem, useLibrary } from "../state/hooks";
@@ -67,6 +68,8 @@ function PlayerScreen({ id }: { id: number }) {
   const lastSaved = useRef(0);
   /** Marked watched on the way to the next episode: the save as this player closes mustn't undo it. */
   const finished = useRef(false);
+  /** The account this player opened in: after a sign-out it saves nothing (lib/signOut.ts). */
+  const epoch = useRef(accountEpoch());
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -173,7 +176,7 @@ function PlayerScreen({ id }: { id: number }) {
 
   // Saving the position to put.io (and how long the video is, for the watched bars).
   const save = useCallback((force = false, el: HTMLVideoElement | null = video.current) => {
-    if (finished.current || !el || !el.duration || !Number.isFinite(el.duration)) return;
+    if (finished.current || epoch.current !== accountEpoch() || !el || !el.duration || !Number.isFinite(el.duration)) return;
     const position = Math.floor(el.currentTime);
     if (!force && Math.abs(position - lastSaved.current) < SAVE_EVERY) return;
     lastSaved.current = position;
@@ -184,6 +187,7 @@ function PlayerScreen({ id }: { id: number }) {
 
   // Watched: the end was reached, or the next episode was played (by the button or the countdown).
   const finish = useCallback((el: HTMLVideoElement | null = video.current) => {
+    if (epoch.current !== accountEpoch()) return;
     const length = el?.duration && Number.isFinite(el.duration) ? el.duration : undefined;
     if (el) lastSaved.current = Math.floor(el.currentTime);
     lib.notePlay(id, 0, length, true);

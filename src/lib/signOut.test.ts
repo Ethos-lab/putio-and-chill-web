@@ -3,7 +3,7 @@ import { lastSourceError, searchReleases } from "../api/sources";
 import { SourceError, type SourceProvider } from "../api/sources/types";
 import { myListChanges, toggleMyList } from "./myList";
 import { noteSearch, recentSearches } from "./recentSearches";
-import { forgetAccount, leaveAccount, setLeaveAccount } from "./signOut";
+import { accountEpoch, forgetAccount, leaveAccount, setLeaveAccount } from "./signOut";
 import { pendingTransfers, savePendingTransfers } from "./smartGet";
 import { seedReplaced, versionsReplaced } from "./versionReplaceRun";
 
@@ -37,6 +37,12 @@ describe("forgetAccount (sign-out)", () => {
     forgetAccount();
     expect(myListChanges()).toEqual([]);
     expect(recentSearches()).toEqual([]);
+  });
+
+  it("accountEpoch moves on at every sign-out, so a player still closing saves nothing into the next account", () => {
+    const before = accountEpoch();
+    forgetAccount();
+    expect(accountEpoch()).toBe(before + 1);
   });
 
   it("leaveAccount runs the profiles' leave while it's registered, and never throws", async () => {

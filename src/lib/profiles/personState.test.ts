@@ -300,9 +300,15 @@ describe("browserPerson", () => {
 
   it("clear empties the person", async () => {
     const m = await modules();
+    m.updateSettings({ makeRoom: false, openSubtitlesKey: "key" });
     m.browserPerson.write(m.applied(sara(), m.loadSettings()), sara());
     m.stampChange("searches", 5);
     m.browserPerson.clear();
+    // The person's settings and IMDb link go back to the defaults; the house's and this browser's stay.
+    expect(m.loadSettings()).toMatchObject({
+      subtitleLanguages: [], subtitleLanguage: null, audioLanguage: null, imdbWatchlist: null, subtitleStyle: m.defaultSettings.subtitleStyle,
+      makeRoom: false, openSubtitlesKey: "key",
+    });
     const read = m.browserPerson.read();
     expect(read.myList).toEqual([]);
     expect(read.recentSearches).toEqual([]);

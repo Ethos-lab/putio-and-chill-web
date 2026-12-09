@@ -98,6 +98,13 @@ export const PERSONAL_KEYS: readonly (keyof AppSettings)[] = [
   "defaultResolution", "oneTapGet", "smartGet",
 ];
 
+/** The same settings with the person's (their settings and IMDb link) back to the defaults; the house's and this
+ * browser's are kept. Sign-out forgets the person with this (lib/personClear.ts). */
+export function withoutPerson(settings: AppSettings): AppSettings {
+  const personal = Object.fromEntries(PERSONAL_KEYS.map((k) => [k, structuredClone(defaultSettings[k])]));
+  return { ...settings, ...personal, imdbWatchlist: null };
+}
+
 /** Picking `code` moves it to the front (others kept); null empties the list. */
 export function pickSubtitleLanguage(list: readonly string[], code: string | null): string[] {
   return code === null ? [] : [code, ...list.filter((l) => l !== code)];

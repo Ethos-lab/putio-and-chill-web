@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PutioAccount, PutioFile } from "../../api/putio";
-import { defaultSettings } from "../settings";
+import { defaultSettings, withoutPerson } from "../settings";
 import { memoryLocalStorage } from "../testStorage";
 import {
-  APPLIED_KEY, LEAVE_SEND_MS, mainUnsentKey, needsPicker, PLAYING_SAVE_MS, ProfileController, profilesAccount, unclaimedKey,
+  APPLIED_KEY, HISTORY_PROBLEM, LEAVE_SEND_MS, mainUnsentKey, needsPicker, PLAYING_SAVE_MS, ProfileController, profilesAccount, unclaimedKey,
 } from "./controller";
 import { memoryKeyValue } from "./keyValue";
 import { savedTitles } from "./logs";
@@ -27,6 +27,8 @@ class FakePutio implements ProfilePutio {
   files = new Map<number, Stored>();
   uploads: string[] = [];
   listFails = false;
+  /** Listings wait for this when set (a read still on its way). */
+  listGate?: Promise<void>;
   info: PutioAccount = { username: "Amir", user_id: 42 } as PutioAccount;
   /** Uploads wait for this when set. */
   uploadGate?: Promise<void>;
@@ -43,6 +45,7 @@ class FakePutio implements ProfilePutio {
   async account() { return this.info; }
   async list(parentID: number) {
     if (this.listFails) throw new Error("put.io is unreachable");
+    await this.listGate;
     return { files: [...this.files.values()].filter((f) => f.parent_id === parentID).map(({ data: _data, ...f }) => f) };
   }
   async createFolder(name: string, parentID: number) {
@@ -115,7 +118,7 @@ class FakePerson implements PersonIO {
   }
   clear() {
     this.clears += 1;
-    this.state = { ...emptyState(), settings: this.state.settings };
+    this.state = { ...emptyState(), settings: withoutPerson(this.state.settings) };
     this.follows = true;
     this.held = false;
   }
@@ -323,6 +326,21 @@ describe("a browser joining an account with profiles", () => {
     expect(person.state.watch.positions["7"]).toBeUndefined();
   });
 
+  it("with main unreadable, a pick doesn't throw the held history away: it says so and keeps it", async () => {
+    const s = setup();
+    s.putio.putText("0b5f8a52-3c1e-4d7a-9f00-2a6c1b7e9d10", "{\"not\":\"a profile\"}");
+    const sara = profile("Sara");
+    s.putio.put(sara);
+    s.person.save(949, "Heat", t0 - MIN);
+    await s.controller.start();
+    expect(s.controller.hasUnclaimedHistory()).toBe(true);
+    expect(await s.controller.pick(sara.id)).toBe(HISTORY_PROBLEM);
+    expect(s.controller.hasUnclaimedHistory()).toBe(true);
+    expect(s.person.writes).toEqual([]);
+    expect(savedTitles(s.person.state.myList).map((t) => t.title)).toEqual(["Heat"]);
+    expect(s.controller.needsPicker()).toBe(true);
+  });
+
   it("only marks kept from before positions carried them (maybe put.io's) aren't history to hold", async () => {
     const s = setup();
     s.putio.put(profile("Amir", { isMain: true }));
@@ -517,6 +535,36 @@ describe("saving and reading", () => {
     expect(controller.activeProfile()?.id).toBe(sara.id);
   });
 
+  it("a change made here while put.io is read isn't lost when the read's changes are put in place", async () => {
+    const { controller, person, putio, clock } = await asSara();
+    clock.now += 2 * MIN;
+    putio.put({ ...putio.named("Sara")!, settings: { ...defaultPersonalSettings, audioLanguage: "es" }, settingsAt: clock.now - MIN, updatedAt: clock.now - MIN });
+    let release!: () => void;
+    putio.listGate = new Promise((resolve) => { release = resolve; });
+    const reading = controller.refresh({ force: true });
+    await new Promise((r) => setTimeout(r, 0));
+    clock.now += 1000;
+    person.state.recentSearches = ["arrival"];
+    person.state.changedAt = { ...person.state.changedAt, searches: clock.now };
+    release();
+    putio.listGate = undefined;
+    await reading;
+    expect(person.state.settings.audioLanguage).toBe("es");
+    expect(person.state.recentSearches).toEqual(["arrival"]);
+    await controller.saveIfChanged();
+    expect(putio.named("Sara")?.recentSearches).toEqual(["arrival"]);
+    expect(putio.named("Sara")?.settings.audioLanguage).toBe("es");
+  });
+
+  it("the active profile made a Kids profile elsewhere: the applied record says so, for the next page load", async () => {
+    const { controller, putio, kv, clock } = await asSara();
+    clock.now += MIN;
+    putio.put({ ...putio.named("Sara")!, kids: { birthYear: 2018, birthMonth: 6 }, identityAt: clock.now, updatedAt: clock.now });
+    await controller.refresh({ force: true });
+    expect(appliedRecord(kv)).toMatchObject({ isKids: true });
+    expect(controller.activeKidsAge()).toBeDefined();
+  });
+
   it("reads put.io at most once a minute unless forced", async () => {
     const { controller, putio, clock } = await asSara();
     const changed = { ...putio.named("Sara")!, name: "Sara B", identityAt: clock.now, updatedAt: clock.now };
@@ -539,6 +587,21 @@ describe("saving and reading", () => {
     expect(person.follows).toBe(true);
     expect(controller.needsPicker()).toBe(true);
     expect(putio.named("Sara")).toBeUndefined();
+  });
+
+  it("Who's watching? never replaces a video playing; it asks once playback stops", async () => {
+    const { controller, putio, sara, main, clock } = await asSara();
+    clock.playing = true;
+    putio.remove(sara.id);
+    await controller.refresh({ force: true });
+    await controller.refresh({ force: true });
+    expect(controller.needsPicker()).toBe(false);
+    expect(controller.view().needsPicker).toBe(false);
+    clock.playing = false;
+    await controller.saveIfChanged();
+    expect(controller.activeProfile()?.id).toBe(main.id);
+    expect(controller.needsPicker()).toBe(true);
+    expect(controller.view().needsPicker).toBe(true);
   });
 
   it("a profile deleted elsewhere while a video plays isn't saved back; main takes over once it stops", async () => {
@@ -683,7 +746,7 @@ describe("sign-out and account changes", () => {
     expect([...s.kv.data.keys()].filter((k) => k.startsWith("pc.profiles.") || k.startsWith("pc.profile.applied"))).toEqual([]);
   });
 
-  it("leave keeps only the deleted-here memory (30 days), and gives up on put.io after 5 s", async () => {
+  it("leave keeps only the deleted-here memory (30 days): main's unsent positions go too; it gives up on put.io after 5 s", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const s = setup();
@@ -702,12 +765,29 @@ describe("sign-out and account changes", () => {
       await vi.advanceTimersByTimeAsync(LEAVE_SEND_MS);
       await leaving;
       const left = [...s.kv.data.keys()].filter((k) => k.startsWith("pc.profiles.") || k.startsWith("pc.profile."));
-      expect(left.sort()).toEqual([mainUnsentKey(ACCOUNT), profilesKey(ACCOUNT)].sort());
+      expect(left).toEqual([profilesKey(ACCOUNT)]);
       expect(JSON.parse(s.kv.read(profilesKey(ACCOUNT))!)).toMatchObject({ profiles: [], deleted: { [sara.id]: s.clock.now } });
       expect(s.person.clears).toBe(1);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("after signing out, the next account's first main has none of the last person's IMDb link or settings", async () => {
+    const s = setup();
+    s.person.state.settings = { ...defaultSettings, audioLanguage: "fr", subtitleLanguages: ["fr"], subtitleLanguage: "fr", imdbWatchlist: LINK, makeRoom: false };
+    await s.controller.start();
+    expect(s.putio.named("Amir")?.imdbLink).toBe(LINK);
+    await s.controller.leave();
+    // Another account signs in, in the same browser.
+    s.putio.info = { username: "Bob", user_id: 7 } as PutioAccount;
+    s.putio.files.clear();
+    const next = s.make();
+    await next.start();
+    const bob = s.putio.named("Bob");
+    expect(bob?.imdbLink).toBeUndefined();
+    expect(bob?.settings).toEqual(defaultPersonalSettings);
+    expect(s.person.state.settings).toMatchObject({ imdbWatchlist: null, audioLanguage: null, subtitleLanguages: [], makeRoom: false });
   });
 
   it("a browser holding another account's other profile starts clean for this account", async () => {

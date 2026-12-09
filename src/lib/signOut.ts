@@ -27,7 +27,14 @@ export async function leaveAccount(): Promise<void> {
   }
 }
 
+let epoch = 0;
+
+/** Moves on at every sign-out: a player open since an earlier value saves nothing (its plays would land in the
+ * cleared library, the next account's). */
+export const accountEpoch = (): number => epoch;
+
 export function forgetAccount(): void {
+  epoch += 1;
   clearPerson();
   // Nothing of a profile is held any more (also when the profile code never loaded).
   writeApplied(undefined);
