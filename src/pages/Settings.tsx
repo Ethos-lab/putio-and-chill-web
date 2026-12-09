@@ -2,6 +2,7 @@
  * The open page is in the address (?page=…), so Back returns to the hub. */
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { PinPad } from "../components/profiles/PinPad";
 import { Group, NavRow, glyphs } from "../components/settings/Controls";
 import {
   AboutPage, FoldersPage, IMDbPage, LibraryPage, PlaybackPage, ProfilesPage, SearchSourcesPage, ServicesPage, SmartGetPage, SubtitlesPage,
@@ -96,11 +97,18 @@ function sourcesValue(status: SourcesStatus, isOn: (id: string) => boolean): str
   return undefined;
 }
 
-/** put.io account: who, how much space, sign out (asks first). */
+/** put.io account: who, how much space, sign out (asks first; inside a Kids profile that's locked, the PIN first). */
 function AccountCard() {
   const session = useSession();
+  const { controller, kidsAge } = useProfiles();
   const account = useAccount().data;
   const [confirming, setConfirming] = useState(false);
+  const [askingPin, setAskingPin] = useState(false);
+  // Without the profile code yet, a Kids profile applied last counts (it fails closed).
+  const signOut = () => {
+    if (controller ? controller.kidsLocked() : kidsAge !== undefined) setAskingPin(true);
+    else session.signOut();
+  };
   const name = account?.username ?? "put.io";
   const disk = account?.disk;
   const used = disk && disk.size ? Math.min(1, disk.used / disk.size) : 0;
@@ -127,10 +135,11 @@ function AccountCard() {
           <span>Sign out of put.io? This browser forgets your library and sign-ins.</span>
           <div className="chips">
             <button type="button" className="pill pill-small" onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="button" className="pill pill-small pill-danger" onClick={() => session.signOut()}>Sign Out</button>
+            <button type="button" className="pill pill-small pill-danger" onClick={signOut}>Sign Out</button>
           </div>
         </div>
       )}
+      {askingPin && <PinPad purpose="check" frame="dialog" onCancel={() => setAskingPin(false)} onDone={() => { setAskingPin(false); session.signOut(); }} />}
     </section>
   );
 }

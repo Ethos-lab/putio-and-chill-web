@@ -40,6 +40,9 @@ export { APPLIED_KEY, type AppliedRecord } from "./appliedRecord";
 
 export const HISTORY_PROBLEM = "Couldn't move this browser's history. Try again.";
 
+/** `pick` refused: a Kids profile is in use and the PIN wasn't entered (ask for it, then pick again). */
+export const PIN_NEEDED: unique symbol = Symbol("PIN needed");
+
 /** "1" while this browser's history waits for the first pick. */
 export const unclaimedKey = (account: string) => `pc.profile.unclaimed.${keySafe(account)}`;
 /** The main profile's positions put.io wasn't sent yet while another profile is the browser's (`{fileID: position}`). */
@@ -348,11 +351,11 @@ export class ProfileController {
 
   /** Who's watching?: held history goes to main unless this is main; captures and saves the current profile; applies
    * and remembers this one. Waits while a video plays. Returns what to show when the pick can't be made (the held
-   * history has nowhere to go: main can't be read). */
-  async pick(id: string): Promise<string | undefined> {
+   * history has nowhere to go: main can't be read), or `PIN_NEEDED` when leaving a Kids profile without the PIN. */
+  async pick(id: string): Promise<string | typeof PIN_NEEDED | undefined> {
     if (!this.find(id) || this.stopped()) return undefined;
     // Leaving a Kids profile needs the PIN first; staying in it doesn't.
-    if (this.kidsLocked() && id !== this.activeID()) return undefined;
+    if (this.kidsLocked() && id !== this.activeID()) return PIN_NEEDED;
     const generation = this.generation;
     // The player is another page: the switch waits until it closes (its positions would land in the next profile).
     while (this.deps.isPlaying()) {
@@ -478,11 +481,13 @@ export class ProfileController {
       this.deps.person.write(result, target);
       // Picked again after it was gone (put.io listed it again): it's in use, so it's saved again.
       this.forgotten.delete(target.id);
+      const previousID = this.appliedID;
       this.appliedID = target.id;
       this.appliedIsMain = target.isMain;
       this.appliedIsKids = isKidsProfile(target);
-      // A Kids profile starts locked: what the PIN opened was for the one before.
-      if (this.appliedIsKids) this.relock();
+      // Another Kids profile starts locked: what the PIN opened was for the one before. The same one applied again (a
+      // page load's start finishing after the PIN was typed) keeps what was opened.
+      if (this.appliedIsKids && previousID !== target.id) this.relock();
       this.recordApplied();
       if (target.isMain && this.acct !== undefined) this.kv.write(mainUnsentKey(this.acct), null);
       this.profiles.setActive(target.id, remember);
@@ -827,7 +832,7 @@ export class ProfileController {
 
   /** Sets (or replaces) the parent PIN in the main profile and saves it; wrong tries start over, and a Kids profile in
    * use is open (the parent just proved who they are). False: not 4 digits, no main profile yet, or inside a Kids
-   * profile without the PIN or Forgot PIN?. */
+   * profile without the PIN or `forgotPinConfirmed`. */
   async setKidsPin(pin: string): Promise<boolean> {
     const now = this.clock();
     if (!this.mainProfile() || (this.kidsLocked() && !this.pinResetAllowed)) return false;
@@ -902,10 +907,15 @@ export class ProfileController {
     return this.all().some((p) => p.id !== id && isKidsProfile(p));
   }
 
-  /** Forgot PIN? with the same put.io account: wrong tries start over (a lock ends), and one new PIN may be set even
-   * from inside a Kids profile. */
+  /** Wrong tries start over (a lock ends). */
   clearPinAttempts(): void {
     saveAttempts({ wrongInARow: 0 });
+  }
+
+  /** Forgot PIN? signed in with the same put.io account: the tries start over, and one new PIN may be set, also from
+   * inside a locked Kids profile (the only way to that there). */
+  forgotPinConfirmed(): void {
+    this.clearPinAttempts();
     this.pinResetAllowed = true;
   }
 

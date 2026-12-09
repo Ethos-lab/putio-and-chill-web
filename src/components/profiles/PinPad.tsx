@@ -27,16 +27,15 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
   /** A digit is being checked or set: further keys wait. */
   const working = useRef(false);
   /** "Forgot PIN?" under way: the code once put.io gave one. */
-  const [forgot, setForgot] = useState<{ code?: string; stop: AbortController }>();
+  const [forgot, setForgot] = useState<{ code?: string }>();
+  /** Stops the Forgot PIN? under way (Cancel, or the pad going). */
+  const forgotStop = useRef<AbortController>();
   const live = useRef(true);
   const done = useRef(onDone);
   done.current = onDone;
   const box = useRef<HTMLDivElement>(null);
   // Without the profile code yet nothing can be checked or set (it never lets anyone through).
   const state: KidsPinState = controller?.kidsPinState() ?? "notRead";
-
-  /** The Forgot PIN? under way, stopped when the pad goes. */
-  const forgotStop = useRef<AbortController>();
 
   useEffect(() => {
     live.current = true;
@@ -88,7 +87,7 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
     if (forgot || !putio || !controller) return;
     const stop = new AbortController();
     forgotStop.current = stop;
-    setForgot({ stop });
+    setForgot({});
     try {
       const result = await forgotPinSignIn({
         request: () => requestDeviceCode(PUTIO_APP_ID),
@@ -96,17 +95,20 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
         // The new sign-in is only asked whose account it is, then dropped.
         accountFor: (token) => new PutioClient(token).account(),
         mine: () => putio.account(),
-        onCode: (code) => { if (live.current) setForgot((f) => (f?.stop === stop ? { ...f, code } : f)); },
+        onCode: (code) => { if (live.current && forgotStop.current === stop) setForgot({ code }); },
         signal: stop.signal,
       });
       if (!live.current || stop.signal.aborted) return;
       // The same account: wrong tries start over (a lock ends), and a new PIN may be set.
-      if (result === "same") controller.clearPinAttempts();
+      if (result === "same") controller.forgotPinConfirmed();
       show(afterForgot(current.current, result));
     } catch {
       // Cancelled: the pad stays as it was.
     } finally {
-      if (live.current) setForgot((f) => (f?.stop === stop ? undefined : f));
+      if (live.current && forgotStop.current === stop) {
+        forgotStop.current = undefined;
+        setForgot(undefined);
+      }
     }
   }
 
@@ -152,7 +154,7 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
           ) : (
             <span className="profile-spinner pin-spinner" aria-hidden="true" />
           )}
-          <button type="button" className="pill pill-small" onClick={() => forgot.stop.abort()}>Cancel</button>
+          <button type="button" className="pill pill-small" onClick={() => forgotStop.current?.abort()}>Cancel</button>
         </div>
       ) : (
         canForget(entry, state) && putio && (

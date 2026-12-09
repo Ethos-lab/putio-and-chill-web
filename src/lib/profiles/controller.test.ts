@@ -3,7 +3,7 @@ import type { PutioAccount, PutioFile } from "../../api/putio";
 import { defaultSettings, withoutPerson } from "../settings";
 import { memoryLocalStorage } from "../testStorage";
 import {
-  APPLIED_KEY, HISTORY_PROBLEM, LEAVE_SEND_MS, mainUnsentKey, needsPicker, PLAYING_SAVE_MS, ProfileController, profilesAccount, unclaimedKey,
+  APPLIED_KEY, HISTORY_PROBLEM, LEAVE_SEND_MS, mainUnsentKey, needsPicker, PIN_NEEDED, PLAYING_SAVE_MS, ProfileController, profilesAccount, unclaimedKey,
 } from "./controller";
 import { memoryKeyValue } from "./keyValue";
 import { savedTitles } from "./logs";
@@ -705,7 +705,7 @@ describe("Kids", () => {
     await s.controller.start();
     // Inside the Kids profile, no PIN yet: Forgot PIN? (the same put.io account) lets one be set, which opens the gate.
     expect(await s.controller.setKidsPin("1234")).toBe(false);
-    s.controller.clearPinAttempts();
+    s.controller.forgotPinConfirmed();
     expect(await s.controller.setKidsPin("1234")).toBe(true);
     expect(s.putio.named("Amir")?.kidsPin?.hash).not.toBe("");
     s.clock.now += MIN;
@@ -849,7 +849,7 @@ describe("the parent PIN", () => {
     const s = await withPin("main-pin.json");
     for (let i = 0; i < 5; i++) await s.controller.checkKidsPin("0000", s.clock.now);
     expect(s.controller.kidsPinLockedSeconds()).toBe(60);
-    s.controller.clearPinAttempts();
+    s.controller.forgotPinConfirmed();
     expect(s.controller.kidsPinLockedSeconds()).toBeUndefined();
     expect(await s.controller.checkKidsPin("1234")).toEqual({ kind: "correct" });
   });
@@ -883,7 +883,8 @@ describe("a Kids profile can't be left without the PIN", () => {
     expect(controller.activeKidsAge()).toBeDefined();
     expect(controller.kidsLocked()).toBe(true);
     s.putio.uploads = [];
-    await controller.pick(MAIN_ID);
+    // Refused, and said so: not taken for a switch that happened.
+    expect(await controller.pick(MAIN_ID)).toBe(PIN_NEEDED);
     expect(controller.activeProfile()?.id).toBe(KID_ID);
     expect(await controller.deleteProfile(KID_ID)).toBe(false);
     expect(await controller.update(KID_ID, { kids: null })).toBe(false);
@@ -931,6 +932,19 @@ describe("a Kids profile can't be left without the PIN", () => {
     expect(s.controller.activeProfile()?.id).toBe(mia);
   });
 
+  it("the PIN typed while a page load is still starting stays: the same Kids profile applied again doesn't lock it", async () => {
+    const first = await withPin("main-pin.json", { inKids: true });
+    first.controller.dispose();
+    // A reload: the browser's copies have main (and its PIN) before put.io is read again.
+    const controller = first.make();
+    expect(controller.kidsLocked()).toBe(true);
+    expect(await controller.checkKidsPin("1234")).toEqual({ kind: "correct" });
+    expect(controller.kidsLocked()).toBe(false);
+    await controller.start();
+    expect(controller.activeProfile()?.id).toBe(KID_ID);
+    expect(controller.kidsLocked()).toBe(false);
+  });
+
   it("a page load into a Kids profile is locked before put.io is read (fails closed)", async () => {
     const s = await withPin("main-pin.json", { inKids: true, start: false });
     expect(s.controller.kidsLocked()).toBe(true);
@@ -942,7 +956,10 @@ describe("a Kids profile can't be left without the PIN", () => {
     const s = await withPin("main-pin-cleared.json", { inKids: true });
     expect(s.controller.kidsPinState()).toBe("notSet");
     expect(await s.controller.setKidsPin("4321")).toBe(false);
+    // Only resetting the tries isn't Forgot PIN?.
     s.controller.clearPinAttempts();
+    expect(await s.controller.setKidsPin("4321")).toBe(false);
+    s.controller.forgotPinConfirmed();
     expect(await s.controller.setKidsPin("4321")).toBe(true);
     expect(s.controller.kidsLocked()).toBe(false);
     expect(await s.controller.checkKidsPin("4321")).toEqual({ kind: "correct" });

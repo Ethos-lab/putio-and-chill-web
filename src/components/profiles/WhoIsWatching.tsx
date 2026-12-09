@@ -4,6 +4,7 @@
  * (and not opened behind the PIN): leaving it, Manage Profiles and Add Profile ask for the PIN first. */
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { focusLost } from "../../lib/focusLost";
+import { pickOutcome } from "../../lib/profiles/editorSave";
 import type { Profile } from "../../lib/profiles/profileFile";
 import { useProfiles } from "../../state/profiles";
 import { CloseIcon, PencilIcon, PlusIcon } from "../Icons";
@@ -52,9 +53,11 @@ export function WhoIsWatching({ onDone, onClose, managing: startManaging = false
     }
     setSwitchingTo(id);
     try {
-      const said = await controller.pick(id);
-      if (said) setProblem(said);
-      else onDone?.();
+      const outcome = pickOutcome(await controller.pick(id));
+      if (outcome.kind === "done") onDone?.();
+      // Refused inside a Kids profile (locked again meanwhile): the PIN first, then the pick again.
+      else if (outcome.kind === "askPin") setAskingPin({ kind: "pick", id });
+      else setProblem(outcome.problem);
     } finally {
       setSwitchingTo(undefined);
     }
