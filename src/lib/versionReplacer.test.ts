@@ -39,7 +39,16 @@ describe("transfersToCancel", () => {
     const pack = running(8, "tv", 9, 2, 2, { releaseName: "T.S02.1080p", pack: true });
     expect(ids(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2 }, [pack]))).toEqual([8]);
   });
-  it("an older record without `pack` is one when its release names no episode", () => {
+  it("an older record whose name has neither tag (\"Show - 203\", a date) isn't a pack: only its own episode is covered", () => {
+    const tagless = running(8, "tv", 9, 2, 2, { releaseName: "Show - 202 [1080p]" });
+    const dated = running(10, "tv", 9, 2, 2, { releaseName: "Show.2024.03.15.1080p.WEB" });
+    expect(isPack(tagless)).toBe(false);
+    expect(isPack(dated)).toBe(false);
+    expect(ids(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2, episode: 2 }, [tagless, dated]))).toEqual([8, 10]);
+    expect(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2, episode: 3 }, [tagless, dated])).toEqual([]);
+  });
+
+  it("an older record without `pack` is one when its release names a season and no episode", () => {
     const old = running(8, "tv", 9, 2, 2, { releaseName: "T.S02.1080p.WEB" });
     expect(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2, episode: 2 }, [old])).toEqual([]);
     expect(ids(transfersToCancel({ tmdbID: 9, kind: "tv", season: 2, episode: 2 }, [running(9, "tv", 9, 2, 2)]))).toEqual([9]);

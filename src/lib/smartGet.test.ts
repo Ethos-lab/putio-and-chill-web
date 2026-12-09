@@ -442,6 +442,14 @@ describe("keep one version when sending", () => {
     expect(pendingTransfers()[0].pack).toBeUndefined();
   });
 
+  it("a name with neither a season nor an episode tag stays one episode: it cancels nothing beyond its own episode", async () => {
+    savePendingTransfers([tracked(81, 9, "tv", 2, 4), { ...tracked(82, 9, "tv", 2, 3), releaseName: "Show.S02E03.720p" }]);
+    const { client, calls } = fake([{ id: 81, status: "DOWNLOADING", file_id: 810 }, { id: 82, status: "DOWNLOADING", file_id: 820 }]);
+    await sendToPutio(client, { ...release("Show - 203 [1080p]", 9), link: "magnet:?xt=urn:btih:ffff&dn=t" }, { tmdbID: 9, kind: "tv", title: "Show", season: 2, episode: 3 }, settings);
+    expect(pendingTransfers()[0].pack).toBeUndefined();
+    expect(calls.filter((c) => c.startsWith("cancel") || c.startsWith("delete"))).toEqual(["cancel 82", "delete 820"]);
+  });
+
   it("another E2 while a pack sent for E2 runs cancels nothing; a season Get cancels that pack", async () => {
     savePendingTransfers([{ ...tracked(80, 9, "tv", 2, 2), releaseName: "Show.S02.1080p", pack: true }]);
     const { client, calls } = fake([{ id: 80, status: "DOWNLOADING", file_id: 800 }]);

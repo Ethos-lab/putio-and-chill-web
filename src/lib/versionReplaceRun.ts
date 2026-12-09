@@ -91,7 +91,10 @@ async function handle(t: PutioTransfer, p: PendingTransfer, deps: ReplaceDeps, f
   if (p.kind === "tv" && p.season !== undefined && !(t.id in settledPacks())) return wait;
   if (deps.isRefreshing()) return wait;
   if (!waitingSince.has(t.id)) waitingSince.set(t.id, now);
-  if (now - waitingSince.get(t.id)! > GIVE_UP_MS) return nothing;
+  if (now - waitingSince.get(t.id)! > GIVE_UP_MS) {
+    console.warn(`Keep one version: gave up on transfer ${t.id} after 30 minutes; nothing was replaced`);
+    return nothing;
+  }
 
   // Other downloads' files are never old copies: those sent after this one (finished or not) and those still
   // running. One of the same title sent later whose files put.io doesn't name yet: wait until it does.

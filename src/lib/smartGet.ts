@@ -187,8 +187,9 @@ export async function sendToPutio(
 ): Promise<PutioTransfer> {
   const { rootID, path } = destination(folders, target.kind, target.title, target.season);
   const hash = hashOf(release.link) ?? normalizeHash(release.infoHash);
-  // A season pack (its name has no episode) covers the season, even when it was sent for one episode.
-  const pack = target.kind === "tv" && target.season !== undefined && release.parsed?.episode === undefined;
+  // A season pack (its name has a season and no episode) covers the season, even when it was sent for one episode.
+  // A name with neither tag ("Show - 103", a date) stays one episode.
+  const pack = target.kind === "tv" && target.season !== undefined && release.parsed?.season !== undefined && release.parsed.episode === undefined;
   const tracked = pendingTransfers();
   let live: PutioTransfer[] | undefined;
   try {

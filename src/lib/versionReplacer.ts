@@ -14,10 +14,12 @@ export interface Coverage { tmdbID: number; season?: number; episode?: number; k
 export const replacedMessage = "Replaced the old version. It's in put.io's Trash.";
 
 /** A season pack: sent as one (the season offer keeps the episode it was offered for), or, for records saved before
- * `pack` existed, a TV download whose release names no episode. */
+ * `pack` existed, a TV download whose release names a season and no episode. A name with neither tag isn't one. */
 export function isPack(p: Pick<PendingTransfer, "kind" | "season" | "releaseName" | "pack">): boolean {
   if (p.pack !== undefined) return p.pack;
-  return p.kind === "tv" && p.season !== undefined && parseReleaseName(p.releaseName ?? "").episode === undefined;
+  if (p.kind !== "tv" || p.season === undefined) return false;
+  const parsed = parseReleaseName(p.releaseName ?? "");
+  return parsed.season !== undefined && parsed.episode === undefined;
 }
 
 /** What a download covers: a pack covers its whole season, whatever episode it was sent for. */
