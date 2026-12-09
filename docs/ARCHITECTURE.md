@@ -103,8 +103,8 @@ the rule comes from the caller's own `search-sources.json` (`src/api/sources/sou
 - The browser sends its put.io token in `x-putio-token`. No token, or one put.io rejects, is 401. The function loads
   the caller's file; no file or no such recipe is 404.
 - The address must be HTTPS, with no user name or password, on a host and port of that recipe's own addresses.
-  Otherwise 403. Redirects are followed at most three times, each checked again, or returned as an error when the
-  recipe says `redirects: false`.
+  Otherwise 403. Redirects are followed at most three times, each checked again (one to another host is 403). When the
+  recipe says `redirects: false`, the redirect status itself is the answer, without where it points.
 - The recipe's own headers are added on the server. Only the status, the body (cut at 5 MB) and the content type come
   back.
 - The parsed file is cached for 1 hour under a SHA-256 of the token and the file version. The token is never logged.

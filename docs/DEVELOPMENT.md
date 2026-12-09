@@ -61,8 +61,8 @@ request goes through `/proxy/source/<recipe id>?url=<encoded https URL>`. The br
 1. Looks up the caller's own `search-sources.json` and finds the recipe. No token or a rejected token is 401; no file
    or no such recipe is 404.
 2. Reaches only HTTPS addresses, with no user name or password, on the hosts and ports of that recipe's own
-   addresses. Anything else is 403. Redirects are followed at most three times, each checked the same way, or
-   returned as an error when the recipe says `redirects: false`.
+   addresses. Anything else is 403. Redirects are followed at most three times, each checked the same way (one to
+   another host is 403). When the recipe says `redirects: false`, the redirect status itself is the answer.
 3. Adds the recipe's own headers on the server, so a browser User-Agent can be set.
 4. Returns only the status, the body (cut at 5 MB) and the content type.
 
