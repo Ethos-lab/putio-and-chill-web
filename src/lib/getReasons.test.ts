@@ -29,9 +29,6 @@ describe("explain", () => {
 describe("reasonMessage", () => {
   const usable = { kind: "noneUsable" as const, found: 0, dead: 0, tooBig: 0, discImage: 0, fake: 0, failed: [] };
 
-  it("says no sources are set up", () => {
-    expect(reasonMessage({ kind: "noSources" }, "X")).toBe("No search sources are set up. Add search-sources.json to your put.io.");
-  });
   it("says sources did not answer", () => {
     expect(reasonMessage({ kind: "sourcesDidNotAnswer", names: ["Knaben", "EZTV"] }, "S02E05")).toBe("No sources answered (Knaben, EZTV). Check your connection or VPN.");
   });

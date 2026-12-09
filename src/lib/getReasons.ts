@@ -1,13 +1,11 @@
 /** Why Smart Get sent nothing, in words every screen can show (port of the iPhone app's SmartPicker.leftovers and
  * NoMatchReason.message), and readable messages for errors from put.io and the sources. */
 import { PutioError } from "../api/putio";
-import { NO_SOURCES_MESSAGE } from "../api/sources";
 import type { Release } from "../api/sources/types";
 import { isDiscImage } from "./releaseSafety";
 import type { SmartGetRule } from "./settings";
 
 export type NoMatchReason =
-  | { kind: "noSources" }
   | { kind: "sourcesDidNotAnswer"; names: string[] }
   | { kind: "nothingFound"; failed: string[] }
   | { kind: "noneUsable"; found: number; dead: number; tooBig: number; discImage: number; fake: number; failed: string[] };
@@ -40,8 +38,6 @@ function list(names: string[]): string | undefined {
 export function reasonMessage(reason: NoMatchReason, what: string, options: { limitGB?: number | null; seasonChecked?: boolean } = {}): string {
   let text: string;
   switch (reason.kind) {
-    case "noSources":
-      return NO_SOURCES_MESSAGE;
     case "sourcesDidNotAnswer":
       text = `No sources answered (${reason.names.join(", ")}). Check your connection or VPN.`;
       break;

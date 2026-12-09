@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useNavigate } from "react-router-dom";
-import { enabledProviders, hasSources, releaseKey, searchReleases, sortReleases, sourceName, type ReleaseSnapshot, type ReleaseSort } from "../api/sources";
+import { enabledProviders, releaseKey, searchReleases, sortReleases, sourceName, type ReleaseSnapshot, type ReleaseSort } from "../api/sources";
 import { fileListReader, fileRejection } from "../api/sources/fileLists";
 import { normalizeHash } from "../api/sources/magnet";
 import { proxyFetcher, type RecipeFetcher } from "../api/sources/recipes/fetcher";
@@ -16,7 +16,7 @@ import { loadSettings, qualityName, useSettings } from "../lib/settings";
 import { badReleases, isBlocked } from "../lib/badReleases";
 import { sourcesStatus, sourcesVersionHeader, useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { reasonMessage, userMessage } from "../lib/getReasons";
-import { AlreadyAdded, displayPath, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
+import { AlreadyAdded, displayPath, ensureNotAlreadyAdded, placeRelease, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
 import { hashOf, isDone, isRunning, markFor, type MarkState } from "../lib/transfers";
 import { catalogSeasonEpisodes, useToast } from "../state/hooks";
 import { useSession } from "../state/session";
@@ -76,12 +76,12 @@ export function useGetAndWatch() {
   const fetcher = useMemo(() => proxyFetcher(() => putioToken, sourcesVersionHeader), [putioToken]);
   const canGet = Boolean(putio) && enabledProviders(settings, status, fetcher).length > 0;
   /** Why Get can't search, for a disabled button's tooltip. */
-  const cantGet = !putio ? "Sign in to put.io first." : canGet ? undefined : noProvidersMessage(hasSources(status));
+  const cantGet = !putio ? "Sign in to put.io first." : canGet ? undefined : noProvidersMessage(status);
 
   async function search(target: GetTarget, options: { onUpdate?: (s: ReleaseSnapshot) => void; signal?: AbortSignal } = {}): Promise<SearchResult> {
     const current = sourcesStatus();
     const providers = enabledProviders(loadSettings(), current, fetcher);
-    if (!providers.length) throw new Error(noProvidersMessage(hasSources(current)));
+    if (!providers.length) throw new Error(noProvidersMessage(current));
     const query = releaseQuery(await withIMDbID(target));
     if (!query) throw new Error(noQueryMessage(target));
     const snapshot = await searchReleases(query, providers, {
@@ -97,23 +97,22 @@ export function useGetAndWatch() {
     return snapshot.releases;
   }
 
-  /** Sends one release, first asking to make room when it doesn't fit (nothing is deleted without asking). Throws
-   * NotEnoughSpace when the user declines. `note` is what the make-room flow says, when it ran. */
+  /** Sends one release, first asking to make room when it doesn't fit (nothing is deleted without asking, and never
+   * for a version put.io already has). Throws NotEnoughSpace when the user declines. `note` is what the make-room
+   * flow says, when it ran. */
   async function place(target: GetTarget, release: Release): Promise<{ transfer: PutioTransfer; note?: string }> {
     if (!putio) throw new Error("Sign in to put.io first.");
     const { item, season, episode } = target;
-    // Sent: the transfer watcher reads put.io now (and every 5 s while it runs), so the marks show it.
     // Already running on put.io (another device): now followed here, so the marks show it too.
-    const transfer = () => sendRelease(putio, release, forSend(target)).then(
-      (t) => { void queryClient.invalidateQueries({ queryKey: ["transfers"] }); return t; },
-      (error) => { if (error instanceof AlreadyAdded) void queryClient.invalidateQueries({ queryKey: ["transfers"] }); throw error; },
-    );
-    const offer = await roomOffer(putio, release.sizeBytes, { title: item.title, kind: item.kind, tmdbID: target.text ? 0 : item.tmdbID, season, episode }).catch(() => undefined);
-    if (!offer) return { transfer: await transfer() };
-    let sent: PutioTransfer | undefined;
-    const note = await askToMakeRoom(offer, putio, async () => { sent = await transfer(); });
-    if (!note || !sent) throw new NotEnoughSpace(offer.title);
-    return { transfer: sent, note };
+    const refreshOnAlready = (error: unknown) => { if (error instanceof AlreadyAdded) void queryClient.invalidateQueries({ queryKey: ["transfers"] }); throw error; };
+    return placeRelease({
+      roomOffer: () => roomOffer(putio, release.sizeBytes, { title: item.title, kind: item.kind, tmdbID: target.text ? 0 : item.tmdbID, season, episode }).catch(() => undefined),
+      checkAlreadyAdded: () => ensureNotAlreadyAdded(putio, release, forSend(target)).catch(refreshOnAlready),
+      askToMakeRoom: (offer, run) => askToMakeRoom(offer, putio, run),
+      // Sent: the transfer watcher reads put.io now (and every 5 s while it runs), so the marks show it.
+      send: () => sendRelease(putio, release, forSend(target)).then((t) => { void queryClient.invalidateQueries({ queryKey: ["transfers"] }); return t; }, refreshOnAlready),
+      declined: (offer) => new NotEnoughSpace(offer.title),
+    });
   }
 
   const sentMessage = (target: GetTarget, release: Release) => {
@@ -144,7 +143,7 @@ export function useGetAndWatch() {
   async function getBest(target: GetTarget) {
     const current = loadSettings();
     if (!current.oneTapGet) { openVersions(target, deps); return; }
-    if (!enabledProviders(current, sourcesStatus(), fetcher).length) { toast(noProvidersMessage(hasSources(sourcesStatus()))); return; }
+    if (!enabledProviders(current, sourcesStatus(), fetcher).length) { toast(noProvidersMessage(sourcesStatus())); return; }
     setBusy(true);
     try {
       const blocked = badReleases();
@@ -173,7 +172,7 @@ export function useGetAndWatch() {
       else if (result.kind === "seasonOffer") await askAboutSeason(target, result.offer);
       else {
         toast(reasonMessage(result.reason, whatFor(target), { limitGB: current.smartGet.maxSizeGB, seasonChecked: result.seasonChecked }));
-        if (result.reason.kind !== "noSources") openVersions(target, deps);
+        openVersions(target, deps);
       }
     } finally {
       setBusy(false);

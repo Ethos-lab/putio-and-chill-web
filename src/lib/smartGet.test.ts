@@ -5,7 +5,7 @@ import type { Release } from "../api/sources/types";
 import { parseReleaseName } from "./releaseName";
 import { defaultSettings, withoutOldFolderPicks } from "./settings";
 import type { GetTarget } from "./releaseQuery";
-import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pendingTransfers, pickRelease, seasonDecision, seasonQuestionText, sendToPutio, savePendingTransfers, smartGet, AlreadyAdded, GetRefused, checkAlreadyAdded, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
+import { destination, displayPath, ensureFolder, folderName, folderPath, PACK_SEEDER_FACTOR, pendingTransfers, pickRelease, placeRelease, seasonDecision, seasonQuestionText, sendToPutio, savePendingTransfers, smartGet, AlreadyAdded, GetRefused, checkAlreadyAdded, WEAK_SEEDERS, type SmartGetDeps } from "./smartGet";
 import type { PutioClient } from "../api/putio";
 
 const GB = 1_000_000_000;
@@ -115,8 +115,9 @@ describe("smartGet", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("says no sources when none were asked", async () => {
-    expect(await smartGet(target, base(async () => snap([], { asked: 0 })))).toEqual({ kind: "noMatch", reason: { kind: "noSources" } });
+  it("a search that can't run (no source to ask) says why, in the search's own words", async () => {
+    const result = await smartGet(target, base(async () => { throw new Error("Still reading search-sources.json…"); }));
+    expect(result).toEqual({ kind: "failed", message: "Still reading search-sources.json…" });
   });
 
   it("names sources when every one failed and nothing came back", async () => {
@@ -481,5 +482,44 @@ describe("keep one version when sending", () => {
     const { client, calls } = fake([{ id: 70, status: "IN_QUEUE" }]);
     await sendToPutio(client, { ...rel, link: "https://example.com/x.torrent" }, dune, settings);
     expect(calls).toEqual(["transfers", "cancel 70", "add"]);
+  });
+});
+
+describe("placeRelease", () => {
+  const sentTransfer = { id: 3 } as PutioTransfer;
+  const steps = (log: string[], extra: Partial<Parameters<typeof placeRelease<string>>[0]> = {}) => ({
+    roomOffer: async () => { log.push("offer"); return "offer" as string | undefined; },
+    checkAlreadyAdded: async () => { log.push("check"); },
+    askToMakeRoom: async (_offer: string, run: () => Promise<void>) => { log.push("ask"); await run(); return "Made room."; },
+    send: async () => { log.push("send"); return sentTransfer; },
+    declined: (offer: string) => new Error(`declined ${offer}`),
+    ...extra,
+  });
+
+  it("checks put.io for the version before asking to make room, and never asks when it's there", async () => {
+    const log: string[] = [];
+    const already = new AlreadyAdded("inPutio", { id: 9 } as PutioTransfer);
+    const error = await placeRelease(steps(log, { checkAlreadyAdded: async () => { log.push("check"); throw already; } })).catch((e) => e);
+    expect(error).toBe(already);
+    expect(log).toEqual(["offer", "check"]);
+  });
+
+  it("then asks (the confirm step stays) and sends", async () => {
+    const log: string[] = [];
+    expect(await placeRelease(steps(log))).toEqual({ transfer: sentTransfer, note: "Made room." });
+    expect(log).toEqual(["offer", "check", "ask", "send"]);
+  });
+
+  it("a download that fits is sent without a question", async () => {
+    const log: string[] = [];
+    expect(await placeRelease(steps(log, { roomOffer: async () => { log.push("offer"); return undefined; } }))).toEqual({ transfer: sentTransfer });
+    expect(log).toEqual(["offer", "send"]);
+  });
+
+  it("a declined question sends nothing", async () => {
+    const log: string[] = [];
+    const error = await placeRelease(steps(log, { askToMakeRoom: async () => { log.push("ask"); return undefined; } })).catch((e) => e);
+    expect(error).toEqual(new Error("declined offer"));
+    expect(log).toEqual(["offer", "check", "ask"]);
   });
 });

@@ -23,9 +23,6 @@ export function enabledProviders(settings: Pick<AppSettings, "sources">, status:
   return providersFromFile(status.file, fetcher).filter((p) => isSourceOn(settings, p.id));
 }
 
-/** Whether the user has any search sources at all (on or off). */
-export const hasSources = (status: SourcesStatus) => status.state === "loaded" && status.file.sources.length > 0;
-
 /** A source's name: its recipe's, else its id. */
 export function sourceName(status: SourcesStatus, id: string): string {
   return (status.state === "loaded" ? status.file.sources.find((s) => s.id === id)?.name : undefined) ?? id;

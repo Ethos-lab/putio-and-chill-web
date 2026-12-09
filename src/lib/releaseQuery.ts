@@ -4,6 +4,7 @@
 import { NO_SOURCES_MESSAGE, type SourceFailure } from "../api/sources";
 import { queryIMDbID, searchText, type ReleaseQuery } from "../api/sources/types";
 import type { CatalogItem } from "../api/tmdb";
+import type { SourcesStatus } from "./sourcesFile";
 
 export interface GetTarget {
   item: CatalogItem;
@@ -31,10 +32,18 @@ export function noQueryMessage(t: GetTarget): string {
   return "Pick a season or an episode to search for.";
 }
 
-/** Why there's no source to ask: no search sources at all (no search-sources.json, or none in it), or every one is
- * turned off. */
-export function noProvidersMessage(hasSources: boolean): string {
-  return hasSources ? "Every source is turned off. Turn one on in Settings → Search Sources." : NO_SOURCES_MESSAGE;
+/** Why there's no source to ask, by the state of search-sources.json: none in put.io (the only time to say "add
+ * it"), not read yet, couldn't be read, read with no usable source, or every source turned off. */
+export function noProvidersMessage(status: SourcesStatus): string {
+  switch (status.state) {
+    case "none": return NO_SOURCES_MESSAGE;
+    case "unknown": return "Still reading search-sources.json…";
+    case "error": return "search-sources.json couldn't be read. See Settings → Search Sources.";
+    case "loaded":
+      return status.file.sources.length
+        ? "Every source is turned off. Turn one on in Settings → Search Sources."
+        : "search-sources.json has no source that can be used. See Settings → Search Sources.";
+  }
 }
 
 /** "No versions found." ("No versions of this episode." for an episode, whose season Versions searched too) with why it may be: searched by name (no IMDb id), and which sources didn't answer. */

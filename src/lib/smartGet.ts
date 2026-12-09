@@ -179,25 +179,38 @@ function throwIfListed(list: PutioTransfer[], want: string, tracked: PendingTran
   throw new AlreadyAdded(isDone(found) ? "inPutio" : "downloading", found);
 }
 
-export async function sendToPutio(
-  putio: PutioClient,
-  release: Release,
-  target: Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt" | "pack">,
-  folders: SendSettings = loadSettings(),
-): Promise<PutioTransfer> {
-  const { rootID, path } = destination(folders, target.kind, target.title, target.season);
+/** The release's info-hash (from its magnet link, else its own), and whether it's a season pack for the target: a
+ * name with a season and no episode covers the season, even when it was sent for one episode. A name with neither
+ * tag ("Show - 103", a date) stays one episode. */
+function sendFacts(release: Release, target: GetTargetForSend): { hash: string | undefined; pack: boolean } {
   const hash = hashOf(release.link) ?? normalizeHash(release.infoHash);
-  // A season pack (its name has a season and no episode) covers the season, even when it was sent for one episode.
-  // A name with neither tag ("Show - 103", a date) stays one episode.
   const pack = target.kind === "tv" && target.season !== undefined && release.parsed?.season !== undefined && release.parsed.episode === undefined;
+  return { hash, pack };
+}
+
+/** Throws `AlreadyAdded` when put.io has the release, running or finished (a running one from another device starts
+ * being followed here). Returns put.io's transfer list it read, as `checkAlreadyAdded`. */
+export async function ensureNotAlreadyAdded(putio: Pick<PutioClient, "transfers">, release: Release, target: GetTargetForSend): Promise<PutioTransfer[] | undefined> {
+  const { hash, pack } = sendFacts(release, target);
   const tracked = pendingTransfers();
-  let live: PutioTransfer[] | undefined;
   try {
-    live = await checkAlreadyAdded(putio, hash, tracked);
+    return await checkAlreadyAdded(putio, hash, tracked);
   } catch (error) {
     follow(error, tracked, target, release, hash, pack);
     throw error;
   }
+}
+
+export async function sendToPutio(
+  putio: PutioClient,
+  release: Release,
+  target: GetTargetForSend,
+  folders: SendSettings = loadSettings(),
+): Promise<PutioTransfer> {
+  const { rootID, path } = destination(folders, target.kind, target.title, target.season);
+  const { hash, pack } = sendFacts(release, target);
+  const tracked = pendingTransfers();
+  let live = await ensureNotAlreadyAdded(putio, release, target);
   let parent: number;
   try {
     parent = await ensureFolder(putio, rootID, path);
@@ -271,7 +284,29 @@ export function seasonDecision(episode: Release | undefined, packs: Release[], r
  * episode keeps the episode, so Continue Watching and next-up find it). */
 export type GetTargetForSend = Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt" | "pack">;
 
-/** The send half: one release to put.io for the target. The page asks to make room first (MakeRoom.tsx). */
+/** One release to put.io, asking to make room first when it doesn't fit. put.io is checked for the version before
+ * the question, so nobody is asked to delete anything for a version put.io already has; the question still comes
+ * before anything is deleted. Throws `declined(offer)` when the user says no (nothing is sent). */
+export async function placeRelease<Offer>(steps: {
+  /** The make-room offer; undefined when the download fits. */
+  roomOffer: () => Promise<Offer | undefined>;
+  /** Throws AlreadyAdded when put.io has the version. */
+  checkAlreadyAdded: () => Promise<unknown>;
+  /** Asks, then makes room and runs `send`; resolves with what to tell the user, undefined when declined. */
+  askToMakeRoom: (offer: Offer, send: () => Promise<void>) => Promise<string | undefined>;
+  send: () => Promise<PutioTransfer>;
+  declined: (offer: Offer) => Error;
+}): Promise<{ transfer: PutioTransfer; note?: string }> {
+  const offer = await steps.roomOffer();
+  if (offer === undefined) return { transfer: await steps.send() };
+  await steps.checkAlreadyAdded();
+  let sent: PutioTransfer | undefined;
+  const note = await steps.askToMakeRoom(offer, async () => { sent = await steps.send(); });
+  if (!note || !sent) throw steps.declined(offer);
+  return { transfer: sent, note };
+}
+
+/** The send half: one release to put.io for the target. The page asks to make room first (placeRelease). */
 export function sendRelease(putio: PutioClient, release: Release, target: GetTargetForSend): Promise<PutioTransfer> {
   return sendToPutio(putio, release, target);
 }
@@ -301,7 +336,8 @@ export type SmartGetResult =
 
 /** What `smartGet` needs, so it runs without React or the network. */
 export interface SmartGetDeps {
-  /** The finished search; `asked` is how many sources were asked. Throws when it can't search (no query). */
+  /** The finished search; `asked` is how many sources were asked. Throws, with the words to show, when it can't search
+   * (no query, or no source to ask). */
   search: (target: GetTarget) => Promise<ReleaseSnapshot & { asked: number }>;
   sourceName: (id: string) => string;
   rule: SmartGetRule;
@@ -343,7 +379,6 @@ export async function smartGet(target: GetTarget, deps: SmartGetDeps): Promise<S
   } catch (error) {
     return { kind: "failed", message: userMessage(error) };
   }
-  if (snapshot.asked === 0) return { kind: "noMatch", reason: { kind: "noSources" } };
   const found = await pickFrom(snapshot, deps.rule, deps);
   let seasonChecked = false;
   if (isEpisode(target) && isWeak(found.release)) {

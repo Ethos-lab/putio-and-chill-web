@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { decodeSourcesFile } from "../api/sources/recipes/sourcesFile";
 import { noProvidersMessage, noQueryMessage, noVersionsMessage, releaseQuery } from "./releaseQuery";
 
 const edGein = { tmdbID: 286801, kind: "tv" as const, title: "Monster: The Ed Gein Story", year: 2025 };
@@ -39,8 +40,21 @@ describe("noVersionsMessage", () => {
 });
 
 describe("noProvidersMessage", () => {
-  it("says to add the file when there are no sources, and to turn one on when they're all off", () => {
-    expect(noProvidersMessage(false)).toBe("No search sources are set up. Add search-sources.json to your put.io.");
-    expect(noProvidersMessage(true)).toBe("Every source is turned off. Turn one on in Settings → Search Sources.");
+  const file = (n: number) => decodeSourcesFile(JSON.stringify({ version: 1, sources: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, name: `S${i}`, type: "json", request: { url: "https://a.example/q" }, fields: { name: "n" } })) }));
+
+  it("no file: says to add it (verbatim)", () => {
+    expect(noProvidersMessage({ state: "none", readAt: 1 })).toBe("No search sources are set up. Add search-sources.json to your put.io.");
+  });
+  it("not read yet: says it's still reading", () => {
+    expect(noProvidersMessage({ state: "unknown" })).toBe("Still reading search-sources.json…");
+  });
+  it("couldn't be read: points to Settings", () => {
+    expect(noProvidersMessage({ state: "error", message: "put.io couldn't be reached.", readAt: 1 })).toBe("search-sources.json couldn't be read. See Settings → Search Sources.");
+  });
+  it("read, with sources all off: says to turn one on", () => {
+    expect(noProvidersMessage({ state: "loaded", file: file(2), version: "1:x", readAt: 1 })).toBe("Every source is turned off. Turn one on in Settings → Search Sources.");
+  });
+  it("read, with no source that can be used: points to Settings", () => {
+    expect(noProvidersMessage({ state: "loaded", file: file(0), version: "1:x", readAt: 1 })).toBe("search-sources.json has no source that can be used. See Settings → Search Sources.");
   });
 });
