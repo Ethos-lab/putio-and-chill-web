@@ -120,7 +120,7 @@ fixed service, add a name and base address to `proxyTargets` (and any headers it
 2. If automatic updates are on and the last load is older than the Settings interval, put.io is read again:
    Movies, TV Series, the picked folders and the loose videos at the top.
 3. New file names are parsed and matched to TMDB (once per name); matched titles appear as they are found.
-4. The pages load their TMDB, Trakt, MyMoviz rows through TanStack Query.
+4. The pages load their TMDB, Trakt and MyMoviz rows through TanStack Query.
 
 **Get & Watch**
 1. The title page builds a target (TMDB item, IMDb id, season/episode).

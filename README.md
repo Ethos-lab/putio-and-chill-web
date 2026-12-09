@@ -113,7 +113,7 @@ into the app or its code, and no chill account is needed.
 | `VITE_TRAKT_CLIENT_ID` | IMDb Top 250, box office | trakt.tv → Your API Apps |
 | `VITE_PUTIO_APP_ID` | The put.io app the sign-in code belongs to (a default is set) | put.io → Settings → OAuth apps |
 
-`.env.local` is gitignored. Users sign in to put.io in the app; An OpenSubtitles key is
+`.env.local` is gitignored. Users sign in to put.io in the app. An OpenSubtitles key is
 optional and lives in Settings. Everything (sign-ins, settings, the library cache) stays in the browser's
 localStorage; nothing is sent anywhere but the services themselves.
 

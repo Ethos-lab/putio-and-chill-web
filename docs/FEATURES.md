@@ -123,11 +123,11 @@ lists what the web version leaves out.
   same content are cancelled when you send the new one. When the new one is ready, the old copy goes to put.io's
   Trash, and your place and watched state move to the new file. An old download is deleted whole only when every
   video in it is replaced; otherwise only the old file goes. An old copy is deleted only when the app is sure: a
-  season pack counts as the whole season, and only for names that show a season and no episode. The file you are
-  playing is never offered or deleted.
+  season pack counts as the whole season however it was sent, and an older record counts as one only when its name
+  shows a season and no episode. The file you are playing is never offered or deleted.
 - **Make Room**: when a download doesn't fit, the app offers to delete whole downloads. The ones unseen longest go
-  first. Each row says "Last watched 3 months ago" or "Never watched". Nothing in progress, on My List or being
-  downloaded is offered, and nothing is deleted before you confirm.
+  first. Each row says "Last watched 3 months ago" or "Never watched". Nothing you're partway through, on My List,
+  playing or still downloading is offered, and nothing is deleted before you confirm.
 - **Transfers**: progress, speed and status in Library; a failed transfer says why. A **Ready to watch** toast when
   done, and a title you asked for while its page is open counts down and plays (Auto-play when ready).
 - **put.io folders**: downloads go to `Movies` and `TV Series/<Show>/Season N` at the top of put.io (found ignoring
