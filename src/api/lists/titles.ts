@@ -1,4 +1,4 @@
-/** Titles from lists outside TMDB (Trakt, chill.institute, MyMoviz, IMDb) and how they become TMDB items: by TMDB id,
+/** Titles from lists outside TMDB (Trakt, MyMoviz, IMDb) and how they become TMDB items: by TMDB id,
  * else IMDb id, else title and year. Each title is looked up once; matches are kept in this browser. */
 import { items, tmdbGet, type CatalogItem, type MediaKind, type RawItem } from "../tmdb";
 import { readJSON, writeJSON } from "../../lib/storage";
@@ -26,7 +26,7 @@ function sortDate(t: ListTitle): string | undefined {
   return t.year ? `${t.year}-12-31` : undefined;
 }
 
-/** Several lists as one (port of ChillMerge.combine): round-robin so each list's top picks come before any list's
+/** Several lists as one (port of the iPhone app's list merge): round-robin so each list's top picks come before any list's
  * tail, duplicates dropped (first wins), then newest first with undated titles after, in list order. */
 export function combine(lists: ListTitle[][]): ListTitle[] {
   const seen = new Set<string>();

@@ -10,7 +10,6 @@ import { CheckIcon, ChevronRight } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
 import { useSettings } from "../lib/settings";
 import { useMyList } from "../state/hooks";
-import { useSession } from "../state/session";
 import { useInPutio } from "./Home";
 import "../styles/lists.css";
 
@@ -181,16 +180,15 @@ function ChartList({ id }: { id: string }) {
 }
 
 function LatestList({ kind }: { kind: MediaKind }) {
-  const { chill } = useSession();
   const [count, setCount] = useState(STEP);
-  const titles = useLatest(kind, Boolean(chill));
+  const titles = useLatest(kind);
   const resolved = useResolved(`latest-${kind}`, titles.data, count);
   const items = (resolved.data ?? []).filter((i) => i.kind === kind);
   const total = titles.data?.length ?? 0;
   return (
     <>
       <Heading eyebrow={kind === "tv" ? "TV" : "MOVIES"} title={kind === "tv" ? "Latest Shows" : "Latest Movies"}
-        note={chill ? "From chill.institute and MyMoviz, newest first" : "From MyMoviz, newest first. Connect chill.institute in Settings for more."} />
+        note="From MyMoviz, newest first" />
       <Status loading={titles.isLoading || (resolved.isLoading && !resolved.data)} failed={titles.isError} empty={!items.length} />
       {items.length > 0 && <Grid items={items} />}
       <MoreButton hasMore={count < total && Boolean(resolved.data)} loading={resolved.isFetching} onMore={() => setCount((c) => c + STEP)} />

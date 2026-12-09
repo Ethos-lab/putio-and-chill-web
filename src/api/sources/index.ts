@@ -1,39 +1,41 @@
-/** Every torrent source at once (port of the iPhone app's ReleaseAggregator): the sources turned on in Settings are
- * asked in parallel, each with 12 seconds to answer; the same torrent from several sources becomes one row. Releases
- * that look fake never come out of it: names and sizes are checked as they arrive (lib/releaseSafety), releases
- * downloaded before and found fake are dropped, and once every source has answered the file lists of the top
- * releases are read (fileLists) before the search counts as finished. */
-import type { ChillClient } from "../chill";
+/** Every search source at once (port of the iPhone app's ReleaseAggregator): the recipes in the user's
+ * search-sources.json that are turned on in Settings are asked in parallel, each with 12 seconds to answer; the same
+ * release from several sources becomes one row. Releases that look fake never come out of it: names and sizes are
+ * checked as they arrive (lib/releaseSafety), releases downloaded before and found fake are dropped, and once every
+ * source has answered the file lists of the top releases are read (fileLists) before the search counts as finished. */
 import { badReleases, isBlocked } from "../../lib/badReleases";
 import { describeRejection, releaseRejection, type ReleaseRejection } from "../../lib/releaseSafety";
 import { isSourceOn, type AppSettings } from "../../lib/settings";
-import { apibay } from "./apibay";
-import { eztv } from "./eztv";
-import { knaben } from "./knaben";
-import { torrentGalaxy } from "./torrentgalaxy";
-import { torrentsCSV } from "./torrentscsv";
-import { fileListCandidates, fileRejections } from "./fileLists";
+import type { SourcesStatus } from "../../lib/sourcesFile";
+import { fileListCandidates, fileRejections, type FileListReader } from "./fileLists";
+import type { RecipeFetcher } from "./recipes/fetcher";
+import { providersFromFile } from "./recipes/recipeProvider";
 import { anySignal, releaseKey, SourceError, type Release, type ReleaseQuery, type SourceID, type SourceProvider } from "./types";
-import { yts } from "./yts";
 
 export type { Release, ReleaseQuery, SourceID, SourceProvider } from "./types";
 export { releaseKey } from "./types";
 
-const direct: Record<string, SourceProvider> = { yts, eztv, apibay, knaben, torrentscsv: torrentsCSV, torrentgalaxy: torrentGalaxy };
+export const NO_SOURCES_MESSAGE = "No search sources are set up. Add search-sources.json to your put.io.";
 
-export const sourceNames: Record<string, string> = {
-  chill: "chill.institute", yts: "YTS", eztv: "EZTV", apibay: "The Pirate Bay", knaben: "Knaben", torrentscsv: "Torrents.csv",
-  torrentgalaxy: "TorrentGalaxy",
-};
-
-/** The sources to ask: those turned on, in Settings' order; chill.institute only when it's connected. */
-export function enabledProviders(settings: Pick<AppSettings, "sources">, chill?: ChillClient): SourceProvider[] {
-  // The six built-in sources and chill, until recipes from the user's file replace them.
-  return ["chill", ...Object.keys(direct)].filter((id) => isSourceOn(settings, id)).flatMap((id): SourceProvider[] => {
-    if (id === "chill") return chill ? [chill] : [];
-    return [direct[id]];
-  });
+/** The sources to ask: the file's recipes that are on, in the file's order. None until a file is read. */
+export function enabledProviders(settings: Pick<AppSettings, "sources">, status: SourcesStatus, fetcher: RecipeFetcher): SourceProvider[] {
+  if (status.state !== "loaded") return [];
+  return providersFromFile(status.file, fetcher).filter((p) => isSourceOn(settings, p.id));
 }
+
+/** Whether the user has any search sources at all (on or off). */
+export const hasSources = (status: SourcesStatus) => status.state === "loaded" && status.file.sources.length > 0;
+
+/** A source's name: its recipe's, else its id. */
+export function sourceName(status: SourcesStatus, id: string): string {
+  return (status.state === "loaded" ? status.file.sources.find((s) => s.id === id)?.name : undefined) ?? id;
+}
+
+/** Each source's error from the last search that asked it (none when it answered), for Settings. Kept for the
+ * session only. */
+const lastSourceErrors = new Map<SourceID, string>();
+
+export const lastSourceError = (id: SourceID): string | undefined => lastSourceErrors.get(id);
 
 export interface SourceFailure { source: SourceID; message: string }
 
@@ -65,7 +67,7 @@ export function screenReleases(rows: Release[], query: ReleaseQuery, blocked: Se
 }
 
 /** Adds `incoming` to `existing`, first-seen order. Duplicates keep the most seeders, every source tag, a size when
- * one of them knows it, and a magnet link over a chill link. */
+ * one of them knows it, and a magnet link over a plain link. */
 export function mergeReleases(existing: Release[], incoming: Release[]): Release[] {
   const byKey = new Map<string, Release>();
   for (const row of [...existing, ...incoming]) {
@@ -100,10 +102,10 @@ export function sortReleases(list: Release[], sort: ReleaseSort): Release[] {
   });
 }
 
-const failureMessage = (id: SourceID, error: unknown) => {
-  if (error instanceof SourceError) return `${sourceNames[id]} ${error.message}.`;
-  if (error instanceof DOMException && error.name === "TimeoutError") return `${sourceNames[id]} didn't answer in time.`;
-  return error instanceof Error && error.message ? error.message : `${sourceNames[id]} failed.`;
+const failureMessage = (name: string, error: unknown) => {
+  if (error instanceof SourceError) return `${name} ${error.message}.`;
+  if (error instanceof DOMException && error.name === "TimeoutError") return `${name} didn't answer in time.`;
+  return error instanceof Error && error.message ? error.message : `${name} failed.`;
 };
 
 /** Asks every provider in parallel. `onUpdate` gets a snapshot after each one answers, so a list can fill in as
@@ -117,10 +119,15 @@ export async function searchReleases(
     blocked?: Set<string>;
     /** Read the top releases' file lists before finishing (default on). */
     checkFiles?: boolean;
+    /** How file lists are fetched and read (default: only lists that came with a release). */
+    fileLists?: FileListReader;
+    /** A source's name for failure messages (default: its id). */
+    sourceName?: (id: SourceID) => string;
   } = {},
 ): Promise<ReleaseSnapshot> {
   const timeoutMs = options.timeoutMs ?? 12_000;
   const blocked = options.blocked ?? badReleases();
+  const name = options.sourceName ?? ((id: SourceID) => id);
   let snapshot: ReleaseSnapshot = { releases: [], failures: [], pending: providers.map((p) => p.id), hidden: 0 };
   options.onUpdate?.(snapshot);
   await Promise.all(providers.map(async (provider) => {
@@ -131,9 +138,11 @@ export async function searchReleases(
     try {
       rows = await provider.releases(query, signal);
     } catch (error) {
-      failure = { source: provider.id, message: failureMessage(provider.id, timeout.aborted ? new DOMException("", "TimeoutError") : error) };
+      failure = { source: provider.id, message: failureMessage(name(provider.id), timeout.aborted ? new DOMException("", "TimeoutError") : error) };
     }
     if (options.signal?.aborted) return;
+    if (failure) lastSourceErrors.set(provider.id, failure.message);
+    else lastSourceErrors.delete(provider.id);
     const kept = screenReleases(rows, query, blocked);
     const pending = snapshot.pending.filter((id) => id !== provider.id);
     snapshot = {
@@ -146,7 +155,7 @@ export async function searchReleases(
     options.onUpdate?.(snapshot);
   }));
   if (!snapshot.checkingFiles || options.signal?.aborted) return snapshot;
-  const rejected = await fileRejections(fileListCandidates(snapshot.releases), options.signal);
+  const rejected = await fileRejections(fileListCandidates(snapshot.releases), options.fileLists, options.signal);
   for (const r of snapshot.releases) { const reason = rejected.get(releaseKey(r)); if (reason) logRejection(r.name, reason); }
   snapshot = {
     ...snapshot,

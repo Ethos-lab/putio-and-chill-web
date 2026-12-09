@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noQueryMessage, noVersionsMessage, releaseQuery } from "./releaseQuery";
+import { noProvidersMessage, noQueryMessage, noVersionsMessage, releaseQuery } from "./releaseQuery";
 
 const edGein = { tmdbID: 286801, kind: "tv" as const, title: "Monster: The Ed Gein Story", year: 2025 };
 
@@ -33,5 +33,12 @@ describe("noVersionsMessage", () => {
     );
     expect(noVersionsMessage({ kind: "episode", title: "Severance", imdbID: "tt11280740", season: 2, episode: 4 }))
       .toBe("No versions found. Try again later, or turn on more sources in Settings.");
+  });
+});
+
+describe("noProvidersMessage", () => {
+  it("says to add the file when there are no sources, and to turn one on when they're all off", () => {
+    expect(noProvidersMessage(false)).toBe("No search sources are set up. Add search-sources.json to your put.io.");
+    expect(noProvidersMessage(true)).toBe("Every source is turned off. Turn one on in Settings → Search Sources.");
   });
 });

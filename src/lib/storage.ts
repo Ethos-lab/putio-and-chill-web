@@ -35,7 +35,8 @@ export function writeString(key: string, value: string | null): void {
 
 export const keys = {
   putioToken: "pc.putio.token",
-  chillToken: "pc.chill.token",
+  /** Left by older versions (a second account's token); removed at launch. */
+  oldChillToken: "pc.chill.token",
   library: "pc.library.v1",
   matches: "pc.matches.v1",
   /** Fix Match choices (matchOverrides.ts). */

@@ -1,5 +1,6 @@
 /** Cloudflare Pages Function: /proxy/<name>/… → the allow-listed service in src/api/sources/proxyTargets.ts, for
- * the sources that don't allow browser requests (apibay, Knaben, …). The dev server does the same (vite.config.ts).
+ * the services that don't allow browser requests (OpenSubtitles, IMDb, MyMoviz). The dev server does the same
+ * (vite.config.ts).
  * Only listed hosts, GET/HEAD/POST and the allowed headers go out; only the body, status and content type come
  * back, so it can't be used as an open proxy or to set cookies on this site. /proxy/opensubtitles/file?url=… fetches
  * one subtitle file, only from OpenSubtitles hosts (see subtitleFileResponse). /proxy/source/<recipe id>?url=…

@@ -1,26 +1,27 @@
-/** What every torrent source returns, and what it is asked for (the iPhone app's Release, MediaQuery and
+/** What every search source returns, and what it is asked for (the iPhone app's Release, MediaQuery and
  * ReleaseRelevance). */
 import type { ParsedRelease } from "../../lib/releaseName";
 import type { TorrentFile } from "../../lib/releaseSafety";
 import { sameShow, searchTitle } from "../../lib/showTitle";
 
-/** A source's id: a recipe's id in search-sources.json, or "chill". */
+/** A source's id: a recipe's id in search-sources.json. */
 export type SourceID = string;
 
 export interface Release {
   name: string;
-  /** A magnet link (built from the info-hash where the source only gives a hash), or chill's own link. */
+  /** A magnet link (built from the info-hash where the source only gives a hash), or the source's own link. */
   link: string;
-  /** Lowercase 40-character hex; the key that merges the same torrent found on several sources. */
+  /** Lowercase 40-character hex; the key that merges the same release found on several sources. */
   infoHash?: string;
   sizeBytes?: number;
   seeders?: number;
-  /** Where it was found, e.g. "YTS", "TPB", "chill · 1337x". */
+  /** Where it was found: the tags of the recipes that found it. */
   sources: string[];
   parsed: ParsedRelease;
-  /** The files inside, when the source listed them with the result (TorrentGalaxy's detail page). */
+  /** The files inside, when the source listed them with the result (a recipe's detail page). */
   files?: TorrentFile[];
-  /** Where the file list can be read on request (apibay, through the proxy), for the few releases worth checking. */
+  /** Where the file list can be read on request (a recipe's `fileList`, through the source proxy), for the few
+   * releases worth checking. */
   fileListURL?: string;
   /** The recipe that found it (its id), for reading its file list the recipe's way. */
   sourceID?: string;
@@ -83,13 +84,6 @@ export function matchesQuery(p: ParsedRelease, query: ReleaseQuery): boolean {
   }
 }
 
-/** Numbers that arrive as numbers or strings ("946"); nothing for empty values. */
-export function lossyNumber(v: unknown): number | undefined {
-  if (v === null || v === undefined || v === "") return undefined;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
-}
-
 export class SourceError extends Error {
   /** The answer was cut at 5 MB and nothing in it could be read. */
   readonly truncated: boolean;
@@ -98,34 +92,6 @@ export class SourceError extends Error {
     super(message);
     this.truncated = options.truncated ?? false;
   }
-}
-
-/** fetch with one readable error per source; only answers in the 200s come back. */
-async function fetchOK(source: SourceID, url: string, init: RequestInit): Promise<Response> {
-  let response: Response;
-  try {
-    response = await fetch(url, init);
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new SourceError(source, "couldn't be reached");
-  }
-  if (!response.ok) throw new SourceError(source, `answered ${response.status}`);
-  return response;
-}
-
-/** fetch + JSON with one readable error per source. */
-export async function fetchJSON<T>(source: SourceID, url: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetchOK(source, url, init);
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new SourceError(source, "sent something unreadable");
-  }
-}
-
-/** fetch + text (HTML pages), with the same errors as fetchJSON. */
-export async function fetchText(source: SourceID, url: string, init: RequestInit = {}): Promise<string> {
-  return (await fetchOK(source, url, init)).text();
 }
 
 /** AbortSignal.any, for browsers that don't have it yet. */

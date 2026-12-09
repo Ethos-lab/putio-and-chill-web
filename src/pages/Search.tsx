@@ -49,7 +49,7 @@ export function Search() {
 
         <div className="chips">
           {q && (
-            <button type="button" className="pill" disabled={!get.canGet} title={get.canGet ? undefined : "Connect chill.institute in Settings"}
+            <button type="button" className="pill" disabled={!get.canGet} title={get.cantGet}
               onClick={() => { remember(); setVersions({ item: { tmdbID: 0, kind: "movie", title: q }, text: q }); }}>
               Search releases for “{q}”
             </button>

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { parseChillRSS, fromChillMovie, fromChillShow } from "./chillCatalog";
 import { isShowType, parseIMDbRef, parseListPage } from "./imdb";
 import { parseMyMoviz } from "./mymoviz";
 import { combine, decodeEntities, imdbIDIn, splitYear, type ListTitle } from "./titles";
@@ -10,11 +9,11 @@ const t = (title: string, extra: Partial<ListTitle> = {}): ListTitle => ({ kind:
 
 describe("combine", () => {
   it("keeps each title once and puts the newest first", () => {
-    const chill = [t("Old", { imdbID: "tt0000001", releaseDate: "2020-01-01", source: "chill" }), t("New", { imdbID: "tt0000002", releaseDate: "2026-05-01", source: "chill" })];
+    const first = [t("Old", { imdbID: "tt0000001", releaseDate: "2020-01-01", source: "first" }), t("New", { imdbID: "tt0000002", releaseDate: "2026-05-01", source: "first" })];
     const mymoviz = [t("New", { imdbID: "tt0000002", year: 2026, source: "MYMOVIZ" }), t("Mid", { year: 2024, source: "MYMOVIZ" })];
-    const merged = combine([chill, mymoviz]);
+    const merged = combine([first, mymoviz]);
     expect(merged.map((x) => x.title)).toEqual(["New", "Mid", "Old"]);
-    // Round-robin: MyMoviz's top pick is seen before chill's second.
+    // Round-robin: MyMoviz's top pick is seen before the first list's second.
     expect(merged[0].source).toBe("MYMOVIZ");
   });
 
@@ -57,25 +56,6 @@ describe("MyMoviz", () => {
       { kind: "movie", title: "Tom & Jerry", year: 2025, imdbID: undefined, source: "MYMOVIZ" },
       { kind: "movie", title: "Heat", year: 1995, imdbID: "tt0113277", source: "MYMOVIZ" },
     ]);
-  });
-});
-
-describe("chill.institute", () => {
-  it("reads RSS items, collapsing several releases of one movie", () => {
-    const xml = `<?xml version="1.0"?><rss><channel><title>chill</title>
-      <item><title><![CDATA[Dune.Part.Two.2024.1080p.WEB-DL.H264-GRP]]></title><link>https://www.imdb.com/title/tt15239678/</link></item>
-      <item><title>Dune Part Two 2024 2160p BluRay</title><description>tt15239678</description></item>
-      <item><title>Heat (1995)</title></item>
-    </channel></rss>`;
-    const titles = parseChillRSS(xml, "MOVIES_SOURCE_YTS");
-    expect(titles.map((x) => [x.title, x.year, x.imdbID])).toEqual([["Dune Part Two", 2024, "tt15239678"], ["Heat", 1995, undefined]]);
-  });
-
-  it("maps API movies and shows", () => {
-    expect(fromChillMovie({ id: "movie-1", title: "aurora protocol", titlePretty: "Aurora Protocol", year: 2010, externalUrl: "https://imdb.com/title/tt9000001" }, "S"))
-      .toMatchObject({ kind: "movie", title: "Aurora Protocol", year: 2010, imdbID: "tt9000001" });
-    expect(fromChillShow({ imdbId: "tt9000003", title: "Harbor Ward", year: 0, firstAirDate: "2025-02-01" }))
-      .toMatchObject({ kind: "tv", title: "Harbor Ward", year: undefined, imdbID: "tt9000003", releaseDate: "2025-02-01" });
   });
 });
 

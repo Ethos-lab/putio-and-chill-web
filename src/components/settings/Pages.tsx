@@ -1,10 +1,11 @@
 /** Settings' pages (the iPhone app's Settings, minus what only a device can do). Changes apply right away. */
 import { useState } from "react";
-import { chillSignInURL } from "../../api/chill";
 import { parseIMDbRef } from "../../api/lists/imdb";
-import { sourceNames } from "../../api/sources";
+import { lastSourceError } from "../../api/sources";
 import { hasTMDB } from "../../api/tmdb";
+import { lineText, NO_FILE_TEXT, problemText, sourcesSummary } from "../../lib/searchSourcesView";
 import { isSourceOn, languages, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
+import { reloadSourcesFile, useSearchSources } from "../../lib/sourcesFile";
 import { defaultMoviesPath, defaultTVPath, displayPath } from "../../lib/smartGet";
 import { refreshLibrary, useLibrary } from "../../state/hooks";
 import { useSession } from "../../state/session";
@@ -73,25 +74,76 @@ export function SmartGetPage() {
   );
 }
 
-const sourceAbout: Record<string, string> = {
-  chill: "The indexers you use on chill.institute.",
-  yts: "Movies: small, good-quality encodes.",
-  eztv: "TV episodes and season packs.",
-  apibay: "Movies and TV. Through this site's proxy.",
-  knaben: "Searches many trackers at once. Through this site's proxy.",
-  torrentscsv: "Movies and TV from a public torrent index.",
-  torrentgalaxy: "Movies and TV. Reads the site's pages through this site's proxy.",
-};
+/** A message with the line of search-sources.json it's about under it. */
+function WithLine({ message, line }: { message: string; line?: number }) {
+  const where = lineText(line);
+  return <span className="error-text">{message}{where && <><br />{where}</>}</span>;
+}
 
-export function SourcesPage() {
+/** Settings → Search Sources: what search-sources.json in the user's put.io gave, each source's switch and last
+ * error, and a Reload. */
+export function SearchSourcesPage() {
   const s = useSettings();
-  const { chill } = useSession();
+  const status = useSearchSources();
+  const { putioToken } = useSession();
+  const [reloading, setReloading] = useState(false);
+  async function reload() {
+    if (!putioToken) return;
+    setReloading(true);
+    try {
+      await reloadSourcesFile(putioToken, { force: true });
+    } finally {
+      setReloading(false);
+    }
+  }
+  const reloadButton = (
+    <button type="button" className="pill pill-small" disabled={!putioToken || reloading} onClick={() => void reload()}>
+      {reloading ? "Reading…" : "Reload from put.io"}
+    </button>
+  );
+
+  if (status.state === "loaded") {
+    const { sources, problems } = status.file;
+    return (
+      <>
+        <Group>
+          <Row label={sourcesSummary(status)} description={status.error && <WithLine message={status.error.message} line={status.error.line} />}>{reloadButton}</Row>
+        </Group>
+        {sources.length > 0 && (
+          <Group title="Sources" footer="Get & Watch and Versions ask every source that's on at the same time and show the same version found on several as one, with the most seeders any of them reports. A source that doesn't answer in 12 seconds is skipped.">
+            {sources.map((recipe) => {
+              const error = lastSourceError(recipe.id);
+              return (
+                <ToggleRow key={recipe.id} label={recipe.name} checked={isSourceOn(s, recipe.id)} onChange={(on) => setSourceOn(recipe.id, on)}
+                  description={<>{recipe.tag}{error && <><br /><span className="error-text">{error}</span></>}</>} />
+              );
+            })}
+          </Group>
+        )}
+        {problems.length > 0 && (
+          <Group title="Left out" footer="These sources have a mistake in search-sources.json and aren't asked. Fix the file in put.io, then Reload.">
+            {problems.map((p, i) => <div key={`${p.sourceID ?? ""}-${i}`} className="settings-item error-text small">{problemText(p)}</div>)}
+          </Group>
+        )}
+      </>
+    );
+  }
+
+  if (status.state === "error") {
+    return (
+      <Group footer={NO_FILE_TEXT}>
+        <Row label="search-sources.json couldn't be read" description={<WithLine message={status.message} line={status.line} />}>{reloadButton}</Row>
+      </Group>
+    );
+  }
+
   return (
-    <Group footer="Get & Watch and Versions ask every source that's on at the same time and show the same torrent found on several as one, with the most seeders any of them reports. A source that doesn't answer in 12 seconds is skipped.">
-      {Object.keys(sourceNames).map((id) => (
-        <ToggleRow key={id} label={id === "apibay" ? "The Pirate Bay (apibay)" : sourceNames[id]} checked={isSourceOn(s, id)} onChange={(on) => setSourceOn(id, on)}
-          description={id === "chill" && !chill ? `${sourceAbout.chill} Not connected: connect it in Connected Services.` : sourceAbout[id]} />
-      ))}
+    <Group>
+      <div className="settings-item settings-prose">
+        <p>{status.state === "unknown" && putioToken ? "Reading search-sources.json from put.io…" : "No search sources are set up."}</p>
+        <p className="muted small">{NO_FILE_TEXT}</p>
+        {reloadButton}
+      </div>
     </Group>
   );
 }
@@ -176,21 +228,9 @@ export function FoldersPage() {
 
 export function ServicesPage() {
   const s = useSettings();
-  const session = useSession();
   const [imdbProblem, setIMDbProblem] = useState<string>();
-  // chill.institute signs in through put.io and comes back here with the token in the address.
-  const chillURL = chillSignInURL(`${window.location.origin}/settings?page=services`);
   return (
     <>
-      <Group title="Releases" footer="chill.institute is one of the sources Get & Watch and Versions search. Everything works without it; connect it to add the indexers you use there.">
-        <Row label="chill.institute" description={session.chill ? "Connected" : "Not connected"}>
-          {session.chill
-            ? <button type="button" className="pill pill-small pill-danger" onClick={() => session.setChillToken(null)}>Disconnect</button>
-            : <a className="pill pill-small pill-primary" href={chillURL}>Connect</a>}
-        </Row>
-        {!session.chill && <SaveField label="chill.institute token" placeholder="…or paste your chill.institute token" type="password" onSave={(token) => session.setChillToken(token)} />}
-      </Group>
-
       <Group title="IMDb" footer="Your IMDb watchlist shows on Home. Paste the link to your watchlist or profile (IMDb app: Watchlist → Share → Copy link). It must be public: on imdb.com, Watchlist → Edit → Privacy → Public. The app only reads it.">
         {s.imdbWatchlist ? (
           <Row label="IMDb watchlist" description={s.imdbWatchlist}>
@@ -221,8 +261,8 @@ export function AboutPage() {
     <Group>
       <div className="settings-item settings-prose">
         <p><span className="strong">Putio & Chill</span> for the web: pick a movie or show, send it to put.io, and watch it in the browser.</p>
-        <p className="muted small">Movie and show data from TMDB. Releases from the sources turned on in Settings → Sources; YTS, EZTV, Torrents.csv and chill.institute are asked directly, The Pirate Bay, Knaben and TorrentGalaxy through this site's small proxy (it only reaches those services). Videos stream from your put.io.</p>
-        <p className="muted small">Your put.io and chill.institute sign-ins, API keys and settings are kept only in this browser.</p>
+        <p className="muted small">Movie and show data from TMDB. Versions come from the search sources in search-sources.json in your put.io, turned on in Settings → Search Sources; this site's small proxy asks them for you and reaches only the addresses in your own file. Videos stream from your put.io.</p>
+        <p className="muted small">Your put.io sign-in, API keys and settings are kept only in this browser.</p>
       </div>
     </Group>
   );

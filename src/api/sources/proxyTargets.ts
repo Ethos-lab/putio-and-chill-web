@@ -14,22 +14,10 @@ export interface ProxyTarget {
 }
 
 export const proxyTargets = {
-  apibay: { base: "https://apibay.org" },
-  knaben: { base: "https://api.knaben.org" },
   opensubtitles: { base: "https://api.opensubtitles.com", headers: ["api-key"], fixed: { "User-Agent": "PutioChill v1.0" } },
   imdb: { base: "https://api.graphql.imdb.com", headers: ["x-imdb-client-name", "x-imdb-user-country", "x-imdb-user-language"] },
   /** Latest-movies and latest-shows pages (HTML), read by the lists pages. */
   mymoviz: { base: "https://mymoviz.co", methods: ["GET", "HEAD"] },
-  /** Search and detail pages (HTML). It's a browser site, so the proxy asks like a browser; lowercase keys replace
-   * the browser's own Accept. */
-  torrentgalaxy: {
-    base: "https://torrentgalaxy.info",
-    methods: ["GET", "HEAD"],
-    fixed: {
-      "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
-      accept: "text/html,application/xhtml+xml",
-    },
-  },
 } satisfies Record<string, ProxyTarget>;
 
 export type ProxyName = keyof typeof proxyTargets;
@@ -40,11 +28,6 @@ export const commonHeaders = ["accept", "accept-language", "content-type", "auth
 export const proxyMethods = ["GET", "HEAD", "POST"];
 
 export const allowsMethod = (target: ProxyTarget, method: string) => (target.methods ?? proxyMethods).includes(method.toUpperCase());
-
-/** The address to fetch from the app: proxyURL("apibay", "q.php?q=dune"). */
-export function proxyURL(name: ProxyName, pathAndQuery: string): string {
-  return `/proxy/${name}/${pathAndQuery.replace(/^\/+/, "")}`;
-}
 
 /** Where `/proxy/<name>/<rest>?<query>` goes, or undefined when the name isn't listed. The rest is appended after
  * a "/" and the result must stay on the target's host ("//evil.example" or "@evil.example" can't leave it). */

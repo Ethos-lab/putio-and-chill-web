@@ -1,7 +1,7 @@
 /** What Get & Watch searches sources for, and what it says when it can't or finds nothing (the iPhone app's
  * TitleModel.query and VersionsModel.emptyHint). An IMDb id is optional: shows TMDB has none for are searched by
  * title. */
-import type { SourceFailure } from "../api/sources";
+import { NO_SOURCES_MESSAGE, type SourceFailure } from "../api/sources";
 import { queryIMDbID, searchText, type ReleaseQuery } from "../api/sources/types";
 import type { CatalogItem } from "../api/tmdb";
 
@@ -29,6 +29,12 @@ export function releaseQuery(t: GetTarget): ReleaseQuery | undefined {
 export function noQueryMessage(t: GetTarget): string {
   if (!t.text && !t.item.title.trim()) return "Still loading this title. Try again in a moment.";
   return "Pick a season or an episode to search for.";
+}
+
+/** Why there's no source to ask: no search sources at all (no search-sources.json, or none in it), or every one is
+ * turned off. */
+export function noProvidersMessage(hasSources: boolean): string {
+  return hasSources ? "Every source is turned off. Turn one on in Settings → Search Sources." : NO_SOURCES_MESSAGE;
 }
 
 /** "No versions found." with why it may be: searched by name (no IMDb id), and which sources didn't answer. */

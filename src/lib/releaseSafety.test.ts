@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PutioFile, PutioTransfer } from "../api/putio";
-import { apibay } from "../api/sources/apibay";
-import { clearFileListCache, fileListCandidates, fileRejection, parseApibayFiles } from "../api/sources/fileLists";
+import { clearFileListCache, fileListCandidates, fileListReader, fileRejection, parseRecipeFiles } from "../api/sources/fileLists";
 import { searchReleases } from "../api/sources/index";
-import { parseDetailFiles } from "../api/sources/torrentgalaxy";
+import { sourceProxyURL, type RecipeFetcher, type RecipeRequest } from "../api/sources/recipes/fetcher";
+import sourcesFileText from "../api/sources/recipes/fixtures/search-sources.json?raw";
+import { recipeProvider } from "../api/sources/recipes/recipeProvider";
+import { decodeSourcesFile } from "../api/sources/recipes/sourcesFile";
 import type { Release, SourceProvider } from "../api/sources/types";
 import { badReleases, isBlocked } from "./badReleases";
 import { downloadVerdict, fakeMessage, FILE_GRACE_MS, reviewFinishedDownload } from "./fakeDownloads";
@@ -90,6 +92,8 @@ describe("release names and sizes", () => {
   });
 });
 
+const sourcesFile = decodeSourcesFile(sourcesFileText);
+
 describe("file lists", () => {
   beforeEach(() => clearFileListCache());
   afterEach(() => { vi.unstubAllGlobals(); });
@@ -104,30 +108,39 @@ describe("file lists", () => {
     expect(filesRejection([])).toBeUndefined();
   });
 
-  it("reads apibay's answer, including its 'not found' row", () => {
-    expect(parseApibayFiles([{ name: ["a.mkv"], size: [123] }, { name: ["b.txt"], size: [1] }])).toEqual([{ name: "a.mkv", sizeBytes: 123 }, { name: "b.txt", sizeBytes: 1 }]);
-    expect(parseApibayFiles([{ name: { 0: "Filelist not found" }, size: { 0: "0" } }])).toBeUndefined();
-    expect(parseApibayFiles("nope")).toBeUndefined();
+  it("reads an answer with the recipe's paths, a missing list as unknown", () => {
+    const list = { name: "name[0]", size: "size[0]" };
+    expect(parseRecipeFiles(JSON.stringify([{ name: ["a.mkv"], size: [123] }, { name: ["b.txt"], size: ["1"] }]), list))
+      .toEqual([{ name: "a.mkv", sizeBytes: 123 }, { name: "b.txt", sizeBytes: 1 }]);
+    expect(parseRecipeFiles(JSON.stringify([{ name: { 0: "Filelist not found" }, size: { 0: "0" } }]), list)).toBeUndefined();
+    expect(parseRecipeFiles("nope", list)).toBeUndefined();
+    expect(parseRecipeFiles(JSON.stringify({ data: { files: [{ path: "x.mkv", bytes: 5 }] } }), { files: "data.files[]", name: "path", size: "bytes" }))
+      .toEqual([{ name: "x.mkv", sizeBytes: 5 }]);
   });
 
-  it("reads TorrentGalaxy's file table, skipping the tracker template", () => {
-    const html = `<tr><td class="table_col1">Dune.2024.1080p.mp4</td>
-      <td class="table_col2">3.1 GB</td></tr><tr><td class="table_col1">YTSProxies.com.txt</td><td class="table_col2">584 bytes</td></tr>
-      <td class="table_col1" style="x">\${tracker.tracker}</td><td class="table_col2" align="center"><span>\${tracker.seeders}</span></td>`;
-    expect(parseDetailFiles(html)).toEqual([{ name: "Dune.2024.1080p.mp4", sizeBytes: Math.round(3.1 * GB) }, { name: "YTSProxies.com.txt", sizeBytes: 584 }]);
+  it("fetches a list once, through the release's recipe, and counts unreadable lists as fine", async () => {
+    const requests: [string, RecipeRequest][] = [];
+    const fetcher: RecipeFetcher = async (id, request) => {
+      requests.push([id, request]);
+      if (request.url.includes("id=2")) return { status: 503, text: "busy", truncated: false };
+      return { status: 200, text: JSON.stringify([{ name: ["Dune.mp4.lnk"], size: [2000] }, { name: ["Dune.wmv"], size: [90_000_000] }]), truncated: false };
+    };
+    const reader = fileListReader(sourcesFile, fetcher);
+    const fake = rel("a", "Dune.2024.1080p", { fileListURL: sourceProxyURL("apibay", "https://apibay.org/f.php?id=1"), sourceID: "apibay" });
+    expect(await fileRejection(fake, reader)).toEqual({ kind: "containsProgram", name: "Dune.mp4.lnk" });
+    expect(await fileRejection(fake, reader)).toEqual({ kind: "containsProgram", name: "Dune.mp4.lnk" });
+    expect(await fileRejection(rel("b", "Dune.2024.1080p", { fileListURL: sourceProxyURL("apibay", "https://apibay.org/f.php?id=2") }), reader)).toBeUndefined();
+    expect(requests.map(([id, r]) => [id, r.method, r.url])).toEqual([["apibay", "GET", "https://apibay.org/f.php?id=1"], ["apibay", "GET", "https://apibay.org/f.php?id=2"]]);
   });
 
-  it("fetches a list once, through the proxy, and counts unreadable lists as fine", async () => {
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url.includes("id=2")) return new Response("busy", { status: 503 });
-      return new Response(JSON.stringify([{ name: ["Dune.mp4.lnk"], size: [2000] }, { name: ["Dune.wmv"], size: [90_000_000] }]), { status: 200 });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const fake = rel("a", "Dune.2024.1080p", { fileListURL: "/proxy/apibay/f.php?id=1" });
-    expect(await fileRejection(fake)).toEqual({ kind: "containsProgram", name: "Dune.mp4.lnk" });
-    expect(await fileRejection(fake)).toEqual({ kind: "containsProgram", name: "Dune.mp4.lnk" });
-    expect(await fileRejection(rel("b", "Dune.2024.1080p", { fileListURL: "/proxy/apibay/f.php?id=2" }))).toBeUndefined();
-    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/proxy/apibay/f.php?id=1", "/proxy/apibay/f.php?id=2"]);
+  it("reads nothing without a reader, or for a source whose recipe has no file list", async () => {
+    let asked = 0;
+    const fetcher: RecipeFetcher = async () => { asked++; return { status: 200, text: "[]", truncated: false }; };
+    const listed = rel("a", "Dune.2024.1080p", { fileListURL: sourceProxyURL("apibay", "https://apibay.org/f.php?id=1") });
+    expect(await fileRejection(listed)).toBeUndefined();
+    expect(await fileRejection(rel("b", "Dune.2024.1080p", { fileListURL: sourceProxyURL("yts", "https://yts.example/x") }), fileListReader(sourcesFile, fetcher))).toBeUndefined();
+    expect(await fileRejection(listed, fileListReader(undefined, fetcher))).toBeUndefined();
+    expect(asked).toBe(0);
   });
 
   it("picks the top seeded per quality and every inline list", () => {
@@ -142,13 +155,13 @@ describe("file lists", () => {
     expect(picked.some((r) => r.name.startsWith("No.List"))).toBe(false);
   });
 
-  it("apibay rows carry their list's address and app categories are skipped", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify([
+  it("a recipe's rows carry their list's address and app categories are skipped", async () => {
+    const fetcher: RecipeFetcher = async () => ({ status: 200, truncated: false, text: JSON.stringify([
       { id: "75005578", name: "Dune Part Two (2024) [1080p] [WEBRip]", info_hash: hash("a"), seeders: "9", size: "2968337547", category: "207" },
       { id: "75005579", name: "Dune Part Two 2024 1080p", info_hash: hash("b"), seeders: "9", size: "2968337547", category: "301" },
-    ]), { status: 200 })));
-    const rows = await apibay.releases({ kind: "text", text: "Dune Part Two 2024" });
-    expect(rows.map((r) => r.fileListURL)).toEqual(["/proxy/apibay/f.php?id=75005578"]);
+    ]) });
+    const rows = await recipeProvider(sourcesFile.sources.find((s) => s.id === "apibay")!, fetcher).releases({ kind: "text", text: "Dune Part Two 2024" });
+    expect(rows.map((r) => r.fileListURL)).toEqual([sourceProxyURL("apibay", "https://apibay.org/f.php?id=75005578")]);
   });
 });
 
@@ -158,12 +171,13 @@ describe("search", () => {
   const provider = (rows: Release[]): SourceProvider => ({ id: "apibay", releases: async () => rows });
 
   it("hides fakes by name, size and memory, then checks the top file lists before finishing", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
-      url.includes("id=2") ? [{ name: ["codec.exe"], size: [3_000_000] }, { name: ["Dune.wmv"], size: [9_000_000] }] : [{ name: ["Dune.mkv"], size: [2e9] }],
-    ), { status: 200 })));
+    const fetcher: RecipeFetcher = async (_id, request) => ({ status: 200, truncated: false, text: JSON.stringify(
+      request.url.includes("id=2") ? [{ name: ["codec.exe"], size: [3_000_000] }, { name: ["Dune.wmv"], size: [9_000_000] }] : [{ name: ["Dune.mkv"], size: [2e9] }],
+    ) });
+    const list = (id: number) => sourceProxyURL("apibay", `https://apibay.org/f.php?id=${id}`);
     const rows = [
-      rel("a", "Dune.Part.Two.2024.1080p.WEB-DL", { sizeBytes: 2 * GB, fileListURL: "/f?id=1" }),
-      rel("b", "Dune.Part.Two.2024.1080p.WEB", { sizeBytes: 2 * GB, seeders: 900, fileListURL: "/f?id=2" }),
+      rel("a", "Dune.Part.Two.2024.1080p.WEB-DL", { sizeBytes: 2 * GB, fileListURL: list(1) }),
+      rel("b", "Dune.Part.Two.2024.1080p.WEB", { sizeBytes: 2 * GB, seeders: 900, fileListURL: list(2) }),
       rel("c", "Dune.Part.Two.2024.1080p.WEB-DL.exe", { sizeBytes: 2 * GB }),
       rel("d", "Dune.Part.Two.2024.1080p", { sizeBytes: 4 * MB }),
       rel("e", "Dune.Part.Two.2024.720p.WEB", { sizeBytes: GB }),
@@ -171,6 +185,7 @@ describe("search", () => {
     const updates: { pending: number; checking?: boolean; count: number }[] = [];
     const result = await searchReleases({ kind: "movie", title: "Dune: Part Two", year: 2024 }, [provider(rows)], {
       blocked: new Set([hash("e")]),
+      fileLists: fileListReader(sourcesFile, fetcher),
       onUpdate: (s) => updates.push({ pending: s.pending.length, checking: s.checkingFiles, count: s.releases.length }),
     });
     expect(result.releases.map((r) => r.infoHash)).toEqual([hash("a")]);
@@ -180,7 +195,7 @@ describe("search", () => {
   });
 
   it("matches remembered fakes by hash or link", () => {
-    expect(isBlocked({ link: "https://chill.institute/t/Abc" }, new Set(["https://chill.institute/t/abc"]))).toBe(true);
+    expect(isBlocked({ link: "https://example.com/t/Abc" }, new Set(["https://example.com/t/abc"]))).toBe(true);
     expect(isBlocked(rel("a", "x"), new Set([hash("a")]))).toBe(true);
     expect(isBlocked(rel("a", "x"), new Set())).toBe(false);
   });

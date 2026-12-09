@@ -3,11 +3,11 @@
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Group, NavRow, glyphs } from "../components/settings/Controls";
-import { AboutPage, FoldersPage, LibraryPage, PlaybackPage, ServicesPage, SmartGetPage, SourcesPage, SubtitlesPage } from "../components/settings/Pages";
+import { AboutPage, FoldersPage, LibraryPage, PlaybackPage, SearchSourcesPage, ServicesPage, SmartGetPage, SubtitlesPage } from "../components/settings/Pages";
 import { TopBar } from "../components/TopBar";
 import { bytes } from "../lib/format";
-import { sourceNames } from "../api/sources";
 import { isSourceOn, languageName, qualityName, useSettings } from "../lib/settings";
+import { useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { useAccount } from "../state/hooks";
 import { useSession } from "../state/session";
 
@@ -15,7 +15,7 @@ const pages: Record<string, { title: string; render: () => ReactNode }> = {
   playback: { title: "Playback", render: () => <PlaybackPage /> },
   subtitles: { title: "Subtitles", render: () => <SubtitlesPage /> },
   "smart-get": { title: "Smart Get", render: () => <SmartGetPage /> },
-  sources: { title: "Sources", render: () => <SourcesPage /> },
+  sources: { title: "Search Sources", render: () => <SearchSourcesPage /> },
   library: { title: "Library", render: () => <LibraryPage /> },
   folders: { title: "put.io Folders", render: () => <FoldersPage /> },
   services: { title: "Connected Services", render: () => <ServicesPage /> },
@@ -47,10 +47,9 @@ export function Settings() {
 
 function Hub() {
   const s = useSettings();
-  const session = useSession();
-  const enabled = Object.keys(sourceNames).filter((id) => isSourceOn(s, id) && (id !== "chill" || session.chill)).length;
+  const sources = useSearchSources();
   const smartGet = s.oneTapGet ? [qualityName(s.smartGet.resolution), s.smartGet.maxSizeGB ? `≤ ${s.smartGet.maxSizeGB} GB` : ""].filter(Boolean).join(" · ") : "Off";
-  const connected = [Boolean(session.chill), Boolean(s.imdbWatchlist), Boolean(s.openSubtitlesKey)].filter(Boolean).length;
+  const connected = [Boolean(s.imdbWatchlist), Boolean(s.openSubtitlesKey)].filter(Boolean).length;
   return (
     <>
       <h1 className="display-small">Settings</h1>
@@ -61,7 +60,7 @@ function Hub() {
       </Group>
       <Group>
         <NavRow page="smart-get" icon={glyphs.bolt} color="#eab308" label="Smart Get" value={smartGet} />
-        <NavRow page="sources" icon={glyphs.antenna} color="#a855f7" label="Sources" value={`${enabled} on`} />
+        <NavRow page="sources" icon={glyphs.antenna} color="#a855f7" label="Search Sources" value={sourcesValue(sources, (id) => isSourceOn(s, id))} />
       </Group>
       <Group>
         <NavRow page="library" icon={glyphs.stack} color="#14b8a6" label="Library" value={s.libraryAutoUpdate ? "Updates automatically" : "Manual"} />
@@ -73,6 +72,14 @@ function Hub() {
       </Group>
     </>
   );
+}
+
+/** The hub's line for Search Sources: how many are on, or that there are none. */
+function sourcesValue(status: SourcesStatus, isOn: (id: string) => boolean): string | undefined {
+  if (status.state === "loaded") return status.file.sources.length ? `${status.file.sources.filter((r) => isOn(r.id)).length} on` : "None";
+  if (status.state === "none") return "None";
+  if (status.state === "error") return "Can't read the file";
+  return undefined;
 }
 
 /** put.io account: who, how much space, sign out (asks first). */

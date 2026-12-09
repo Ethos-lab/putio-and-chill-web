@@ -2,9 +2,8 @@
  * share one cache. Lists change slowly: they stay fresh for hours, and the slow ones are kept in this browser so the
  * rows show at once on the next visit. */
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { keys, readJSON, readString, writeJSON } from "../../lib/storage";
+import { readJSON, writeJSON } from "../../lib/storage";
 import type { CatalogItem, MediaKind } from "../tmdb";
-import { chillMovies, chillShows } from "./chillCatalog";
 import { imdbListTitles, parseIMDbRef } from "./imdb";
 import { myMovizLatest } from "./mymoviz";
 import { combine, knownMatch, mapLimited, mergeKey, resolveTitle, resolveTitles, uniqueItems, type ListTitle } from "./titles";
@@ -68,21 +67,15 @@ export function useChart(chartID: string, enabled = true) {
   });
 }
 
-/** "Latest Movies" / "Latest Shows": every chill list (with a chill account) plus MyMoviz's newest, combined,
- * newest first. Either source may fail; the row shows whatever came back. */
-export function useLatest(kind: MediaKind, chillConnected: boolean, enabled = true) {
-  const storageKey = `pc.lists.latest.${kind}.${chillConnected ? "chill" : "open"}.v1`;
+/** "Latest Movies" / "Latest Shows": MyMoviz's newest, newest first. */
+export function useLatest(kind: MediaKind, enabled = true) {
+  const storageKey = `pc.lists.latest.${kind}.open.v1`;
   return useQuery({
-    queryKey: ["latest", kind, chillConnected],
+    queryKey: ["latest", kind],
     queryFn: async () => {
-      const token = chillConnected ? readString(keys.chillToken) : null;
-      const [chill, mymoviz] = await Promise.allSettled([
-        token ? (kind === "tv" ? chillShows(token) : chillMovies(token)) : Promise.resolve([]),
-        myMovizLatest(kind),
-      ]);
-      const lists = [chill, mymoviz].flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-      if (!lists.some((l) => l.length)) throw new Error("No latest titles");
-      return save(storageKey, combine(lists).filter((t) => t.kind === kind));
+      const titles = combine([await myMovizLatest(kind)]).filter((t) => t.kind === kind);
+      if (!titles.length) throw new Error("No latest titles");
+      return save(storageKey, titles);
     },
     enabled,
     staleTime: 6 * hour,

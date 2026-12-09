@@ -1,15 +1,17 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useNavigate } from "react-router-dom";
-import { enabledProviders, releaseKey, searchReleases, sortReleases, sourceNames, type ReleaseSnapshot, type ReleaseSort } from "../api/sources";
+import { enabledProviders, hasSources, releaseKey, searchReleases, sortReleases, sourceName, type ReleaseSnapshot, type ReleaseSort } from "../api/sources";
+import { fileListReader, fileRejection } from "../api/sources/fileLists";
+import { proxyFetcher, type RecipeFetcher } from "../api/sources/recipes/fetcher";
 import type { Release, ReleaseQuery } from "../api/sources/types";
 import { hasTMDB, tmdb } from "../api/tmdb";
 import { bytes } from "../lib/format";
 import { resolutionLabel } from "../lib/releaseName";
-import { noQueryMessage, noVersionsMessage, releaseQuery, type GetTarget } from "../lib/releaseQuery";
+import { noProvidersMessage, noQueryMessage, noVersionsMessage, releaseQuery, type GetTarget } from "../lib/releaseQuery";
 import { loadSettings, qualityName, useSettings } from "../lib/settings";
 import { badReleases, isBlocked } from "../lib/badReleases";
-import { fileRejection } from "../api/sources/fileLists";
+import { sourcesStatus, sourcesVersionHeader, useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { displayPath, pickCheckedRelease, sendToPutio } from "../lib/smartGet";
 import { useToast } from "../state/hooks";
 import { useSession } from "../state/session";
@@ -19,7 +21,8 @@ import "../styles/versions.css";
 
 export type { GetTarget } from "../lib/releaseQuery";
 
-/** YTS looks movies up by IMDb id; callers that only have the TMDB item (Home's hero) get it here, once per movie. */
+/** Sources look movies up by IMDb id where they can; callers that only have the TMDB item (Home's hero) get it here,
+ * once per movie. */
 const imdbIDs = new Map<number, Promise<string | undefined>>();
 async function withIMDbID(target: GetTarget): Promise<GetTarget> {
   const { item } = target;
@@ -30,8 +33,11 @@ async function withIMDbID(target: GetTarget): Promise<GetTarget> {
 
 const label = (t: GetTarget) => (t.episode !== undefined ? `S${t.season} E${t.episode}` : t.season !== undefined ? `Season ${t.season}` : t.item.title);
 
-/** A finished search, with the query it ran (for the "no versions" explanation). */
-type SearchResult = ReleaseSnapshot & { query: ReleaseQuery };
+/** A finished search, with the query it ran (for the "no versions" explanation) and how many sources it asked. */
+type SearchResult = ReleaseSnapshot & { query: ReleaseQuery; asked: number };
+
+/** How file lists of the file's sources are read. */
+const readerFor = (status: SourcesStatus, fetcher: RecipeFetcher) => fileListReader(status.state === "loaded" ? status.file : undefined, fetcher);
 
 /** What the Versions list needs from the page that opened it. */
 interface VersionsDeps {
@@ -40,22 +46,31 @@ interface VersionsDeps {
   openSettings: (page: string) => void;
 }
 
-/** Get & Watch: searches every source turned on in Settings (chill.institute too, when connected), then either
- * sends the release Smart Get picks to put.io or, with one-tap Get off, opens Versions. */
+/** Get & Watch: searches every source in search-sources.json that's turned on in Settings, then either sends the
+ * release Smart Get picks to put.io or, with one-tap Get off, opens Versions. */
 export function useGetAndWatch() {
-  const { putio, chill } = useSession();
+  const { putio, putioToken } = useSession();
   const toast = useToast();
   const navigate = useNavigate();
   const settings = useSettings();
+  const status = useSearchSources();
   const [busy, setBusy] = useState(false);
-  const canGet = Boolean(putio) && enabledProviders(settings, chill).length > 0;
+  // Every search source request goes through the app's proxy with the put.io token and the file's version.
+  const fetcher = useMemo(() => proxyFetcher(() => putioToken, sourcesVersionHeader), [putioToken]);
+  const canGet = Boolean(putio) && enabledProviders(settings, status, fetcher).length > 0;
+  /** Why Get can't search, for a disabled button's tooltip. */
+  const cantGet = !putio ? "Sign in to put.io first." : canGet ? undefined : noProvidersMessage(hasSources(status));
 
   async function search(target: GetTarget, options: { onUpdate?: (s: ReleaseSnapshot) => void; signal?: AbortSignal } = {}): Promise<SearchResult> {
-    const providers = enabledProviders(loadSettings(), chill);
-    if (!providers.length) throw new Error("Every source is turned off. Turn one on in Settings → Sources.");
+    const current = sourcesStatus();
+    const providers = enabledProviders(loadSettings(), current, fetcher);
+    if (!providers.length) throw new Error(noProvidersMessage(hasSources(current)));
     const query = releaseQuery(await withIMDbID(target));
     if (!query) throw new Error(noQueryMessage(target));
-    return { ...(await searchReleases(query, providers, options)), query };
+    const snapshot = await searchReleases(query, providers, {
+      ...options, fileLists: readerFor(current, fetcher), sourceName: (id) => sourceName(current, id),
+    });
+    return { ...snapshot, query, asked: providers.length };
   }
 
   /** Every release found; throws only when nothing was found because every source failed. */
@@ -100,13 +115,14 @@ export function useGetAndWatch() {
     try {
       const snapshot = await search(target);
       const blocked = badReleases();
-      const best = await pickCheckedRelease(snapshot.releases, current.smartGet, async (r) => (isBlocked(r, blocked) ? { kind: "knownBad" } : fileRejection(r)));
+      const reader = readerFor(sourcesStatus(), fetcher);
+      const best = await pickCheckedRelease(snapshot.releases, current.smartGet, async (r) => (isBlocked(r, blocked) ? { kind: "knownBad" } : fileRejection(r, reader)));
       if (best) { await send(target, best).catch(() => {}); return; }
       if (snapshot.releases.length) {
         toast(`Nothing fits Smart Get (${qualityName(current.smartGet.resolution)}${current.smartGet.maxSizeGB ? `, up to ${current.smartGet.maxSizeGB} GB` : ""}). Pick a version.`);
         openVersions(target, deps);
       } else {
-        toast(snapshot.failures.length === enabledProviders(current, chill).length ? "No source answered. Try again in a minute." : noVersionsMessage(snapshot.query, snapshot.failures));
+        toast(snapshot.failures.length === snapshot.asked ? "No source answered. Try again in a minute." : noVersionsMessage(snapshot.query, snapshot.failures));
       }
     } catch (error) {
       toast(error instanceof Error ? error.message : "Couldn't get it right now.");
@@ -115,7 +131,7 @@ export function useGetAndWatch() {
     }
   }
 
-  return { busy, getBest, releases, search, send, canGet, deps };
+  return { busy, getBest, releases, search, send, canGet, cantGet, deps };
 }
 
 /** Versions opened by Get & Watch (one-tap Get off). The pages own their own Versions state, so this one gets a
@@ -138,6 +154,7 @@ const sorts: { id: ReleaseSort; name: string }[] = [{ id: "seeders", name: "Most
 
 function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: VersionsDeps; onClose: () => void }) {
   const settings = useSettings();
+  const sources = useSearchSources();
   const [snapshot, setSnapshot] = useState<ReleaseSnapshot>({ releases: [], failures: [], pending: [] });
   // Known once the search ends (a movie's IMDb id may be looked up first).
   const [query, setQuery] = useState<ReleaseQuery>();
@@ -221,7 +238,7 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
         </div>
 
         <div className="versions-status muted small" role="status" aria-live="polite">
-          {searching && <span>{snapshot.checkingFiles ? "Checking files…" : `Searching ${snapshot.pending.length ? snapshot.pending.map((id) => sourceNames[id]).join(", ") : "every source"}…`}</span>}
+          {searching && <span>{snapshot.checkingFiles ? "Checking files…" : `Searching ${snapshot.pending.length ? snapshot.pending.map((id) => sourceName(sources, id)).join(", ") : "every source"}…`}</span>}
           {!searching && (snapshot.hidden ?? 0) > 0 && <span>{snapshot.hidden === 1 ? "1 version that looks fake is hidden." : `${snapshot.hidden} versions that look fake are hidden.`} </span>}
           {!searching && snapshot.failures.length > 0 && !allFailed && <span>{snapshot.failures.map((f) => f.message).join(" ")}</span>}
         </div>

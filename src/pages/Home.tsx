@@ -12,7 +12,6 @@ import { Shelf } from "../components/Shelf";
 import { useSettings } from "../lib/settings";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList, usePositionChecks } from "../state/hooks";
-import { useSession } from "../state/session";
 import "../styles/lists.css";
 
 export function useInPutio() {
@@ -97,11 +96,10 @@ function RankedCard({ rank, title, item, inPutio }: { rank: number; title: strin
     : <div className="ranked-card" role="img" aria-label={`Number ${rank}, ${title}`}>{body}</div>;
 }
 
-/** "Latest Movies" / "Latest Shows": chill.institute's lists (when connected) and MyMoviz's newest, combined. */
+/** "Latest Movies" / "Latest Shows": MyMoviz's newest. */
 export function LatestShelf({ kind }: { kind: MediaKind }) {
-  const { chill } = useSession();
   const [slot, near] = useNearViewport<HTMLDivElement>();
-  const titles = useLatest(kind, Boolean(chill), near);
+  const titles = useLatest(kind, near);
   const resolved = useResolved(`latest-${kind}`, titles.data, 30, near);
   const list = resolved.data?.filter((i) => i.kind === kind);
   if (!list?.length) return <RowSlot slot={slot} state={titles.isError || resolved.isError || (resolved.data && !list?.length) ? "empty" : "waiting"} />;
@@ -179,7 +177,7 @@ export function Home() {
   );
 }
 
-/** Movies and TV: what's new (put.io, chill.institute, MyMoviz), IMDb's Top 250, then TMDB's lists and genres, in
+/** Movies and TV: what's new (put.io, MyMoviz), IMDb's Top 250, then TMDB's lists and genres, in
  * the iPhone app's order. */
 export function Browse({ kind }: { kind: MediaKind }) {
   const lib = useLibrary();
