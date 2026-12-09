@@ -1,0 +1,275 @@
+{
+  "version": 1,
+  "trackers": [
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://exodus.desync.com:6969/announce",
+    "udp://tracker.openbittorrent.com:6969/announce"
+  ],
+  "sources": [
+    {
+      "id": "yts",
+      "name": "YTS",
+      "tag": "YTS",
+      "type": "json",
+      "kinds": [
+        "movie"
+      ],
+      "request": [
+        {
+          "when": {
+            "hasIMDb": true
+          },
+          "url": "https://movies-api.accel.li/api/v2/list_movies.json",
+          "query": {
+            "query_term": "{imdb}",
+            "limit": "5"
+          }
+        },
+        {
+          "url": "https://movies-api.accel.li/api/v2/list_movies.json",
+          "query": {
+            "query_term": "{title}",
+            "limit": "20"
+          }
+        }
+      ],
+      "results": "data.movies[].torrents[]",
+      "fields": {
+        "name": {
+          "template": "{parent.title} ({parent.year}) [{quality}] [{type|upper|default:WEB}] [YTS]"
+        },
+        "magnetName": {
+          "template": "{parent.title}"
+        },
+        "infoHash": "hash",
+        "seeders": "seeds",
+        "size": "size_bytes"
+      },
+      "match": {
+        "mode": "titleField",
+        "title": "parent.title",
+        "year": "parent.year",
+        "unlessIMDb": true
+      },
+      "parsed": {
+        "title": "parent.title",
+        "codec": {
+          "field": "video_codec",
+          "map": {
+            "x265": "H.265"
+          },
+          "default": "H.264"
+        }
+      }
+    },
+    {
+      "id": "eztv",
+      "name": "EZTV",
+      "tag": "EZTV",
+      "type": "json",
+      "kinds": [
+        "episode",
+        "season"
+      ],
+      "needsIMDb": true,
+      "request": {
+        "url": "https://eztvx.to/api/get-torrents",
+        "query": {
+          "imdb_id": "{imdbDigits}",
+          "limit": "100",
+          "page": "{page}"
+        }
+      },
+      "pages": {
+        "from": 1,
+        "max": 3,
+        "stopBelow": 100
+      },
+      "results": "torrents[]",
+      "fields": {
+        "name": [
+          "title",
+          "filename"
+        ],
+        "infoHash": "hash",
+        "magnet": "magnet_url",
+        "seeders": "seeds",
+        "size": "size_bytes",
+        "season": "season",
+        "episode": "episode"
+      },
+      "match": "episodeFields"
+    },
+    {
+      "id": "apibay",
+      "name": "The Pirate Bay (apibay)",
+      "tag": "TPB",
+      "type": "json",
+      "request": {
+        "url": "https://apibay.org/q.php",
+        "query": {
+          "q": "{query}",
+          "cat": "0"
+        }
+      },
+      "fields": {
+        "id": "id",
+        "name": "name",
+        "infoHash": "info_hash",
+        "seeders": "seeders",
+        "size": "size",
+        "category": "category"
+      },
+      "exclude": [
+        {
+          "field": "id",
+          "equals": "0"
+        },
+        {
+          "field": "infoHash",
+          "equals": "0000000000000000000000000000000000000000"
+        },
+        {
+          "field": "category",
+          "between": [
+            300,
+            499
+          ]
+        }
+      ],
+      "fileList": {
+        "url": "https://apibay.org/f.php?id={id}",
+        "name": "name[0]",
+        "size": "size[0]"
+      }
+    },
+    {
+      "id": "knaben",
+      "name": "Knaben",
+      "tag": "Knaben",
+      "type": "json",
+      "request": {
+        "method": "POST",
+        "url": "https://api.knaben.org/v1",
+        "body": {
+          "search_type": "100%",
+          "search_field": "title",
+          "query": "{query}",
+          "size": 50,
+          "order_by": "seeders",
+          "order_direction": "desc",
+          "hide_unsafe": true,
+          "hide_xxx": true
+        }
+      },
+      "results": "hits[]",
+      "fields": {
+        "name": "title",
+        "infoHash": "hash",
+        "magnet": "magnetUrl",
+        "link": "link",
+        "size": "bytes",
+        "seeders": "seeders"
+      }
+    },
+    {
+      "id": "torrentscsv",
+      "name": "Torrents.csv",
+      "tag": "Torrents.csv",
+      "type": "json",
+      "request": {
+        "url": "https://torrents-csv.com/service/search",
+        "query": {
+          "q": "{query}",
+          "size": "50"
+        }
+      },
+      "results": "torrents[]",
+      "fields": {
+        "name": "name",
+        "infoHash": "infohash",
+        "size": "size_bytes",
+        "seeders": "seeders"
+      }
+    },
+    {
+      "id": "torrentgalaxy",
+      "name": "TorrentGalaxy",
+      "tag": "TorrentGalaxy",
+      "type": "html",
+      "request": {
+        "url": "https://torrentgalaxy.info/get-posts/keywords:{query|keywords}:order:-se/",
+        "headers": {
+          "Accept": "text/html,application/xhtml+xml",
+          "Accept-Language": "en",
+          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+        },
+        "redirects": false
+      },
+      "rows": {
+        "split": "<div class=\"tgxtablerow"
+      },
+      "fields": {
+        "name": {
+          "regex": "<a\\b[^>]*\\bhref=\"(/post-detail/[^\"]+)\"[^>]*>(.*?)</a>",
+          "group": 2,
+          "text": true,
+          "firstWithText": true
+        },
+        "detail": {
+          "regex": "<a\\b[^>]*\\bhref=\"(/post-detail/[^\"]+)\"[^>]*>(.*?)</a>",
+          "group": 1,
+          "textGroup": 2,
+          "firstWithText": true
+        },
+        "category": {
+          "regex": "/get-posts/category:([A-Za-z0-9 ]+)"
+        },
+        "size": {
+          "regex": ">(?:\\s|&nbsp;)*([\\d.,]+)(?:\\s|&nbsp;)*([KMGT]i?B|B)(?:\\s|&nbsp;)*<",
+          "group": 1,
+          "unitGroup": 2,
+          "after": "name"
+        },
+        "seeders": {
+          "regex": "Seeders/Leechers\"[^>]*>.*?<b>\\s*([\\d,]+)\\s*</b>.*?<b>\\s*([\\d,]+)\\s*</b>",
+          "group": 1,
+          "after": "name"
+        },
+        "infoHash": {
+          "regex": "magnet:\\?xt=urn:btih:([A-Za-z0-9]{32,40})"
+        }
+      },
+      "exclude": [
+        {
+          "field": "category",
+          "in": [
+            "XXX",
+            "Music",
+            "Books",
+            "Apps",
+            "Games"
+          ]
+        }
+      ],
+      "detail": {
+        "url": "https://torrentgalaxy.info{detail}",
+        "mustStartWith": "/post-detail/",
+        "limit": 8,
+        "parallel": 4,
+        "timeout": 5,
+        "infoHash": [
+          "Info Hash:.{0,400}?\\b([0-9A-Fa-f]{40})\\b",
+          "<a\\b[^>]*\\bclass=\"[^\"]*\\bdl-magnet\\b[^\"]*\"[^>]*\\bhref=\"(magnet:[^\"]+)\""
+        ],
+        "files": {
+          "regex": "<td\\b[^>]*\\bclass=\"[^\"]*\\btable_col1\\b[^\"]*\"[^>]*>(.*?)</td>\\s*<td\\b[^>]*\\bclass=\"[^\"]*\\btable_col2\\b[^\"]*\"[^>]*>(.*?)</td>",
+          "name": 1,
+          "size": 2
+        }
+      }
+    }
+  ]
+}
