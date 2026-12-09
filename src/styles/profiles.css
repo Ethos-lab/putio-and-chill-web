@@ -1,0 +1,51 @@
+/* Profiles: the avatar (every size), Who's watching? and the profile editor. */
+.profile-avatar { flex: none; position: relative; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; overflow: hidden; color: #fff; }
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profile-glyph { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25)); }
+.avatar-profile { background: none; }
+.avatar-profile .profile-avatar { box-shadow: 0 0 0 2px #fff; }
+
+/* Who's watching?: full page on the dark ambient ground. */
+.profiles-page { position: relative; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 40px 20px; background: radial-gradient(1000px 600px at 50% -10%, rgba(91, 79, 224, 0.22), transparent 65%), radial-gradient(900px 500px at 90% 110%, rgba(255, 138, 76, 0.10), transparent 60%), var(--bg); }
+.profiles-close { position: absolute; top: 20px; right: var(--gutter); }
+.profiles-content { width: min(760px, 100%); display: flex; flex-direction: column; align-items: center; gap: 36px; }
+.profiles-title { font-size: clamp(34px, 4.4vw, 44px); font-weight: 700; text-align: center; }
+.profiles-grid { --profile-avatar: 120px; list-style: none; margin: 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(auto-fit, calc(var(--profile-avatar) + 30px)); justify-content: center; gap: 30px 28px; }
+.profile-tile { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0; border: none; background: none; color: #fff; font-weight: 600; font-size: 17px; cursor: pointer; border-radius: 16px; transition: transform 0.15s ease, opacity 0.15s ease; }
+.profile-tile:hover:not(:disabled) { transform: scale(1.04); }
+.profile-tile:disabled { cursor: default; }
+.profile-tile-dimmed { opacity: 0.45; }
+.profile-tile-picture { position: relative; display: inline-flex; padding: 5px; border-radius: 50%; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45)); }
+.profile-tile-current { box-shadow: inset 0 0 0 3px #fff; }
+.profile-tile-shade { position: absolute; inset: 5px; border-radius: 50%; background: rgba(0, 0, 0, 0.4); display: flex; align-items: center; justify-content: center; }
+.profile-edit-badge { position: absolute; right: 5px; bottom: 5px; width: calc(var(--profile-avatar) * 0.3); height: calc(var(--profile-avatar) * 0.3); border-radius: 50%; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.profile-tile-name { max-width: 100%; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); }
+.profile-tile-add .profile-tile-name { color: rgba(255, 255, 255, 0.75); }
+.profile-add-circle { width: var(--profile-avatar); height: var(--profile-avatar); margin: 5px; border-radius: 50%; border: 2.5px dashed rgba(255, 255, 255, 0.55); background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.85); display: flex; align-items: center; justify-content: center; }
+.profiles-problem { margin: -12px 0 0; text-align: center; }
+.profile-spinner { width: 36px; height: 36px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.25); border-top-color: #fff; animation: profile-spin 0.8s linear infinite; }
+@keyframes profile-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .profile-tile { transition: none; } .profile-tile:hover:not(:disabled) { transform: none; } .profile-spinner { animation-duration: 2.4s; } }
+@media (max-width: 520px) {
+  .profiles-grid { --profile-avatar: 104px; grid-template-columns: repeat(2, calc(var(--profile-avatar) + 30px)); gap: 26px 16px; }
+}
+
+/* The editor */
+.profile-editor { display: flex; flex-direction: column; gap: 24px; }
+.profile-editor-picture { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.profile-editor-preview { position: relative; display: inline-flex; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.4)); }
+.profile-editor-preview .profile-tile-shade { inset: 0; }
+.profile-editor-preview .profile-spinner { width: 28px; height: 28px; }
+.profile-editor-photo-actions { justify-content: center; }
+.profile-editor-note { margin: 0; }
+.profile-editor-field { display: flex; flex-direction: column; gap: 8px; }
+.profile-editor-field label { color: var(--muted); font-size: 14px; }
+.profile-editor-box { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
+.profile-editor-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.profile-editor-heading { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.profile-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 14px 10px; justify-items: center; }
+.profile-icon-choice { padding: 4px; border: none; border-radius: 50%; background: none; cursor: pointer; transition: transform 0.15s ease; }
+.profile-icon-choice:hover:not(:disabled) { transform: scale(1.06); }
+.profile-icon-selected { box-shadow: inset 0 0 0 3px #fff; }
+.profile-editor-delete { align-self: center; }
+.profile-editor-buttons { justify-content: flex-end; }

@@ -13,7 +13,7 @@ interface ProfilesContextValue {
 }
 
 const noProfiles: ProfilesSnapshot = { all: [], unreadable: new Set(), photos: new Map(), version: 0 };
-const signedOut: ProfilesView = { profiles: noProfiles, needsPicker: false, unclaimed: false };
+const signedOut: ProfilesView = { profiles: noProfiles, needsPicker: false, unclaimed: false, ready: true };
 const ProfilesContext = createContext<ProfilesContextValue>({ waiting: signedOut });
 const noSubscription = () => () => {};
 
@@ -23,8 +23,16 @@ const noSubscription = () => () => {};
 export function ProfilesProvider({ children }: { children: ReactNode }) {
   const { putio } = useSession();
   const [controller, setController] = useState<ProfileController>();
-  // While the profile code loads, a Kids profile applied last fails closed (age 0).
-  const waiting = useMemo<ProfilesView>(() => (putio && readApplied()?.isKids ? { ...signedOut, kidsAge: 0 } : signedOut), [putio]);
+  // The profile code couldn't load: the app goes on as one person.
+  const [failed, setFailed] = useState(false);
+  // While the profile code loads, a Kids profile applied last fails closed (age 0), and the player waits
+  // (`playerMayOpen`).
+  const waiting = useMemo<ProfilesView>(() => {
+    if (!putio) return signedOut;
+    const view: ProfilesView = { ...signedOut, ready: failed };
+    if (readApplied()?.isKids) view.kidsAge = 0;
+    return view;
+  }, [putio, failed]);
 
   useEffect(() => {
     if (!putio) return;
@@ -54,7 +62,10 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
         window.removeEventListener("pagehide", onHide);
         window.removeEventListener("focus", onFocus);
       });
-    }).catch((error: unknown) => console.warn("Profiles couldn't load.", error));
+    }).catch((error: unknown) => {
+      console.warn("Profiles couldn't load.", error);
+      if (!cancelled) setFailed(true);
+    });
     return () => {
       cancelled = true;
       for (const stop of stops) stop();
@@ -70,11 +81,16 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
   return <ProfilesContext.Provider value={value}>{children}</ProfilesContext.Provider>;
 }
 
-/** The profiles, the one in use, whether Who's watching? should show instead of the app, and the Kids age (undefined:
- * not a Kids profile). Signed out: no profiles. */
-export function useProfiles(): { controller?: ProfileController; snapshot: ProfilesSnapshot; active?: Profile; needsPicker: boolean; kidsAge?: number } {
+/** The profiles, the one in use, whether Who's watching? should show instead of the app, whether that's known yet
+ * (`ready`), whether this browser's history waits for the first pick, and the Kids age (undefined: not a Kids
+ * profile). Signed out: no profiles. */
+export function useProfiles(): {
+  controller?: ProfileController; snapshot: ProfilesSnapshot; active?: Profile; needsPicker: boolean; ready: boolean; unclaimed: boolean; kidsAge?: number;
+} {
   const { controller, waiting } = useContext(ProfilesContext);
   const waitingView = useMemo(() => () => waiting, [waiting]);
   const view = useSyncExternalStore(controller?.subscribe ?? noSubscription, controller?.view ?? waitingView);
-  return { controller, snapshot: view.profiles, active: view.active, needsPicker: view.needsPicker, kidsAge: view.kidsAge };
+  return {
+    controller, snapshot: view.profiles, active: view.active, needsPicker: view.needsPicker, ready: view.ready, unclaimed: view.unclaimed, kidsAge: view.kidsAge,
+  };
 }

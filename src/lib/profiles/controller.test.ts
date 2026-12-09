@@ -326,6 +326,19 @@ describe("a browser joining an account with profiles", () => {
     expect(person.state.watch.positions["7"]).toBeUndefined();
   });
 
+  it("claimHistory gives the held history to a profile added without it (the editor's Save again)", async () => {
+    const { controller, putio } = await joining();
+    const { id } = await controller.add({ name: "Nika", icon: "star", takeHistory: false });
+    expect(titlesOf(putio.named("Nika"))).toEqual([]);
+    expect(await controller.claimHistory(id!)).toBe(true);
+    expect(titlesOf(putio.named("Nika"))).toEqual(["Heat"]);
+    expect(putio.named("Nika")?.recentSearches).toEqual(["heat"]);
+    expect(controller.hasUnclaimedHistory()).toBe(false);
+    expect(controller.view().unclaimed).toBe(false);
+    // Nothing held any more.
+    expect(await controller.claimHistory(id!)).toBe(false);
+  });
+
   it("with main unreadable, a pick doesn't throw the held history away: it says so and keeps it", async () => {
     const s = setup();
     s.putio.putText("0b5f8a52-3c1e-4d7a-9f00-2a6c1b7e9d10", "{\"not\":\"a profile\"}");
@@ -374,6 +387,53 @@ describe("picking and switching", () => {
     expect(controller.activeProfile()?.id).toBe(sara.id);
     expect(person.follows).toBe(false);
     expect(savedTitles(person.state.myList).map((t) => t.title)).toEqual(["Dune"]);
+  });
+
+  it("a reload with the pick made here: Who's watching? doesn't ask while put.io is read again (the browser's copies decide)", async () => {
+    const { kv, putio, person, sendPending, clock, sara } = await twoProfiles({ remembered: "sara" });
+    let open!: () => void;
+    putio.listGate = new Promise<void>((resolve) => { open = resolve; });
+    // A new page: its own copies object, the same browser storage.
+    const again = new ProfileController({
+      profiles: new Profiles({ kv }), store: new ProfileStore(putio), person, putio, sendPending, isPlaying: () => clock.playing, kv, now: () => clock.now,
+    });
+    expect(again.view().ready).toBe(false);
+    const started = again.start();
+    await vi.waitFor(() => expect(again.view().profiles.all).toHaveLength(2));
+    expect(again.view().needsPicker).toBe(false);
+    expect(again.view().ready).toBe(false);
+    open();
+    await started;
+    expect(again.view().ready).toBe(true);
+    expect(again.view().needsPicker).toBe(false);
+    expect(again.activeProfile()?.id).toBe(sara.id);
+  });
+
+  it("a reload without a pick made here asks as soon as the copies are read, before put.io answers", async () => {
+    const { kv, putio, person, sendPending, clock } = await twoProfiles();
+    expect(kv.read(activeProfileKey(ACCOUNT))).toBeNull();
+    putio.listGate = new Promise<void>(() => {});
+    const again = new ProfileController({
+      profiles: new Profiles({ kv }), store: new ProfileStore(putio), person, putio, sendPending, isPlaying: () => clock.playing, kv, now: () => clock.now,
+    });
+    void again.start();
+    await vi.waitFor(() => expect(again.view().profiles.all).toHaveLength(2));
+    expect(again.view().needsPicker).toBe(true);
+  });
+
+  it("ready once the first start is over, also when put.io couldn't be read", async () => {
+    const { putio, controller } = setup();
+    putio.listFails = true;
+    expect(controller.view().ready).toBe(false);
+    await controller.start();
+    expect(controller.view().ready).toBe(true);
+  });
+
+  it("nameProblem checks a name against the other profiles", async () => {
+    const { controller, sara } = await twoProfiles();
+    expect(controller.nameProblem("sara")).toBe("There's already a profile called Sara.");
+    expect(controller.nameProblem("sara", sara.id)).toBeUndefined();
+    expect(controller.nameProblem("  ")).toBe("Give the profile a name.");
   });
 
   it("switching from main sends main's positions first, keeps main's changes in main, and applies Sara's (not following put.io)", async () => {

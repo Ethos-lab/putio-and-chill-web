@@ -1,5 +1,6 @@
 /* Putio & Chill web: the iPhone app's look. Dark ambient ground, glass pills, white primary buttons, thin wide
    display titles, white watched bars. */
+@import "./styles/profiles.css";
 :root {
   --bg: #07070b;
   --surface: rgba(255, 255, 255, 0.06);

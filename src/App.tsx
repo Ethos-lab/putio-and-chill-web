@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { PutioError } from "./api/putio";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { playerMayOpen } from "./lib/profiles/playerGate";
 import { ComingUp } from "./pages/ComingUp";
 import { Files } from "./pages/Files";
 import { Browse, Home } from "./pages/Home";
@@ -22,12 +23,17 @@ import { TransfersProvider } from "./state/transfers";
 const Player = lazy(() => import("./pages/Player").then((m) => ({ default: m.Player })));
 // Settings (and the profile pages it opens) load when opened, so the first page load stays small.
 const Settings = lazy(() => import("./pages/Settings").then((m) => ({ default: m.Settings })));
+// Who's watching? (and its editor) load when they show.
+const WhoIsWatching = lazy(() => import("./components/profiles/WhoIsWatching").then((m) => ({ default: m.WhoIsWatching })));
+const Profiles = lazy(() => import("./pages/Profiles").then((m) => ({ default: m.Profiles })));
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
 function Routed() {
   const { putio, signOut } = useSession();
   const { needsPicker } = useProfiles();
+  const location = useLocation();
+  const navigate = useNavigate();
   const account = useAccount();
   useOldFolderMerge();
   usePositionChecks({ onFocus: true });
@@ -36,8 +42,12 @@ function Routed() {
     if (account.error instanceof PutioError && account.error.status === 401) signOut();
   }, [account.error, signOut]);
   if (!putio) return <SignIn />;
-  // Who's watching? (Task 8) takes the app's place until a profile is picked in this browser.
-  if (needsPicker) return <div className="page" />;
+  // Who's watching? takes the app's place until a profile is picked in this browser; then the page asked for shows
+  // (not /profiles again).
+  if (needsPicker) {
+    const done = () => { if (location.pathname === "/profiles") navigate("/", { replace: true }); };
+    return <Suspense fallback={<div className="page" />}><WhoIsWatching onDone={done} /></Suspense>;
+  }
   return (
     <Routes>
       <Route path="/" element={<Home />} />
@@ -49,7 +59,8 @@ function Routed() {
       <Route path="/files" element={<Files />} />
       <Route path="/files/:folderID" element={<Files />} />
       <Route path="/title/:kind/:id" element={<Title />} />
-      <Route path="/play/:fileID" element={<Suspense fallback={<div className="player" />}><Player /></Suspense>} />
+      <Route path="/play/:fileID" element={<PlayerGate><Suspense fallback={<div className="player" />}><Player /></Suspense></PlayerGate>} />
+      <Route path="/profiles" element={<Suspense fallback={<div className="page" />}><Profiles /></Suspense>} />
       <Route path="/settings" element={<Suspense fallback={<div className="page" />}><Settings /></Suspense>} />
       <Route path="/person/:id" element={<Person />} />
       <Route path="/surprise" element={<Surprise />} />
@@ -58,6 +69,17 @@ function Routed() {
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
+}
+
+/** A page load straight into /play/:id waits until it's known whether Who's watching? asks first: the controller
+ * never asks while a video plays, so a player opened early would play for whoever is picked next. */
+function PlayerGate({ children }: { children: ReactNode }) {
+  const { ready, needsPicker, snapshot } = useProfiles();
+  const [opened, setOpened] = useState(false);
+  const may = playerMayOpen({ ready, needsPicker, profiles: snapshot.all.length });
+  // Once open it stays (a video playing is never replaced by Who's watching?).
+  if (may && !opened) setOpened(true);
+  return opened || may ? <>{children}</> : <div className="player" />;
 }
 
 export function App() {

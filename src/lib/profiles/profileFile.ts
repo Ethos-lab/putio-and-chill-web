@@ -5,18 +5,14 @@
 // change the type of one it reads).
 import type { SubtitleStyle } from "../settings";
 import { mergeChanges, mergeRatings, mergeWatchLog, setOwn } from "./logs";
+import type { ProfileIconName } from "./iconNames";
 import { canonicalJSON, fileDate, fromBase64, parseFileDate, toBase64 } from "./profileJSON";
 import { mergeMarks } from "./titleMarks";
 
 export const PROFILE_VERSION = 1;
 /** Larger files aren't read (a profile is far smaller; anything bigger isn't one of ours). */
 export const PROFILE_MAX_BYTES = 5_000_000;
-export const PROFILE_ICONS = ["popcorn", "film", "clapper", "masks", "tv", "game", "crown", "star", "flame", "moon", "paw", "headphones"] as const;
-export type ProfileIconName = (typeof PROFILE_ICONS)[number];
-/** Unknown names (a newer build's icon) are popcorn. */
-export function iconNamed(name: string): ProfileIconName {
-  return (PROFILE_ICONS as readonly string[]).includes(name) ? (name as ProfileIconName) : "popcorn";
-}
+export { iconNamed, PROFILE_ICONS, type ProfileIconName } from "./iconNames";
 
 /** `icon` is kept as a string so a newer build's icon survives a save here; `photoAt` is when the photo was set. */
 export interface ProfilePicture { icon: string; photoAt?: number }

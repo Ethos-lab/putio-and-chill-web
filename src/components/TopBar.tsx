@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { bytes } from "../lib/format";
 import { useAccount } from "../state/hooks";
+import { useProfiles } from "../state/profiles";
 import { ChevronLeft, GearIcon, Logo } from "./Icons";
+import { Avatar } from "./profiles/Avatar";
 
 const tabs = [
   { to: "/", label: "Home", end: true },
@@ -31,6 +33,7 @@ export function TopBar({ back = false, overlay = false }: { back?: boolean; over
   const navigate = useNavigate();
   const account = useAccount().data;
   const name = account?.username ?? "";
+  const { active, snapshot } = useProfiles();
   const stuck = useScrolledPast(overlay ? 260 : 40);
   const className = ["topbar", overlay ? "topbar-overlay" : "", stuck ? "topbar-stuck" : ""].filter(Boolean).join(" ");
   return (
@@ -50,9 +53,16 @@ export function TopBar({ back = false, overlay = false }: { back?: boolean; over
       </nav>
       <div className="topbar-end">
         <Link to="/settings" className="icon-button" aria-label="Settings"><GearIcon /></Link>
-        <Link to="/settings" className="avatar" aria-label={account ? `${name} · ${bytes(account.disk?.avail)} free on put.io` : "Account"}>
-          {(name[0] ?? "·").toUpperCase()}
-        </Link>
+        {active ? (
+          // The profile in use opens Who's watching? (native `ProfileButton`).
+          <Link to="/profiles" className="avatar avatar-profile" aria-label="Switch profile" title={active.name}>
+            <Avatar profile={active} photo={snapshot.photos.get(active.id)} size={36} />
+          </Link>
+        ) : (
+          <Link to="/settings" className="avatar" aria-label={account ? `${name} · ${bytes(account.disk?.avail)} free on put.io` : "Account"}>
+            {(name[0] ?? "·").toUpperCase()}
+          </Link>
+        )}
       </div>
     </header>
     </>

@@ -3,17 +3,23 @@
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Group, NavRow, glyphs } from "../components/settings/Controls";
-import { AboutPage, FoldersPage, LibraryPage, PlaybackPage, SearchSourcesPage, ServicesPage, SmartGetPage, SubtitlesPage } from "../components/settings/Pages";
+import {
+  AboutPage, FoldersPage, IMDbPage, LibraryPage, PlaybackPage, ProfilesPage, SearchSourcesPage, ServicesPage, SmartGetPage, SubtitlesPage,
+} from "../components/settings/Pages";
 import { TopBar } from "../components/TopBar";
 import { bytes } from "../lib/format";
+import { profilesValue } from "../lib/profiles/editorRules";
 import { isSourceOn, languageName, qualityName, useSettings } from "../lib/settings";
 import { useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { useAccount } from "../state/hooks";
+import { useProfiles } from "../state/profiles";
 import { useSession } from "../state/session";
 
 const pages: Record<string, { title: string; render: () => ReactNode }> = {
   playback: { title: "Playback", render: () => <PlaybackPage /> },
   subtitles: { title: "Subtitles", render: () => <SubtitlesPage /> },
+  imdb: { title: "IMDb", render: () => <IMDbPage /> },
+  profiles: { title: "Profiles", render: () => <ProfilesPage /> },
   "smart-get": { title: "Smart Get", render: () => <SmartGetPage /> },
   sources: { title: "Search Sources", render: () => <SearchSourcesPage /> },
   library: { title: "Library", render: () => <LibraryPage /> },
@@ -48,8 +54,10 @@ export function Settings() {
 function Hub() {
   const s = useSettings();
   const sources = useSearchSources();
+  const profiles = useProfiles().snapshot.all;
   const smartGet = s.oneTapGet ? [qualityName(s.smartGet.resolution), s.smartGet.maxSizeGB ? `≤ ${s.smartGet.maxSizeGB} GB` : ""].filter(Boolean).join(" · ") : "Off";
-  const connected = [Boolean(s.imdbWatchlist), Boolean(s.openSubtitlesKey)].filter(Boolean).length;
+  // IMDb is the profile's own (its row is beside Playback): Connected Services counts the shared ones.
+  const connected = s.openSubtitlesKey ? 1 : 0;
   return (
     <>
       <h1 className="display-small">Settings</h1>
@@ -57,7 +65,13 @@ function Hub() {
       <Group>
         <NavRow page="playback" icon={glyphs.play} color="#3b82f6" label="Playback" value={s.autoPlayNextEpisode ? "Auto-play on" : "Auto-play off"} />
         <NavRow page="subtitles" icon={glyphs.captions} color="#f97316" label="Subtitles" value={languageName(s.subtitleLanguage) ?? "Off"} />
+        <NavRow page="imdb" icon={glyphs.bookmark} color="#f5c518" label="IMDb" value={s.imdbWatchlist ? "Connected" : "Not connected"} />
       </Group>
+      {profiles.length > 0 && (
+        <Group>
+          <NavRow page="profiles" icon={glyphs.people} color="#ec4899" label="Profiles" value={profilesValue(profiles.length)} />
+        </Group>
+      )}
       <Group>
         <NavRow page="smart-get" icon={glyphs.bolt} color="#eab308" label="Smart Get" value={smartGet} />
         <NavRow page="sources" icon={glyphs.antenna} color="#a855f7" label="Search Sources" value={sourcesValue(sources, (id) => isSourceOn(s, id))} />

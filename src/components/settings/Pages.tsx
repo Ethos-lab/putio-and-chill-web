@@ -1,5 +1,6 @@
 /** Settings' pages (the iPhone app's Settings, minus what only a device can do). Changes apply right away. */
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { parseIMDbRef } from "../../api/lists/imdb";
 import { lastSourceError } from "../../api/sources";
 import { hasTMDB } from "../../api/tmdb";
@@ -7,9 +8,12 @@ import { lineUnder, NO_FILE_TEXT, problemText, sourcesSummary } from "../../lib/
 import { isSourceOn, languages, pickSubtitleLanguage, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
 import { reloadSourcesFile, useSearchSources } from "../../lib/sourcesFile";
 import { defaultMoviesPath, defaultTVPath, displayPath } from "../../lib/smartGet";
+import { useProfiles } from "../../state/profiles";
 import { refreshLibrary, useLibrary } from "../../state/hooks";
 import { useSession } from "../../state/session";
+import { ChevronRight } from "../Icons";
 import { Group, Row, SaveField, SelectRow, ToggleRow, type Option } from "./Controls";
+import { Avatar } from "../profiles/Avatar";
 import { FolderPicker } from "./FolderPicker";
 import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 
@@ -229,12 +233,36 @@ export function FoldersPage() {
   );
 }
 
-export function ServicesPage() {
+/** Settings → Profiles: the profile in use, Who's watching? and Manage Profiles. */
+export function ProfilesPage() {
+  const { active, snapshot } = useProfiles();
+  return (
+    <Group>
+      {active && (
+        <Link className="settings-item settings-nav" to="/profiles">
+          <Avatar profile={active} photo={snapshot.photos.get(active.id)} size={40} />
+          <span className="settings-text">
+            <span className="strong">{active.name}</span>
+            <span className="muted small">Switch profile</span>
+          </span>
+          <ChevronRight size={16} />
+        </Link>
+      )}
+      <Link className="settings-item settings-nav" to="/profiles?manage=1">
+        <span className="strong settings-nav-label">Manage Profiles</span>
+        <ChevronRight size={16} />
+      </Link>
+    </Group>
+  );
+}
+
+/** Settings → IMDb: the profile's own watchlist link. */
+export function IMDbPage() {
   const s = useSettings();
   const [imdbProblem, setIMDbProblem] = useState<string>();
   return (
     <>
-      <Group title="IMDb" footer="Your IMDb watchlist shows on Home. Paste the link to your watchlist or profile (IMDb app: Watchlist → Share → Copy link). It must be public: on imdb.com, Watchlist → Edit → Privacy → Public. The app only reads it.">
+      <Group footer="Each profile connects its own IMDb. Your IMDb watchlist shows on Home. Paste the link to your watchlist or profile (IMDb app: Watchlist → Share → Copy link). It must be public: on imdb.com, Watchlist → Edit → Privacy → Public. The app only reads it.">
         {s.imdbWatchlist ? (
           <Row label="IMDb watchlist" description={s.imdbWatchlist}>
             <button type="button" className="pill pill-small pill-danger" onClick={() => updateSettings({ imdbWatchlist: null })}>Disconnect</button>
@@ -250,7 +278,14 @@ export function ServicesPage() {
         )}
         {imdbProblem && <div className="settings-item error-text small" role="alert">{imdbProblem}</div>}
       </Group>
+    </>
+  );
+}
 
+export function ServicesPage() {
+  const s = useSettings();
+  return (
+    <>
       <Group title="Catalog and subtitles">
         <Row label="TMDB" description="Titles, artwork, cast and recommendations."><span className="muted">{hasTMDB ? "Built in" : "Missing"}</span></Row>
         <Row label="OpenSubtitles" description="Set the API key in Subtitles."><span className="muted">{s.openSubtitlesKey ? "Connected" : "Not connected"}</span></Row>

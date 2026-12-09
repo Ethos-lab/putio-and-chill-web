@@ -79,6 +79,8 @@ export interface ProfilesView {
   needsPicker: boolean;
   unclaimed: boolean;
   kidsAge?: number;
+  /** The first start is over (put.io read, or it couldn't be): whether Who's watching? asks is known. */
+  ready: boolean;
 }
 
 export class ProfileController {
@@ -92,6 +94,8 @@ export class ProfileController {
   private applying = 0;
   private started = false;
   private starting?: Promise<void>;
+  /** The first start is over, whatever it found (`ProfilesView.ready`). */
+  private settled = false;
   private disposed = false;
   /** Signing out (`leave`): nothing starts, reads or saves again here. */
   private left = false;
@@ -150,7 +154,16 @@ export class ProfileController {
   needsPicker(): boolean {
     if (this.deps.isPlaying()) return false;
     const snapshot = this.profiles.snapshot();
-    return needsPicker({ profiles: snapshot.all, rememberedID: this.profiles.rememberedID(), activeID: snapshot.activeID });
+    // Until the start applies the profile picked here, the one this browser holds stands for it: a reload doesn't
+    // show Who's watching? while put.io is read again.
+    const activeID = snapshot.activeID ?? (this.started ? undefined : this.appliedID);
+    return needsPicker({ profiles: snapshot.all, rememberedID: this.profiles.rememberedID(), activeID });
+  }
+
+  /** "Give the profile a name.", "Names can be up to 20 characters.", "There's already a profile called X." or
+   * undefined. */
+  nameProblem(name: string, excludingID?: string): string | undefined {
+    return this.profiles.nameProblem(name, excludingID);
   }
 
   hasUnclaimedHistory(): boolean {
@@ -190,7 +203,13 @@ export class ProfileController {
     if (this.started || this.stopped()) return Promise.resolve();
     const entry = this.startOnce(this.clock()).catch((error: unknown) => console.warn("Profiles: couldn't start.", error));
     this.starting = entry;
-    void entry.finally(() => { if (this.starting === entry) this.starting = undefined; });
+    void entry.finally(() => {
+      if (this.starting === entry) this.starting = undefined;
+      if (!this.settled) {
+        this.settled = true;
+        this.changed();
+      }
+    });
     return entry;
   }
 
@@ -689,6 +708,18 @@ export class ProfileController {
 
   // MARK: - Editing
 
+  /** Gives the held history to `id` and saves it: a profile added without it (the editor's Save again after
+   * `HISTORY_PROBLEM`). False when nothing is held or it can't be given now. */
+  async claimHistory(id: string): Promise<boolean> {
+    if (this.stopped()) return false;
+    const now = this.clock();
+    const claimed = this.claimNow(id, now);
+    if (!claimed) return false;
+    await this.saveProfile(claimed, now);
+    this.changed();
+    return true;
+  }
+
   /** A new profile (settings copied from the current ones); takeHistory gives it the held history. `id`: added (kept
    * here, sent now or with the next read); `problem`: what to show. */
   async add(input: { name: string; icon: ProfileIconName; kids?: KidsInfo; takeHistory: boolean; photo?: Blob }): Promise<{ id?: string; problem?: string }> {
@@ -871,7 +902,7 @@ export class ProfileController {
   }
 
   private makeView(): ProfilesView {
-    const view: ProfilesView = { profiles: this.profiles.snapshot(), needsPicker: this.needsPicker(), unclaimed: this.unclaimed };
+    const view: ProfilesView = { profiles: this.profiles.snapshot(), needsPicker: this.needsPicker(), unclaimed: this.unclaimed, ready: this.settled };
     const active = this.activeProfile();
     if (active) view.active = active;
     const age = this.activeKidsAge();
