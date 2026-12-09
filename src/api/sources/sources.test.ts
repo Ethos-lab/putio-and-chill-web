@@ -46,12 +46,14 @@ describe("sources from search-sources.json", () => {
 
   it("failure messages use the recipe's name, and the last one is kept per source", async () => {
     const cut: SourceProvider = { id: "first", releases: async () => { throw new SourceError("first", "sent an answer cut at 5 MB", { truncated: true }); } };
-    const down: SourceProvider = { id: "second", releases: async () => { throw new SourceError("second", "answered 503"); } };
+    const down: SourceProvider = { id: "second", releases: async () => { throw new SourceError("second", "didn't answer"); } };
     const ok: SourceProvider = { id: "third", releases: async () => [row("Dune.2021.1080p")] };
-    const result = await searchReleases({ kind: "text", text: "Dune" }, [cut, down, ok], { checkFiles: false, sourceName: (id) => sourceName(loaded, id) });
+    const refused: SourceProvider = { id: "fourth", releases: async () => { throw new SourceError("fourth", "No such source in your search sources file.", { sentence: true }); } };
+    const result = await searchReleases({ kind: "text", text: "Dune" }, [cut, down, ok, refused], { checkFiles: false, sourceName: (id) => sourceName(loaded, id) });
     expect(result.failures).toEqual([
       { source: "first", message: "The First Source sent an answer cut at 5 MB." },
-      { source: "second", message: "The Second Source answered 503." },
+      { source: "second", message: "The Second Source didn't answer." },
+      { source: "fourth", message: "fourth: No such source in your search sources file." },
     ]);
     expect(lastSourceError("first")).toBe("The First Source sent an answer cut at 5 MB.");
     expect(lastSourceError("third")).toBeUndefined();

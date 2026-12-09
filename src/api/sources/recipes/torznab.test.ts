@@ -82,7 +82,7 @@ describe("Torznab", () => {
 
   it("an answer that isn't a feed, an HTTP error and a cut answer are errors", async () => {
     await expect(torznabProvider(recipe(), stub({ text: "<html>login</html>" }).fetcher).releases({ kind: "text", text: "x" })).rejects.toMatchObject({ message: "sent something unreadable" });
-    await expect(torznabProvider(recipe(), stub({ status: 401 }).fetcher).releases({ kind: "text", text: "x" })).rejects.toMatchObject({ message: "answered 401" });
+    await expect(torznabProvider(recipe(), stub({ status: 401 }).fetcher).releases({ kind: "text", text: "x" })).rejects.toMatchObject({ message: "refused the search" });
     await expect(torznabProvider(recipe(), stub({ text: "<rss><channel><item><title>x", truncated: true }).fetcher).releases({ kind: "text", text: "x" })).rejects.toMatchObject({ truncated: true });
     expect(await torznabProvider(recipe(), stub({ text: "<rss><channel></channel></rss>" }).fetcher).releases({ kind: "text", text: "x" })).toEqual([]);
   });

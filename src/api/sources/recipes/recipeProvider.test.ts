@@ -102,12 +102,12 @@ describe("recipe provider: requests", () => {
 });
 
 describe("recipe provider: answers", () => {
-  it("HTTP errors name the source", async () => {
+  it("error answers name the source, in plain words", async () => {
     for (const id of ["apibay", "yts", "knaben", "torrentscsv", "torrentgalaxy"]) {
       const { fetcher } = stub(() => ({ status: 503 }));
       const error = await recipeProvider(recipe(id), fetcher).releases(dune).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(SourceError);
-      expect(error).toMatchObject({ source: id, message: "answered 503" });
+      expect(error).toMatchObject({ source: id, message: "didn't answer" });
     }
   });
 

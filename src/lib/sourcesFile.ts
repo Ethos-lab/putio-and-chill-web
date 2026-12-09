@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { decodeSourcesFile, SourcesFileError, type SourcesFile } from "../api/sources/recipes/sourcesFile";
 import { keys, readJSON, writeJSON, writeString } from "./storage";
-import { lookupSourcesFile, SourcesLookupError } from "./sourcesFileLookup";
+import { lookupSourcesFile, SourcesLookupError, sourcesVersion } from "./sourcesFileLookup";
 
 export type SourcesStatus =
   | { state: "unknown" }
@@ -90,7 +90,7 @@ export async function reloadSourcesFile(token: string, options: { force?: boolea
       set({ state: "none", readAt: now });
       return status;
     }
-    const version = `${found.fileID}:${found.updatedAt}`;
+    const version = sourcesVersion(found);
     try {
       const file = decodeSourcesFile(found.text);
       writeJSON(keys.sourcesFile, { text: found.text, version, readAt: now, account: key } satisfies Cached);

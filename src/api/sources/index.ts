@@ -103,7 +103,7 @@ export function sortReleases(list: Release[], sort: ReleaseSort): Release[] {
 }
 
 const failureMessage = (name: string, error: unknown) => {
-  if (error instanceof SourceError) return `${name} ${error.message}.`;
+  if (error instanceof SourceError) return error.sentence ? `${name}: ${error.message}` : `${name} ${error.message}.`;
   if (error instanceof DOMException && error.name === "TimeoutError") return `${name} didn't answer in time.`;
   return error instanceof Error && error.message ? error.message : `${name} failed.`;
 };

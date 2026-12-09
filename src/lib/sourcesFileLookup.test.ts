@@ -66,7 +66,15 @@ describe("lookupSourcesFile", () => {
       "https://api.put.io/v2/files/42/url": () => Response.json({ url: "https://dl.put.io/files/42" }),
       "https://dl.put.io/files/42": () => new Response("gone", { status: 410 }),
     });
-    await expect(lookupSourcesFile("tok", fetchImpl)).rejects.toMatchObject({ status: 410 });
+    const error = await lookupSourcesFile("tok", fetchImpl).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 410, message: "Couldn't download search-sources.json from put.io. Try Reload in a minute." });
+    expect((error as Error).message).not.toMatch(/\d{3}/);
+  });
+
+  it("put.io answering with an error says so without the number", async () => {
+    const fetchImpl = (async () => new Response("oops", { status: 503 })) as unknown as typeof fetch;
+    const error = await lookupSourcesFile("tok", fetchImpl).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 503, message: "put.io couldn't list your files. Try Reload in a minute." });
   });
 
   it("a file over 1 MB isn't read", async () => {

@@ -87,10 +87,14 @@ export function matchesQuery(p: ParsedRelease, query: ReleaseQuery): boolean {
 export class SourceError extends Error {
   /** The answer was cut at 5 MB and nothing in it could be read. */
   readonly truncated: boolean;
+  /** The message is a whole sentence (the app's proxy's own words), shown after the source's name as it is; else
+   * it's what follows the name ("didn't answer"). */
+  readonly sentence: boolean;
 
-  constructor(readonly source: SourceID, message: string, options: { truncated?: boolean } = {}) {
+  constructor(readonly source: SourceID, message: string, options: { truncated?: boolean; sentence?: boolean } = {}) {
     super(message);
     this.truncated = options.truncated ?? false;
+    this.sentence = options.sentence ?? false;
   }
 }
 

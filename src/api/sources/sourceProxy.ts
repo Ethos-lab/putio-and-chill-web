@@ -5,21 +5,33 @@
  *
  * From the browser only the method, the address, a POST's body and its content type go on; the recipe adds its own
  * headers. Only the status, the body (cut at 5 MB) and the content type come back. The put.io token is never logged
- * and never kept, except inside the SHA-256 cache key. */
-import type { FoundSourcesFile } from "../../lib/sourcesFileLookup";
+ * and never kept, except inside the SHA-256 cache keys.
+ *
+ * Every answer the proxy makes itself (not a source's) carries `x-proxy-error: 1` and a plain sentence, and a problem
+ * on the way to a source is a 502, never a 500. A cache hit doesn't ask put.io about the token again, so a revoked
+ * token keeps working for up to an hour. */
+import { sourcesVersion, type FoundSourcesFile } from "../../lib/sourcesFileLookup";
 import { readCapped, SOURCE_PROXY_PREFIX } from "./recipes/proxyWire";
-import { decodeSourcesFile, recipeHosts, type SourceRecipe } from "./recipes/sourcesFile";
+import { decodeSourcesFile, recipeHosts, type SourceRecipe, type SourcesFile } from "./recipes/sourcesFile";
 
 export { SOURCE_PROXY_PREFIX };
 
 const MAX_REDIRECTS = 3;
 
+/** How long a file text is kept under its version. */
+export const FILE_CACHE_SECONDS = 3_600;
+/** How long an account's last good file is kept: it stands in while the file in put.io is broken, as the browser
+ * keeps its own last good copy, so it outlives the hourly entries by far. */
+export const LAST_GOOD_SECONDS = 30 * 86_400;
+/** What the last good copy is keyed under, in place of a version (versions always have a ":"). */
+export const LAST_GOOD_LABEL = "last-good";
+
 export interface SourceProxyDeps {
   fetch: typeof fetch;
   /** The caller's search-sources.json, or undefined when they have none. Throws `{ status }` (401: token refused). */
   lookup: (token: string) => Promise<FoundSourcesFile | undefined>;
-  /** File texts by `cacheKey(token, version)`. */
-  cache: { get(key: string): Promise<string | undefined>; put(key: string, fileText: string): Promise<void> };
+  /** File texts by `cacheKey(token, version or LAST_GOOD_LABEL)`, each kept for `ttlSeconds`. */
+  cache: { get(key: string): Promise<string | undefined>; put(key: string, fileText: string, ttlSeconds: number): Promise<void> };
 }
 
 /** The recipe id in `/proxy/source/<id>`, or undefined for any other path. */
@@ -82,7 +94,8 @@ export function upstreamHeaders(recipe: SourceRecipe, contentType: string | null
 /** Set by fetch itself; a recipe can't choose them. */
 const DROPPED_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding", "keep-alive", "upgrade", "te", "trailer"]);
 
-/** Hex SHA-256 of `${token}|${version}`: the only form in which the token is kept. */
+/** Hex SHA-256 of `${token}|${version}` (or of `${token}|${LAST_GOOD_LABEL}`): the only form in which the token is
+ * kept. */
 export async function cacheKey(token: string, version: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${token}|${version}`));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -91,25 +104,41 @@ export async function cacheKey(token: string, version: string): Promise<string> 
 /** Every answer: no caching, and never a page that runs on this site. */
 const baseHeaders = () => new Headers({ "Cache-Control": "no-store", "Content-Security-Policy": "sandbox; default-src 'none'", "X-Content-Type-Options": "nosniff" });
 
+/** An answer the proxy makes itself: a plain sentence the browser may show, marked `x-proxy-error: 1`. */
 function plain(status: number, message: string, extra: Record<string, string> = {}): Response {
   const headers = baseHeaders();
   headers.set("Content-Type", "text/plain; charset=utf-8");
+  headers.set("x-proxy-error", "1");
   for (const [k, v] of Object.entries(extra)) headers.set(k, v);
   return new Response(message, { status, headers });
 }
 
 const statusOf = (error: unknown) => (typeof error === "object" && error !== null && typeof (error as { status?: unknown }).status === "number" ? (error as { status: number }).status : undefined);
 
+async function cacheGet(deps: SourceProxyDeps, token: string, label: string): Promise<string | undefined> {
+  try {
+    return await deps.cache.get(await cacheKey(token, label));
+  } catch {
+    // A cache that fails is skipped.
+    return undefined;
+  }
+}
+
+async function cachePut(deps: SourceProxyDeps, token: string, label: string, text: string, ttlSeconds: number): Promise<void> {
+  try {
+    await deps.cache.put(await cacheKey(token, label), text, ttlSeconds);
+  } catch {
+    // Not cached this time.
+  }
+}
+
 /** The caller's file text: from the cache when the browser says which version it has and it's cached, else looked
- * up in put.io (and cached under the version found). */
+ * up in put.io and cached under the version found, and under the version the browser asked for when that's an older
+ * one (so an edited file costs one lookup, not three put.io calls a request, until the browser reads it again). */
 async function sourcesFileText(token: string, version: string | null, deps: SourceProxyDeps): Promise<string | Response> {
   if (version) {
-    try {
-      const cached = await deps.cache.get(await cacheKey(token, version));
-      if (cached !== undefined) return cached;
-    } catch {
-      // A cache that fails is skipped.
-    }
+    const cached = await cacheGet(deps, token, version);
+    if (cached !== undefined) return cached;
   }
   let found: FoundSourcesFile | undefined;
   try {
@@ -119,19 +148,45 @@ async function sourcesFileText(token: string, version: string | null, deps: Sour
     return plain(502, "The search sources file couldn't be read from put.io.");
   }
   if (!found) return plain(404, "No search sources file.");
-  try {
-    await deps.cache.put(await cacheKey(token, `${found.fileID}:${found.updatedAt}`), found.text);
-  } catch {
-    // Not cached this time.
-  }
+  const foundVersion = sourcesVersion(found);
+  await cachePut(deps, token, foundVersion, found.text, FILE_CACHE_SECONDS);
+  if (version && version !== foundVersion) await cachePut(deps, token, version, found.text, FILE_CACHE_SECONDS);
   return found.text;
+}
+
+/** The file, else the account's last good copy when the file is broken. Each good read is kept as the last good copy
+ * (by a SHA-256 of the token and LAST_GOOD_LABEL). */
+async function sourcesFile(token: string, text: string, deps: SourceProxyDeps): Promise<SourcesFile | Response> {
+  try {
+    const file = decodeSourcesFile(text);
+    await cachePut(deps, token, LAST_GOOD_LABEL, text, LAST_GOOD_SECONDS);
+    return file;
+  } catch {
+    const lastGood = await cacheGet(deps, token, LAST_GOOD_LABEL);
+    if (lastGood !== undefined) {
+      try {
+        return decodeSourcesFile(lastGood);
+      } catch {
+        // Not usable either.
+      }
+    }
+    return plain(502, "The search sources file can't be read.");
+  }
 }
 
 const isRedirect = (status: number) => status >= 300 && status < 400 && status !== 304;
 const bodyless = (status: number) => status === 101 || status === 204 || status === 205 || status === 304;
 
-/** The whole route. */
+/** The whole route. Anything unexpected is a 502 from the proxy, never a bare 500. */
 export async function handleSourceProxy(request: Request, deps: SourceProxyDeps): Promise<Response> {
+  try {
+    return await proxySource(request, deps);
+  } catch {
+    return plain(502, "The source couldn't be reached.");
+  }
+}
+
+async function proxySource(request: Request, deps: SourceProxyDeps): Promise<Response> {
   // Called unbound: a Worker's fetch refuses to run as a method of another object.
   const send = deps.fetch;
   const url = new URL(request.url);
@@ -142,12 +197,9 @@ export async function handleSourceProxy(request: Request, deps: SourceProxyDeps)
 
   const text = await sourcesFileText(token, request.headers.get("x-sources-version"), deps);
   if (text instanceof Response) return text;
-  let recipe: SourceRecipe | undefined;
-  try {
-    recipe = decodeSourcesFile(text).sources.find((s) => s.id === recipeID);
-  } catch {
-    return plain(502, "The search sources file can't be read.");
-  }
+  const file = await sourcesFile(token, text, deps);
+  if (file instanceof Response) return file;
+  const recipe: SourceRecipe | undefined = file.sources.find((s) => s.id === recipeID);
   if (!recipe) return plain(404, "No such source in your search sources file.");
 
   const rawTarget = url.searchParams.get("url");
@@ -200,7 +252,13 @@ export async function handleSourceProxy(request: Request, deps: SourceProxyDeps)
     await upstream.body?.cancel().catch(() => undefined);
     return new Response(null, { status: upstream.status, headers });
   }
-  const { text: answer, truncated } = await readCapped(upstream);
+  let answer: string;
+  let truncated: boolean;
+  try {
+    ({ text: answer, truncated } = await readCapped(upstream));
+  } catch {
+    return plain(502, "The source stopped answering partway.");
+  }
   if (truncated) headers.set("x-answer-truncated", "1");
   return new Response(answer, { status: upstream.status, headers });
 }

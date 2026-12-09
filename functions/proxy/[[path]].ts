@@ -14,15 +14,16 @@ interface Context { request: Request }
 /** The Workers runtime's default cache (not in the DOM types). */
 declare const caches: { default: { match(key: string): Promise<Response | undefined>; put(key: string, response: Response): Promise<void> } };
 
-/** Search-source files by cacheKey (a SHA-256 of token and file version), for an hour. */
+/** Search-source files by cacheKey (a SHA-256 of the token and the file version, or of the token and the last-good
+ * label), each for the time sourceProxy.ts asks (an hour; the last good copy longer). */
 const sourcesCacheURL = (key: string) => `https://cache.invalid/sources/${key}`;
 const cloudflareCache = {
   async get(key: string): Promise<string | undefined> {
     const hit = await caches.default.match(sourcesCacheURL(key));
     return hit ? hit.text() : undefined;
   },
-  async put(key: string, fileText: string): Promise<void> {
-    await caches.default.put(sourcesCacheURL(key), new Response(fileText, { headers: { "Cache-Control": "max-age=3600" } }));
+  async put(key: string, fileText: string, ttlSeconds: number): Promise<void> {
+    await caches.default.put(sourcesCacheURL(key), new Response(fileText, { headers: { "Cache-Control": `max-age=${ttlSeconds}` } }));
   },
 };
 

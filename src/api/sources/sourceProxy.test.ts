@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import recipesText from "./recipes/fixtures/search-sources.json?raw";
 import { decodeSourcesFile } from "./recipes/sourcesFile";
-import { allowedTarget, cacheKey, handleSourceProxy, parseSourceProxyPath, SOURCE_PROXY_PREFIX, upstreamHeaders } from "./sourceProxy";
+import { allowedTarget, cacheKey, FILE_CACHE_SECONDS, handleSourceProxy, LAST_GOOD_LABEL, parseSourceProxyPath, SOURCE_PROXY_PREFIX, upstreamHeaders } from "./sourceProxy";
 
 const found = { fileID: 7, updatedAt: "2026-12-01T00:00:00", text: recipesText };
 const recipe = (id: string) => decodeSourcesFile(recipesText).sources.find((s) => s.id === id)!;
@@ -9,13 +9,14 @@ const recipe = (id: string) => decodeSourcesFile(recipesText).sources.find((s) =
 function deps(upstream: (url: string, init: RequestInit) => Response = () => new Response("[]", { headers: { "content-type": "application/json" } })) {
   const calls: { url: string; init: RequestInit }[] = [];
   const store = new Map<string, string>();
+  const ttls = new Map<string, number>();
   let lookups = 0;
   return {
-    calls, store, get lookups() { return lookups; },
+    calls, store, ttls, get lookups() { return lookups; },
     deps: {
       fetch: (async (url: string, init: RequestInit) => { calls.push({ url, init }); return upstream(url, init); }) as typeof fetch,
       lookup: async (token: string) => { lookups++; return token === "good" ? found : undefined; },
-      cache: { get: async (k: string) => store.get(k), put: async (k: string, v: string) => { store.set(k, v); } },
+      cache: { get: async (k: string) => store.get(k), put: async (k: string, v: string, ttl: number) => { store.set(k, v); ttls.set(k, ttl); } },
     },
   };
 }
@@ -116,10 +117,74 @@ describe("handleSourceProxy", () => {
     expect(await failed.text()).not.toContain("secret-token");
   });
 
-  it("a broken file → 502", async () => {
+  it("a broken file with no last good copy → 502, said by the proxy", async () => {
     const base = deps().deps;
     const res = await handleSourceProxy(req(tpb("dune")), { ...base, lookup: async () => ({ ...found, text: "{" }) });
     expect(res.status).toBe(502);
+    expect(res.headers.get("x-proxy-error")).toBe("1");
+    expect(await res.text()).toBe("The search sources file can't be read.");
+  });
+
+  it("a broken file falls back to the account's last good copy", async () => {
+    const d = deps();
+    // A good read first: kept as the last good copy (never under the raw token).
+    await handleSourceProxy(req(tpb("a")), d.deps);
+    const lastGoodKey = await cacheKey("good", LAST_GOOD_LABEL);
+    expect(d.store.get(lastGoodKey)).toBe(recipesText);
+    expect([...d.store.keys()].some((k) => k.includes("good"))).toBe(false);
+    // The file is broken now and the version entry is gone (the hour passed).
+    d.store.delete(await cacheKey("good", "7:2026-12-01T00:00:00"));
+    const res = await handleSourceProxy(req(tpb("dune"), { "x-putio-token": "good", "x-sources-version": "7:2026-12-01T00:00:00" }), { ...d.deps, lookup: async () => ({ ...found, updatedAt: "2026-12-05T00:00:00", text: "{" }) });
+    expect(res.status).toBe(200);
+    expect(d.calls.at(-1)!.url).toBe("https://apibay.org/q.php?q=dune&cat=0");
+    // Another account's last good copy is never used.
+    const other = await handleSourceProxy(req(tpb("dune"), { "x-putio-token": "other" }), { ...d.deps, lookup: async () => ({ ...found, text: "{" }) });
+    expect(other.status).toBe(502);
+  });
+
+  it("a stale version is cached too, so an edited file costs one lookup until the browser reloads", async () => {
+    const d = deps();
+    const stale = { "x-putio-token": "good", "x-sources-version": "7:2026-11-01T00:00:00" };
+    await handleSourceProxy(req(tpb("a"), stale), d.deps);
+    await handleSourceProxy(req(tpb("b"), stale), d.deps);
+    expect(d.lookups).toBe(1);
+    expect(d.ttls.get(await cacheKey("good", "7:2026-11-01T00:00:00"))).toBe(FILE_CACHE_SECONDS);
+    expect(d.ttls.get(await cacheKey("good", "7:2026-12-01T00:00:00"))).toBe(FILE_CACHE_SECONDS);
+    // Still per account.
+    expect((await handleSourceProxy(req(tpb("a"), { ...stale, "x-putio-token": "other" }), d.deps)).status).toBe(404);
+    expect(d.lookups).toBe(2);
+  });
+
+  it("the proxy's own answers carry x-proxy-error; a source's don't", async () => {
+    const d = deps(() => new Response("nope", { status: 403 }));
+    const own = await handleSourceProxy(req(`/proxy/source/apibay?url=${encodeURIComponent("https://evil.example/")}`), d.deps);
+    expect(own.status).toBe(403);
+    expect(own.headers.get("x-proxy-error")).toBe("1");
+    const upstream = await handleSourceProxy(req(tpb("dune")), d.deps);
+    expect(upstream.status).toBe(403);
+    expect(upstream.headers.get("x-proxy-error")).toBeNull();
+  });
+
+  it("a body that breaks off → 502 with a plain message", async () => {
+    let sent = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) { sent = true; controller.enqueue(new TextEncoder().encode("[{")); }
+        else controller.error(new TypeError("connection reset"));
+      },
+    });
+    const d = deps(() => new Response(body, { status: 200 }));
+    const res = await handleSourceProxy(req(tpb("dune")), d.deps);
+    expect(res.status).toBe(502);
+    expect(res.headers.get("x-proxy-error")).toBe("1");
+    expect(await res.text()).toBe("The source stopped answering partway.");
+  });
+
+  it("anything unexpected → 502, never a bare 500", async () => {
+    const exploding = { ...deps().deps, get lookup(): never { throw new Error("boom"); } };
+    const res = await handleSourceProxy(req(tpb("dune")), exploding);
+    expect(res.status).toBe(502);
+    expect(res.headers.get("x-proxy-error")).toBe("1");
   });
 
   it("a cache that fails is skipped", async () => {
@@ -135,8 +200,8 @@ describe("handleSourceProxy", () => {
     await handleSourceProxy(req(tpb("a")), d.deps);
     await handleSourceProxy(req(tpb("b")), d.deps);
     expect(d.lookups).toBe(2);
-    expect([...d.store.keys()]).toEqual([await cacheKey("good", "7:2026-12-01T00:00:00")]);
-    expect([...d.store.values()]).toEqual([recipesText]);
+    expect(d.store.get(await cacheKey("good", "7:2026-12-01T00:00:00"))).toBe(recipesText);
+    expect([...d.store.keys()].sort()).toEqual([await cacheKey("good", "7:2026-12-01T00:00:00"), await cacheKey("good", LAST_GOOD_LABEL)].sort());
   });
 
   it("the cached file is the caller's own: another token looks its file up", async () => {

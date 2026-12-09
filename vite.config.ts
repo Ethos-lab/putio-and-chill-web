@@ -23,7 +23,7 @@ function devProxy(): Record<string, ProxyOptions> {
   } satisfies ProxyOptions]));
 }
 
-/** The dev server's stand-in for the Cloudflare cache: search-source files by cacheKey, for an hour. */
+/** The dev server's stand-in for the Cloudflare cache: search-source files by cacheKey, for as long as asked. */
 const sourcesCache = new Map<string, { text: string; expires: number }>();
 const devSourcesCache = {
   async get(key: string) {
@@ -32,8 +32,8 @@ const devSourcesCache = {
     sourcesCache.delete(key);
     return undefined;
   },
-  async put(key: string, text: string) {
-    sourcesCache.set(key, { text, expires: Date.now() + 3_600_000 });
+  async put(key: string, text: string, ttlSeconds: number) {
+    sourcesCache.set(key, { text, expires: Date.now() + ttlSeconds * 1000 });
   },
 };
 
