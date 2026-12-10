@@ -88,6 +88,7 @@ const GONE_CHECK_TIMEOUT_MS = 4000;
 const REMEMBER_MISSING_MS = 3 * FORGET_GONE_AFTER_MS;
 
 const SKIPPED_FOLDERS = new Set(["subs", "subtitles", "sub", "sample", "samples", "screens", "screenshots", "proof", "artwork", "covers"]);
+export const isSkippedFolder = (name: string) => SKIPPED_FOLDERS.has(name.trim().toLowerCase());
 const MAX_FOLDERS = 2000;
 
 /** "Season 2" / "S02" folders: the season, and the show from the folder above it. */
@@ -950,7 +951,7 @@ export class LibraryIndex {
         const atTop = batch[i].id === 0;
         for (const file of list.files) {
           if (isFolder(file)) {
-            const reads = atTop ? includesTopLevelFolder(scope, file) : !SKIPPED_FOLDERS.has(file.name.trim().toLowerCase());
+            const reads = atTop ? includesTopLevelFolder(scope, file) : !isSkippedFolder(file.name);
             if (reads && !queued.has(file.id)) {
               queued.add(file.id);
               folders[file.id] = batch[i].id;
