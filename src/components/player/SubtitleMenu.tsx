@@ -1,4 +1,4 @@
-/** The one subtitles menu (the iPhone app's SubtitleSheet): off, put.io's tracks grouped by where they come from, an
+/** The one subtitles menu (the iPhone app's SubtitleSheet): off, the source's tracks grouped by language, an
  * OpenSubtitles search, and timing for what's showing. */
 import { Link } from "react-router-dom";
 import { OpenSubtitlesError, type SubtitleResult } from "../../api/opensubtitles";
@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function SubtitleMenu({ subtitles: s, style, onPicked }: Props) {
-  const { choice, showing, loading, groups, openSubtitles: os } = s;
+  const { choice, showing, loading, groups, sourceName, openSubtitles: os } = s;
   const pickedPutio = (key: string) => showing && choice?.source === "putio" && choice.key === key;
   const pickedOS = (id: number) => showing && choice?.source === "opensubtitles" && choice.fileID === id;
   const results = os.results.data ?? [];
@@ -44,7 +44,7 @@ export function SubtitleMenu({ subtitles: s, style, onPicked }: Props) {
           <div className="panel-now">
             <div className="strong clamp-1" title={choice.label}>{choice.label}</div>
             <div className="muted small">
-              {[languageName(choice.language) || choice.language, choice.source === "putio" ? "put.io" : "OpenSubtitles"].filter(Boolean).join(" · ")}
+              {[languageName(choice.language) || choice.language, choice.source === "putio" ? sourceName : "OpenSubtitles"].filter(Boolean).join(" · ")}
             </div>
           </div>
           <div className="panel-timing">
@@ -69,10 +69,10 @@ export function SubtitleMenu({ subtitles: s, style, onPicked }: Props) {
         </button>
       </div>
 
-      <section className="panel-section" aria-label="On put.io">
-        {s.tracks.isPending && <div className="menu-note"><Spinner /> Loading put.io's subtitles…</div>}
-        {s.tracks.isError && <div className="menu-note">Couldn't load put.io's subtitles.</div>}
-        {s.tracks.isSuccess && !groups.length && <div className="menu-note">put.io has no subtitles for this video. Search OpenSubtitles below.</div>}
+      <section className="panel-section" aria-label={`On ${sourceName}`}>
+        {s.tracks.isPending && <div className="menu-note"><Spinner /> Loading {sourceName}'s subtitles…</div>}
+        {s.tracks.isError && <div className="menu-note">Couldn't load {sourceName}'s subtitles.</div>}
+        {s.tracks.isSuccess && !groups.length && <div className="menu-note">{sourceName} has no subtitles for this video. Search OpenSubtitles below.</div>}
         {groups.map((group) => (
           <div key={group.language ?? "other"} role="radiogroup" aria-label={group.name}>
             <div className="panel-heading">{group.name}</div>

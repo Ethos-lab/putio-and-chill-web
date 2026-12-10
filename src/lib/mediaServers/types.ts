@@ -27,7 +27,11 @@ export interface SourceSubtitle { id: string; language?: string; title: string; 
 export interface MediaAuthRule { prefix: string; name: string; value: string; local: boolean }
 export type PlayStream =
   | { type: "hls"; url: string; headers: Record<string, string> }
-  | { type: "file"; url: string; auth?: MediaAuthRule; release?: () => void };
+  | {
+    type: "file"; url: string; auth?: MediaAuthRule; release?: () => void;
+    /** Set by the play source once it holds the media-auth rule (and then `auth` is gone): posts the rule again. */
+    repost?: () => Promise<void>;
+  };
 /** What part 3's fileChapters(file, originalURL, fetchImpl) needs: the file's address and a fetch that can read it
  * (with the server's auth header added, or Range reads served from a local File). */
 export interface ChapterAccess { originalURL: () => Promise<string>; fetch: typeof fetch }

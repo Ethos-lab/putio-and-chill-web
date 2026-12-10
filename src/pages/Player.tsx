@@ -32,6 +32,7 @@ import { titleKey } from "../lib/profiles/titleMarks";
 import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
+import type { SubtitleProvider } from "../lib/player/playSource";
 import { notePlaying } from "../lib/nowPlaying";
 import { accountEpoch } from "../lib/signOut";
 import { useSettings } from "../lib/settings";
@@ -223,7 +224,9 @@ function PlayerScreen({ id }: { id: number }) {
   const item = entry ? entryItem(entry) : undefined;
   const title = entry ? (entry.match?.title ?? entry.name) : file.data?.name ?? "";
   const subtitle = entry?.match?.kind === "tv" ? defaultCaption(entry).replace(`${entry.match.title} · `, "") : entry?.match?.year ? String(entry.match.year) : "";
-  const subs = useSubtitles({ fileID: id, fileName: entry?.name ?? file.data?.name, entry, putio, settings, searching: menu === "subtitles" });
+  // put.io's tracks (Task 15 takes them, or a media server's, from the play source).
+  const putioSubtitles = useMemo<SubtitleProvider>(() => ({ name: "put.io", list: () => putio.subtitles(id), text: (key) => putio.subtitleVTT(id, key) }), [putio, id]);
+  const subs = useSubtitles({ fileID: id, fileName: entry?.name ?? file.data?.name, entry, provider: putioSubtitles, settings, searching: menu === "subtitles" });
 
   // Start: put.io's stream from where you left off (or ?from=0 to start over). Where you left off is asked of put.io
   // first (briefly), in case another device moved on; the newest position wins, else the one known here.

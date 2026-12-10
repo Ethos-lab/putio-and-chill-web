@@ -215,9 +215,10 @@ export function bestTrackFor(tracks: PutioSubtitle[], languages: readonly string
 
 export interface LanguageGroup { language?: string; name: string; rows: (TrackRow & { origin: string })[] }
 
-/** put.io's tracks by language: the preferred ones first in order, the rest by name, unknown ones under "Other". */
-export function subtitleGroups(tracks: PutioSubtitle[], preferred: readonly string[]): LanguageGroup[] {
-  const rows = groupTracks(tracks).flatMap((g) => g.rows).map((r) => ({ ...r, origin: trackOrigin(r.track) === "inside" ? "In the File" : "put.io" }));
+/** The source's tracks by language: the preferred ones first in order, the rest by name, unknown ones under "Other".
+ * Each row's origin line is "In the File" for a track inside the video, else the source's name. */
+export function subtitleGroups(tracks: PutioSubtitle[], preferred: readonly string[], sourceName = "put.io"): LanguageGroup[] {
+  const rows = groupTracks(tracks).flatMap((g) => g.rows).map((r) => ({ ...r, origin: trackOrigin(r.track) === "inside" ? "In the File" : sourceName }));
   const byLanguage = new Map<string, typeof rows>();
   const unknown: typeof rows = [];
   for (const r of rows) {

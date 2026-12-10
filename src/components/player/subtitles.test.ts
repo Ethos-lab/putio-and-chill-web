@@ -177,6 +177,10 @@ describe("groups by language", () => {
     expect(groups.map((g) => g.name)).toEqual(["French", "English", "German", "Other"]);
     expect(groups[1].rows.map((r) => r.origin)).toEqual(["In the File", "put.io"]);
   });
+  it("the origin line names the source", () => {
+    const groups = subtitleGroups([{ key: "a", language_code: "en", source: "folder" }, { key: "b", language_code: "en", source: "embedded" }], ["en"], "Living Room");
+    expect(groups[0]!.rows.map((r) => r.origin)).toEqual(["In the File", "Living Room"]);
+  });
 });
 
 describe("timing", () => {

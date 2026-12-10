@@ -1,11 +1,12 @@
-/** Every subtitle option for one video in one place (the iPhone app's SubtitleFinder): put.io's tracks plus an
- * OpenSubtitles search. A pick is remembered per file with its timing; otherwise put.io's track in the preferred
- * language from Settings is shown at the start. */
+/** Every subtitle option for one video in one place (the iPhone app's SubtitleFinder): the source's tracks (put.io's,
+ * or a media server's) plus an OpenSubtitles search. A pick is remembered per file with its timing; otherwise the
+ * source's track in the preferred language from Settings is shown at the start. */
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { download, findSubtitles, OpenSubtitlesError, openSubtitlesCode, type SubtitleResult } from "../../api/opensubtitles";
-import type { PutioClient, PutioSubtitle } from "../../api/putio";
+import type { PutioSubtitle } from "../../api/putio";
 import type { LibraryEntry } from "../../lib/library";
+import type { SubtitleProvider } from "../../lib/player/playSource";
 import { parseReleaseName } from "../../lib/releaseName";
 import type { AppSettings } from "../../lib/settings";
 import { bestTrackFor, cachedSubtitle, cacheSubtitle, type Cue, groupTracks, parseSubtitles, savedChoice, saveChoice, searchInOrder, type SubtitleChoice, subtitleGroups, toWebVTT } from "./subtitles";
@@ -14,14 +15,19 @@ interface Options {
   fileID: number;
   fileName?: string;
   entry?: LibraryEntry;
-  putio: PutioClient;
+  /** The play source's tracks; nothing is listed or restored until it's known. */
+  provider?: SubtitleProvider;
   settings: AppSettings;
   /** The menu is open: search OpenSubtitles then, not on every play. */
   searching: boolean;
 }
 
-export function useSubtitles({ fileID, fileName, entry, putio, settings, searching }: Options) {
-  const tracks = useQuery({ queryKey: ["subtitles", fileID], queryFn: () => putio.subtitles(fileID), staleTime: 60 * 60_000 });
+export function useSubtitles({ fileID, fileName, entry, provider, settings, searching }: Options) {
+  const sourceName = provider?.name ?? "put.io";
+  // fileID is a web id: a media server's entry never shares put.io's, and no server token is in the key.
+  const tracks = useQuery({
+    queryKey: ["subtitles", fileID, provider?.name], queryFn: () => provider!.list(), enabled: Boolean(provider), staleTime: 60 * 60_000,
+  });
   const [choice, setChoice] = useState<SubtitleChoice | null>(null);
   const [cues, setCues] = useState<Cue[] | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
@@ -30,26 +36,28 @@ export function useSubtitles({ fileID, fileName, entry, putio, settings, searchi
   const [manualLanguage, setManualLanguage] = useState(() => openSubtitlesCode(settings.subtitleLanguages[0] ?? null));
   /** The manual language picker was used: it overrides the list from Settings. */
   const [languageTouched, setLanguageTouched] = useState(false);
-  const putioTexts = useRef(new Map<string, string>());
+  /** The texts read so far, per provider. */
+  const texts = useMemo(() => new Map<string, string>(), [provider]);
   /** The user picked something: what's restored at the start no longer applies. */
   const touched = useRef(false);
   const originGroups = useMemo(() => groupTracks(tracks.data ?? []), [tracks.data]);
-  const groups = useMemo(() => subtitleGroups(tracks.data ?? [], settings.subtitleLanguages), [tracks.data, settings.subtitleLanguages]);
+  const groups = useMemo(() => subtitleGroups(tracks.data ?? [], settings.subtitleLanguages, sourceName), [tracks.data, settings.subtitleLanguages, sourceName]);
   const putioChoice = useCallback((track: PutioSubtitle): SubtitleChoice => {
     const row = originGroups.flatMap((g) => g.rows).find((r) => r.track.key === track.key);
     return {
       source: "putio", key: track.key, language: track.language_code ?? track.language ?? "", offset: 0,
-      label: row ? [row.title, row.detail].filter(Boolean).join(" · ") : track.name ?? "put.io subtitle",
+      label: row ? [row.title, row.detail].filter(Boolean).join(" · ") : track.name ?? `${sourceName} subtitle`,
     };
-  }, [originGroups]);
+  }, [originGroups, sourceName]);
 
   const putioText = useCallback(async (key: string) => {
-    const known = putioTexts.current.get(key);
+    const known = texts.get(key);
     if (known) return known;
-    const text = await putio.subtitleVTT(fileID, key);
-    putioTexts.current.set(key, text);
+    if (!provider) throw new Error("No subtitles yet.");
+    const text = await provider.text(key);
+    texts.set(key, text);
     return text;
-  }, [fileID, putio]);
+  }, [provider, texts]);
 
   const show = useCallback((text: string, picked: SubtitleChoice): boolean => {
     const parsed = parseSubtitles(text);
@@ -98,12 +106,12 @@ export function useSubtitles({ fileID, fileName, entry, putio, settings, searchi
       saveChoice(fileID, picked);
       return true;
     } catch {
-      setMessage("Couldn't load that subtitle from put.io.");
+      setMessage(`Couldn't load that subtitle from ${sourceName}.`);
       return false;
     } finally {
       setLoading(null);
     }
-  }, [loading, choice, show, putioText, fileID, putioChoice]);
+  }, [loading, choice, show, putioText, fileID, putioChoice, sourceName]);
 
   const apiKey = settings.openSubtitlesKey?.trim() || null;
   const parsedName = useMemo(() => (fileName ? parseReleaseName(fileName) : undefined), [fileName]);
@@ -189,7 +197,7 @@ export function useSubtitles({ fileID, fileName, entry, putio, settings, searchi
   }, [cues, offset]);
 
   return {
-    tracks, groups, choice, showing: Boolean(cues && choice && choice.source !== "off"), trackURL, loading, message,
+    tracks, sourceName, groups, choice, showing: Boolean(cues && choice && choice.source !== "off"), trackURL, loading, message,
     choosePutio, chooseOpenSubtitles, turnOff, shiftTiming,
     openSubtitles: { enabled: Boolean(apiKey), results, language, setLanguage, remaining },
   };
