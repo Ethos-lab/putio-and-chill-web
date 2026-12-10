@@ -1,7 +1,7 @@
 /** What signing out forgets, so another account never sees this one's: the person (library, watch state, My List,
  * searches, subtitle picks, ratings), the intro times and learned credits lengths (keyed by the episodes and shows played),
  * the chapter cache, the lists of titles asked "How was it?" about, the search sources file, the downloads sent from here (as the native TransferMonitor
- * does) and the sources' last errors. Records kept per account (Keep one version's handled transfers) stay: they're
+ * does) and the sources' last errors, and the IMDb watch history (its saved key and ratings index, and a loaded store's memory, so a load still running can't write it back). Records kept per account (Keep one version's handled transfers) stay: they're
  * already that account's own. Before that, the profile in use gets its last save (`leaveAccount`). The profile copies
  * go too, only the deleted-here memory stays. */
 import { clearLastSourceErrors } from "../api/sources";

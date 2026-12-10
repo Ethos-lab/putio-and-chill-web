@@ -54,6 +54,25 @@ const compact = (i: CatalogItem): CatalogItem => {
   return out;
 };
 
+const MAX_KEPT = 2 * MAX_TITLES;
+
+/** The entries as they are, until there are more than 2 × MAX_TITLES: then the current read's first. */
+function bounded<T>(entries: Record<string, T>, current: Set<string>): Record<string, T> {
+  const all = Object.entries(entries);
+  if (all.length <= MAX_KEPT) return entries;
+  const kept = [...all.filter(([id]) => current.has(id)), ...all.filter(([id]) => !current.has(id))].slice(0, MAX_KEPT);
+  return Object.fromEntries(kept);
+}
+
+function loadSnapshot(): Snapshot {
+  const raw = readJSON<unknown>(keys.watchHistory, null);
+  const o = raw as Partial<Snapshot> | null;
+  const plain = (x: unknown) => typeof x === "object" && x !== null && !Array.isArray(x);
+  const ok = plain(o) && o!.version === 1 && typeof o!.user === "string" && Array.isArray(o!.imdb)
+    && typeof o!.lastSyncFailed === "boolean" && plain(o!.known) && plain(o!.misses) && plain(o!.details);
+  return ok ? (o as Snapshot) : empty("");
+}
+
 async function eachLimited<T>(items: T[], run: (item: T) => Promise<void>) {
   let next = 0;
   const worker = async () => { while (next < items.length) await run(items[next++]); };
@@ -70,7 +89,7 @@ export class WatchHistory {
   version = 0;
 
   constructor(private deps: WatchHistoryDeps) {
-    this.snap = readJSON<Snapshot | null>(keys.watchHistory, null) ?? empty("");
+    this.snap = loadSnapshot();
   }
 
   /** The profile's IMDb link (null: none). Another user's saved history is dropped, never shown. */
@@ -80,6 +99,7 @@ export class WatchHistory {
     if (this.snap.user === user) return;
     // The TMDB facts of what's played here aren't anyone's IMDb: they stay.
     this.snap = { ...empty(user), details: this.snap.details };
+    this.running = undefined;
     this.save();
   }
 
@@ -90,11 +110,9 @@ export class WatchHistory {
 
   get stats(): IMDbWatchStats {
     let movies = 0, shows = 0, rated = 0;
-    for (const t of this.snap.imdb) {
-      const item = this.snap.known[t.imdbID];
-      if (!item) continue;
-      if (item.kind === "tv") shows++; else movies++;
-      if (t.rating !== undefined) rated++;
+    for (const m of this.matched().values()) {
+      if (m.kind === "tv") shows++; else movies++;
+      if (m.rating !== undefined) rated++;
     }
     return { movies, shows, rated };
   }
@@ -106,7 +124,7 @@ export class WatchHistory {
   titles(played: WatchedTitle[], seen: SeenMark[]): WatchedTitle[] {
     const withGenres = played.map((p) => {
       const facts = this.snap.details[watchedID(p.title)];
-      return facts?.genreIDs && !p.title.genreIDs ? { ...p, title: { ...p.title, genreIDs: facts.genreIDs } } : p;
+      return facts?.genreIDs?.length && !p.title.genreIDs?.length ? { ...p, title: { ...p.title, genreIDs: facts.genreIDs } } : p;
     });
     const marked = seen.flatMap((s): WatchedTitle[] => {
       const facts = this.snap.details[watchedID(s)];
@@ -137,12 +155,14 @@ export class WatchHistory {
     if (this.running) return this.running;
     this._loading = true;
     this.emit();
-    this.running = this.run(played, seen, options.force ?? false).finally(() => {
-      this.running = undefined;
-      this._loading = false;
+    const running: Promise<void> = this.run(played, seen, options.force ?? false).finally(() => {
+      // A sign-out or another user meanwhile cleared `running` (and a newer load may be there now).
+      if (this.running === running) this.running = undefined;
+      if (!this.running) this._loading = false;
       this.emit();
     });
-    return this.running;
+    this.running = running;
+    return running;
   }
 
   subscribe(listener: () => void): () => void {
@@ -153,82 +173,111 @@ export class WatchHistory {
   clear(): void {
     this.ref = undefined;
     this.snap = empty("");
+    this.running = undefined;
     writeString(keys.watchHistory, null);
     this.emit();
   }
 
   private async run(played: WatchedTitle[], seen: SeenMark[], force: boolean) {
-    await this.fillDetails(played, seen);
+    // Signing out (or another user) swaps `this.snap`: whatever this load still holds is the old account's, so after
+    // every await it stops and writes nothing.
+    const snap = this.snap;
+    const changed = await this.fillDetails(snap, played, seen);
+    if (this.snap !== snap) return;
     const ref = this.ref;
-    if (!ref) { this.snap.problem = undefined; this.save(); return; }
-    if (ref.type === "list") { this.snap.problem = "list"; this.save(); return; }
+    if (!ref) { snap.problem = undefined; this.save(snap); return; }
+    if (ref.type === "list") { snap.problem = "list"; this.save(snap); return; }
     const now = this.deps.now();
-    if (!force && this.snap.loadedAt !== undefined && now - this.snap.loadedAt < FRESH_FOR_MS && !this.snap.lastSyncFailed) return;
+    if (!force && snap.loadedAt !== undefined && now - snap.loadedAt < FRESH_FOR_MS && !snap.lastSyncFailed) {
+      if (changed) this.save(snap);
+      return;
+    }
     let history: IMDbWatchHistory;
     try {
       history = await this.deps.read(ref);
     } catch {
-      this.snap.lastSyncFailed = true;
-      this.save();
+      if (this.snap !== snap) return;
+      snap.lastSyncFailed = true;
+      this.save(snap);
       return;
     }
     const user = imdbRefKey(ref);
-    // Configured for someone else while reading: this answer isn't theirs.
-    if (this.snap.user !== user) return;
-    this.snap.imdb = history.titles.slice(0, MAX_TITLES);
-    this.snap.problem = history.ratingsArePrivate ? "private" : undefined;
-    this.snap.loadedAt = now;
-    this.snap.lastSyncFailed = false;
-    await this.match(now);
-    const ids = new Set(this.snap.imdb.map((t) => t.imdbID));
-    this.snap.known = Object.fromEntries(Object.entries(this.snap.known).filter(([id]) => ids.has(id)));
-    this.snap.misses = Object.fromEntries(Object.entries(this.snap.misses).filter(([id, at]) => ids.has(id) && now - at < MISS_RETRY_MS));
-    writeIMDbRatings(user, this.ratings());
-    this.save();
+    if (this.snap !== snap || snap.user !== user) return;
+    snap.imdb = history.titles.slice(0, MAX_TITLES);
+    snap.problem = history.ratingsArePrivate ? "private" : undefined;
+    snap.loadedAt = now;
+    snap.lastSyncFailed = false;
+    await this.match(snap, now);
+    if (this.snap !== snap) return;
+    // Like native, matches are kept past a degraded read (no re-lookup when a title returns); only a runaway count is cut.
+    const current = new Set(snap.imdb.map((t) => t.imdbID));
+    snap.known = bounded(snap.known, current);
+    snap.misses = bounded(snap.misses, current);
+    writeIMDbRatings(user, this.ratings(snap));
+    this.save(snap);
   }
 
-  private async match(now: number) {
-    const unknown = this.snap.imdb.filter((t) => !this.snap.known[t.imdbID]
-      && !(this.snap.misses[t.imdbID] !== undefined && now - this.snap.misses[t.imdbID] < MISS_RETRY_MS));
+  private async match(snap: Snapshot, now: number) {
+    const unknown = snap.imdb.filter((t) => !snap.known[t.imdbID]
+      && !(snap.misses[t.imdbID] !== undefined && now - snap.misses[t.imdbID] < MISS_RETRY_MS));
     await eachLimited(unknown, async (t) => {
       try {
         const found = await this.deps.findByIMDb(t.imdbID, watchedKind(t));
-        if (found) { this.snap.known[t.imdbID] = compact(found); delete this.snap.misses[t.imdbID]; }
-        else this.snap.misses[t.imdbID] = now;
+        if (found) { snap.known[t.imdbID] = compact(found); delete snap.misses[t.imdbID]; }
+        else snap.misses[t.imdbID] = now;
       } catch { /* TMDB unreachable: asked again next load */ }
     });
   }
 
-  private async fillDetails(played: WatchedTitle[], seen: SeenMark[]) {
+  /** True when it changed the snapshot (the caller saves it). */
+  private async fillDetails(snap: Snapshot, played: WatchedTitle[], seen: SeenMark[]): Promise<boolean> {
     const now = this.deps.now();
-    const misses = (this.snap.detailMisses ??= {});
+    const misses = (snap.detailMisses ??= {});
+    let changed = false;
     const wanted = [...played.map((p) => p.title), ...seen]
-      .filter((t) => !this.snap.details[watchedID(t)]?.genreIDs && !("genreIDs" in t && t.genreIDs))
+      .filter((t) => !snap.details[watchedID(t)]?.genreIDs?.length && !("genreIDs" in t && t.genreIDs?.length))
       .filter((t) => { const at = misses[watchedID(t)]; return at === undefined || now - at >= MISS_RETRY_MS; })
       .slice(0, DETAILS_PER_LOAD);
     await eachLimited(wanted, async (t) => {
       try {
         const found = await this.deps.details(t.kind, t.tmdbID);
-        if (found) { this.snap.details[watchedID(t)] = compact(found); delete misses[watchedID(t)]; }
+        if (found) { snap.details[watchedID(t)] = compact(found); delete misses[watchedID(t)]; }
         else misses[watchedID(t)] = now;
+        changed = true;
       } catch { /* next load */ }
     });
+    if (this.snap !== snap) return false;
     const inUse = new Set([...played.map((p) => watchedID(p.title)), ...seen.map(watchedID)]);
-    this.snap.details = Object.fromEntries(Object.entries(this.snap.details).filter(([id]) => inUse.has(id)));
-    this.snap.detailMisses = Object.fromEntries(Object.entries(misses).filter(([id, at]) => inUse.has(id) && now - at < MISS_RETRY_MS));
+    const before = Object.keys(snap.details).length + Object.keys(misses).length;
+    snap.details = Object.fromEntries(Object.entries(snap.details).filter(([id]) => inUse.has(id)));
+    snap.detailMisses = Object.fromEntries(Object.entries(misses).filter(([id, at]) => inUse.has(id) && now - at < MISS_RETRY_MS));
+    return changed || before !== Object.keys(snap.details).length + Object.keys(snap.detailMisses).length;
   }
 
-  private ratings(): Record<string, number> {
-    const out: Record<string, number> = {};
-    for (const t of this.snap.imdb) {
-      const item = this.snap.known[t.imdbID];
-      if (item && t.rating !== undefined && t.rating >= 1 && t.rating <= 10) out[watchedID(item)] = t.rating;
+  /** IMDb's matched titles by TMDB id, the first rating kept (two IMDb ids can match one TMDB title). */
+  private matched(snap: Snapshot = this.snap): Map<string, { kind: MediaKind; rating?: number }> {
+    const out = new Map<string, { kind: MediaKind; rating?: number }>();
+    for (const t of snap.imdb) {
+      const item = snap.known[t.imdbID];
+      if (!item) continue;
+      const id = watchedID(item);
+      const rating = t.rating !== undefined && t.rating >= 1 && t.rating <= 10 ? t.rating : undefined;
+      const have = out.get(id);
+      if (!have) out.set(id, { kind: item.kind, ...(rating !== undefined ? { rating } : {}) });
+      else if (have.rating === undefined && rating !== undefined) have.rating = rating;
     }
     return out;
   }
 
-  private save() {
-    writeJSON(keys.watchHistory, this.snap);
+  private ratings(snap: Snapshot = this.snap): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [id, m] of this.matched(snap)) if (m.rating !== undefined) out[id] = m.rating;
+    return out;
+  }
+
+  private save(snap: Snapshot = this.snap) {
+    if (snap !== this.snap) return;
+    writeJSON(keys.watchHistory, snap);
     this.emit();
   }
 
@@ -244,7 +293,7 @@ export const watchHistory = new WatchHistory({
   findByIMDb: (id, kind) => tmdb.findByIMDb(id, kind),
   // A 404 is a miss (asked again after 7 days); any other failure throws and is retried next load.
   details: (kind, id) => tmdb.item(kind, id).catch((error: unknown) => {
-    if (error instanceof Error && error.message === "TMDB 404") return undefined;
+    if ((error as { status?: number }).status === 404) return undefined;
     throw error;
   }),
   now: () => Date.now(),

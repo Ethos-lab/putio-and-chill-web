@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IMDbWatchHistory, IMDbWatchedTitle } from "../../api/imdbHistory";
 import type { CatalogItem, MediaKind } from "../../api/tmdb";
+import { clearIMDbRatings } from "../imdbRatings";
 import { memoryLocalStorage } from "../testStorage";
 import { WatchHistory, type WatchHistoryDeps } from "./store";
 import type { WatchedTitle } from "./watched";
@@ -166,5 +167,111 @@ describe("WatchHistory", () => {
     advance(8 * 24 * 60 * MIN);
     await store.load([heat], []);
     expect(asked).toEqual([949, 949]);
+  });
+
+  it("a sign-out during a running load: the old account's data isn't written back", async () => {
+    const { store, deps } = setup();
+    let release!: () => void;
+    const slow = new Promise<void>((r) => { release = r; });
+    const read = deps.read;
+    deps.read = async (ref) => { await slow; return read(ref); };
+    store.configure(LINK);
+    const loading = store.load([], []);
+    await new Promise((r) => setTimeout(r, 0));
+    store.clear();
+    clearIMDbRatings();
+    release();
+    await loading;
+    expect(localStorage.getItem("pc.watchHistory.v1")).toBeNull();
+    expect(localStorage.getItem("pc.imdbRatings.v1")).toBeNull();
+    expect(store.stats).toEqual({ movies: 0, shows: 0, rated: 0 });
+  });
+
+  it("a failed read after a sign-out doesn't mark the next account's sync failed", async () => {
+    const { store, deps } = setup();
+    let fail!: () => void;
+    deps.read = () => new Promise((_, reject) => { fail = () => reject(new Error("IMDb 503")); });
+    store.configure(LINK);
+    const loading = store.load([], []);
+    await new Promise((r) => setTimeout(r, 0));
+    store.clear();
+    fail();
+    await loading;
+    expect(store.lastSyncFailed).toBe(false);
+    expect(localStorage.getItem("pc.watchHistory.v1")).toBeNull();
+  });
+
+  it("keeps matches past a degraded read: no new lookup when a title returns", async () => {
+    const full: IMDbWatchHistory = { titles: [locke, who], ratingsArePrivate: false };
+    const { store, deps, calls, advance } = setup(full);
+    store.configure(LINK);
+    await store.load([], []);
+    const read = deps.read;
+    deps.read = async () => ({ titles: [who], ratingsArePrivate: false });
+    advance(16 * MIN);
+    await store.load([], []);
+    deps.read = read;
+    advance(16 * MIN);
+    await store.load([], []);
+    expect(calls.find.filter((id) => id === "tt2692904")).toHaveLength(1);
+  });
+
+  it("an empty genre list counts as missing", async () => {
+    const { store, calls } = setup({ titles: [], ratingsArePrivate: false });
+    const bare: WatchedTitle = { title: { tmdbID: 949, kind: "movie", title: "Heat", genreIDs: [] }, finished: true };
+    await store.load([bare], []);
+    expect(calls.details).toEqual(["movie-949"]);
+  });
+
+  it("two IMDb titles on one TMDB title count once, with the first rating", async () => {
+    const a: IMDbWatchedTitle = { ...locke, imdbID: "tt2692904", rating: 8 };
+    const b: IMDbWatchedTitle = { ...locke, imdbID: "tt9999999", rating: 3 };
+    const { store, deps } = setup({ titles: [a, b], ratingsArePrivate: false });
+    deps.findByIMDb = async (_id, kind) => tmdbFor.tt2692904.kind === kind ? tmdbFor.tt2692904 : undefined;
+    store.configure(LINK);
+    await store.load([], []);
+    expect(store.stats).toEqual({ movies: 1, shows: 0, rated: 1 });
+    expect(store.rating({ kind: "movie", tmdbID: 210479 })).toBe(8);
+  });
+
+  it("a malformed saved value is treated as empty", () => {
+    localStorage.setItem("pc.watchHistory.v1", JSON.stringify({ version: 2, user: 5, imdb: "x" }));
+    const { store } = setup();
+    expect(store.stats).toEqual({ movies: 0, shows: 0, rated: 0 });
+    expect(store.titles([], [])).toEqual([]);
+  });
+});
+
+describe("the app's store", () => {
+  beforeEach(() => { vi.resetModules(); vi.stubEnv("VITE_TMDB_TOKEN", "test-token"); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  const heatOnly: WatchedTitle[] = [heat];
+  const answer = (status: number) => vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status })));
+
+  it("clearIMDbRatings clears a loaded store", async () => {
+    const { watchHistory } = await import("./store");
+    const { clearIMDbRatings: clear } = await import("../imdbRatings");
+    watchHistory.configure(LINK);
+    expect(localStorage.getItem("pc.watchHistory.v1")).not.toBeNull();
+    clear();
+    expect(localStorage.getItem("pc.watchHistory.v1")).toBeNull();
+    expect(watchHistory.loadedAt).toBeUndefined();
+  });
+
+  it("treats a TMDB 404 as a miss but another failure as retry-next-load", async () => {
+    answer(404);
+    const { watchHistory } = await import("./store");
+    watchHistory.configure(null);
+    await watchHistory.load(heatOnly, []);
+    expect(JSON.parse(localStorage.getItem("pc.watchHistory.v1")!).detailMisses).toHaveProperty("movie-949");
+
+    memoryLocalStorage();
+    vi.resetModules();
+    answer(500);
+    const again = (await import("./store")).watchHistory;
+    again.configure(null);
+    await again.load(heatOnly, []);
+    expect(JSON.parse(localStorage.getItem("pc.watchHistory.v1") ?? "{}").detailMisses ?? {}).toEqual({});
   });
 });

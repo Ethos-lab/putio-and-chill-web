@@ -75,7 +75,7 @@ async function get<T>(path: string, query: Record<string, string> = {}): Promise
   const url = new URL(`${BASE}/${path}`);
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
   const response = await fetch(url, { headers: { Authorization: `Bearer ${TOKEN}` } });
-  if (!response.ok) throw new Error(`TMDB ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`TMDB ${response.status}`), { status: response.status });
   return response.json() as Promise<T>;
 }
 
