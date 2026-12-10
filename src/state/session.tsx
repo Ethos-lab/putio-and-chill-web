@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PutioClient } from "../api/putio";
 import { forgetAccount, leaveAccount } from "../lib/signOut";
+import { noteRevoked, noteSignedIn } from "../lib/putioGate";
 import { startSourcesFileLoader } from "../lib/sourcesFile";
 import { keys, readString, writeString } from "../lib/storage";
 
@@ -24,8 +25,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setPutioToken = useCallback((token: string | null) => {
     writeString(keys.putioToken, token);
-    // Signed in again: put.io's earlier sign-out is no longer news.
-    if (token) writeString(keys.putioRevoked, null);
+    if (token) noteSignedIn();
     setPutio(token);
   }, []);
   const signingOut = useRef(false);
@@ -41,7 +41,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       } finally {
         if (left) {
           // Before the token goes, so the app says why at once (App.tsx).
-          if (options?.revoked) writeString(keys.putioRevoked, "1");
+          if (options?.revoked) noteRevoked();
           setPutioToken(null);
           // Another account must never see this one's person, library, sources or sent downloads.
           forgetAccount();

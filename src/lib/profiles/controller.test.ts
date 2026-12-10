@@ -107,6 +107,8 @@ class FakePerson implements PersonIO {
   held = false;
   writes: { applied: Applied; profile: Profile }[] = [];
   clears = 0;
+  /** What each clear kept of the media servers' watch state. */
+  clearedWith: (string | undefined)[] = [];
   read(): PersonState { return structuredClone(this.state); }
   write(a: Applied, profile: Profile) {
     this.state = {
@@ -117,8 +119,9 @@ class FakePerson implements PersonIO {
     this.held = false;
     this.writes.push({ applied: a, profile });
   }
-  clear() {
+  clear(keep?: "current" | "none" | Profile) {
     this.clears += 1;
+    this.clearedWith.push(typeof keep === "object" ? `profile:${keep.name}` : keep);
     this.state = { ...emptyState(), settings: withoutPerson(this.state.settings) };
     this.follows = true;
     this.held = false;
@@ -1272,6 +1275,26 @@ describe("sign-out and account changes", () => {
     expect(s.person.writes).toHaveLength(1);
   });
 
+  it("leaving as another profile resets to main's copy (native resetToMainOrDefaults); as main, the person stays main", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    const sara = profile("Sara");
+    s.putio.put(main);
+    s.putio.put(sara);
+    s.kv.write(activeProfileKey(ACCOUNT), sara.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: sara.id, isMain: false, isKids: false }));
+    await s.controller.start();
+    await s.controller.leave();
+    expect(s.person.clearedWith).toEqual(["profile:Amir"]);
+
+    memoryLocalStorage();
+    const m = setup();
+    m.putio.put(profile("Amir", { isMain: true }));
+    await m.controller.start();
+    await m.controller.leave();
+    expect(m.person.clearedWith).toEqual(["current"]);
+  });
+
   it("a read while signing out doesn't start the account again", async () => {
     const s = setup();
     s.putio.put(profile("Amir", { isMain: true }));
@@ -1338,6 +1361,8 @@ describe("sign-out and account changes", () => {
     s.person.save(949, "Heat", t0);
     await s.controller.start();
     expect(s.person.clears).toBe(1);
+    // Another account's profile: nothing of its watch state stays, not even its media servers' (native: the defaults).
+    expect(s.person.clearedWith).toEqual(["none"]);
     const main = s.putio.named("Amir");
     expect(titlesOf(main)).toEqual([]);
     expect(s.controller.activeKidsAge()).toBeUndefined();

@@ -8,13 +8,14 @@ import { JellyfinSource } from "./jellyfin/source";
 import { PlexSource } from "./plex/source";
 import { detectLocalNetworkAccess, reachOf } from "./serverAddress";
 import { mediaServers, type MediaServerStore } from "./store";
+import { serverWrites } from "./storeWrites";
 import type { MediaSource, SourceKey } from "./types";
 import { WebDAVSource } from "./webdav/source";
 
 export interface RegistryDeps { fetch: typeof fetch; page: { protocol: string }; localNetworkAccess: boolean; handles: HandleStore; now?: () => number }
 
 /** What an instance was built from: the record's JSON and its secret, compared in memory only (never logged). */
-const built = new Map<SourceKey, { source: MediaSource; record: string; secret?: string }>();
+const built = new Map<SourceKey, { source: MediaSource; record: string; secret?: string; handle?: FileSystemDirectoryHandle }>();
 
 function cached(key: SourceKey, record: unknown, secret: string | undefined, make: () => MediaSource): MediaSource {
   const json = JSON.stringify(record);
@@ -58,7 +59,7 @@ async function sourceFor(key: SourceKey, store: MediaServerStore, deps: Registry
       // As native: the address in use isn't compared (the source finds and keeps that itself).
       return cached(key, { name: record.name, connections: record.connections }, token, () => new PlexSource({
         record, token, deviceID: store.deviceID(), fetch: deps.fetch, page: deps.page, localNetworkAccess: deps.localNetworkAccess,
-        onConnection: (uri) => store.setPlexConnection(id, uri),
+        onConnection: (uri) => serverWrites(store).setPlexConnection(id, uri),
         ...(deps.now ? { now: deps.now } : {}),
       }));
     }
@@ -77,7 +78,13 @@ async function sourceFor(key: SourceKey, store: MediaServerStore, deps: Registry
       const record = list.folders.find((f) => f.id === id);
       const handle = record && await deps.handles.get(id).catch(() => undefined);
       if (!record || !handle) return undefined;
-      return cached(key, record, undefined, () => new FolderSource({ record, handle }));
+      // Native compares the bookmark: a folder picked again under this id is another source.
+      const hit = built.get(key);
+      const same = hit?.handle && (hit.handle === handle || await hit.handle.isSameEntry(handle).catch(() => false));
+      if (hit && same && hit.record === JSON.stringify(record)) return hit.source;
+      const source = new FolderSource({ record, handle });
+      built.set(key, { source, record: JSON.stringify(record), handle });
+      return source;
     }
   }
   return undefined;

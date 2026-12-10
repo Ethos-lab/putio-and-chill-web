@@ -350,4 +350,48 @@ describe("browserPerson", () => {
     expect(m.library.followsSharedWatchState).toBe(true);
     expect(m.hasOwnHistory(read)).toBe(false);
   });
+
+  /** A Kids profile in use with a position on a media-server file (-10) and on a put.io file (42), and the library's
+   * entry for the server file. */
+  async function kidsWatching() {
+    const m = await modules();
+    const kids = { ...kid(), watch: { positions: { "-10": position("device", t0, { seconds: 300 }), 42: position("device", t0) }, hiddenCards: { "-10": 1 }, log: [] } };
+    m.browserPerson.write(m.applied(kids, m.loadSettings()), kids);
+    const s = await m.library.sources();
+    await s.applySource("jf:s1", { items: [{ entry: { id: -10, name: "a.mkv", startFrom: 0, source: { kind: "jellyfin", serverID: "s1", itemID: "a", fileKey: "-20480" } } }], complete: true },
+      { search: async () => [], details: async () => undefined }, t0);
+    return m;
+  }
+
+  it("sign-out from another profile: the media servers' watch state becomes main's copy's, never the leaving profile's", async () => {
+    const m = await kidsWatching();
+    const mainCopy = { ...main(), watch: { positions: { "-11": position("device", t0, { seconds: 120 }), 7: position("device", t0) }, hiddenCards: { "-12": 2, 8: 2 }, log: [] },
+      subtitleChoices: { "-11": { subtitleFileID: 9, language: "en", release: "English", offset: 0, isOff: false }, 7: { subtitleFileID: 0, putioKey: "k", language: "en", release: "English", offset: 0, isOff: false } } } as Profile;
+    m.browserPerson.clear(mainCopy);
+    const read = m.browserPerson.read();
+    expect(Object.keys(read.watch.positions)).toEqual(["-11"]);
+    expect(read.watch.positions["-11"]).toMatchObject({ seconds: 120 });
+    expect(read.watch.hiddenCards).toEqual({ "-12": 2 });
+    expect(Object.keys(read.subtitleChoices)).toEqual(["-11"]);
+    // The server's entries stay in the library.
+    expect(m.library.entries.map((e) => e.id)).toEqual([-10]);
+    expect(m.library.followsSharedWatchState).toBe(true);
+  });
+
+  it("the launch reset of another account's profile: the defaults, nothing of its media servers' watch state", async () => {
+    const m = await kidsWatching();
+    m.browserPerson.clear("none");
+    const read = m.browserPerson.read();
+    expect(read.watch.positions).toEqual({});
+    expect(read.watch.hiddenCards).toEqual({});
+    expect(m.library.entries.map((e) => e.id)).toEqual([-10]);
+  });
+
+  it("sign-out as main: main's media-server watch state stays, put.io's goes", async () => {
+    const m = await modules();
+    const mainNow = { ...main(), watch: { positions: { "-10": position("device", t0, { seconds: 300 }), 42: position("device", t0) }, hiddenCards: {}, log: [] } };
+    m.browserPerson.write(m.applied(mainNow, m.loadSettings()), mainNow);
+    m.browserPerson.clear("current");
+    expect(Object.keys(m.browserPerson.read().watch.positions)).toEqual(["-10"]);
+  });
 });

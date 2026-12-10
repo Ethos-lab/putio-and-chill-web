@@ -11,10 +11,9 @@ import { Library } from "./pages/Library";
 import { ListPage } from "./pages/ListPage";
 import { Person } from "./pages/Person";
 import { Search } from "./pages/Search";
-import { SignIn } from "./pages/SignIn";
 import { Title } from "./pages/Title";
 import { useIMDbSync } from "./lib/imdbSync";
-import { keys, readString } from "./lib/storage";
+import { dismissRevoked, isDismissed, isRevoked, showRevokedPage } from "./lib/putioGate";
 import { MyListProvider, ToastProvider, useAccount, useOldFolderMerge, usePositionChecks } from "./state/hooks";
 import { ProfilesProvider, useProfiles } from "./state/profiles";
 import { SessionProvider, useSession } from "./state/session";
@@ -22,6 +21,8 @@ import { TransfersProvider } from "./state/transfers";
 
 // The player brings hls.js: loaded only when something plays.
 const Player = lazy(() => import("./pages/Player").then((m) => ({ default: m.Player })));
+// put.io's revoked-sign-in page: rare, so loaded when it shows.
+const SignIn = lazy(() => import("./pages/SignIn").then((m) => ({ default: m.SignIn })));
 // Settings (and the profile pages it opens) load when opened, so the first page load stays small.
 const Settings = lazy(() => import("./pages/Settings").then((m) => ({ default: m.Settings })));
 // Who's watching? (and its editor) load when they show.
@@ -35,15 +36,6 @@ const Profiles = lazy(() => import("./pages/Profiles").then((m) => ({ default: m
 // Files and Trash (never in a Kids profile) load when opened.
 const Files = lazy(() => import("./pages/Files").then((m) => ({ default: m.Files })));
 const Trash = lazy(() => import("./pages/Trash").then((m) => ({ default: m.Trash })));
-
-/** "Continue without put.io" on the revoked page: for this tab's session (sessionStorage). */
-const DISMISSED_KEY = "pc.putioDismissed";
-function readDismissed(): boolean {
-  try { return sessionStorage.getItem(DISMISSED_KEY) === "1"; } catch { return false; }
-}
-function saveDismissed(): void {
-  try { sessionStorage.setItem(DISMISSED_KEY, "1"); } catch { /* shown for this page only */ }
-}
 
 /** put.io's pages (Files, Trash): without put.io, Settings → Media Servers instead. */
 function PutioOnly({ children }: { children: ReactNode }) {
@@ -59,7 +51,7 @@ function Routed() {
   const location = useLocation();
   const navigate = useNavigate();
   const account = useAccount();
-  const [dismissed, setDismissed] = useState(readDismissed);
+  const [dismissed, setDismissed] = useState(isDismissed);
   useOldFolderMerge();
   usePositionChecks({ onFocus: true });
   useIMDbSync();
@@ -73,8 +65,8 @@ function Routed() {
     if (account.error instanceof PutioError && account.error.status === 401) signOut({ revoked: true });
   }, [account.error, signOut]);
   // Without put.io the app is for whoever uses this browser (media servers); only a revoked sign-in asks first.
-  if (!putio && readString(keys.putioRevoked) === "1" && !dismissed) {
-    return <SignIn onContinue={() => { saveDismissed(); setDismissed(true); }} />;
+  if (showRevokedPage({ putio: Boolean(putio), revoked: isRevoked(), dismissed })) {
+    return <Suspense fallback={<main className="signin" />}><SignIn onContinue={() => { dismissRevoked(); setDismissed(true); }} /></Suspense>;
   }
   // Who's watching? takes the app's place until a profile is picked in this browser; then the page asked for shows
   // (not /profiles again).

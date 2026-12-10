@@ -340,7 +340,8 @@ export class ProfileController {
     this.appliedIsKids = false;
     this.appliedIsMain = true;
     if (record) {
-      if (!record.isMain) this.deps.person.clear();
+      // Another account's profile: the defaults, nothing of its watch state (native resetStaleProfileAtLaunch).
+      if (!record.isMain) this.deps.person.clear("none");
       // Ratings are an account's own: main's record from another account keeps the history but not these (native useAccountsRatings).
       else clearRatings();
       this.kv.write(APPLIED_KEY, null);
@@ -1021,13 +1022,16 @@ export class ProfileController {
     const asMain = account !== undefined && this.appliedIsMain && !this.unclaimed;
     if (asMain) work.push(this.deps.sendPending());
     await waitAtMost(Promise.allSettled(work), LEAVE_SEND_MS);
+    // Who's left is the main profile (native leaveProfiles → resetToMainOrDefaults): what main had of the media servers'
+    // watch state, never another profile's. Its copy is read before the copies are forgotten.
+    const keep = this.appliedIsMain ? "current" : this.profiles.snapshot().all.find((p) => p.isMain) ?? "none";
     this.profiles.forgetAccount(now);
     if (account !== undefined) {
       this.kv.write(unclaimedKey(account), null);
       this.kv.write(mainUnsentKey(account), null);
     }
     this.kv.write(APPLIED_KEY, null);
-    this.deps.person.clear();
+    this.deps.person.clear(keep);
     this.acct = undefined;
     this.appliedID = undefined;
     this.appliedIsMain = true;

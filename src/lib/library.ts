@@ -785,11 +785,13 @@ export class LibraryIndex {
   }
 
   /** Signing out. `keepSources` (put.io's sign-out, native's `resetToMainOrDefaults(withoutPutio:)`): the media
-   * servers' entries and reads stay, with the positions, watched marks, removed cards, log plays and Fix Match choices
-   * of their files (ids < 0); everything of put.io's goes. Without it, everything goes. */
-  clear(options: { keepSources?: boolean } = {}) {
+   * servers' entries, reads and Fix Match choices stay, and (unless `keepSourceWatch` is false: the person leaving
+   * isn't the main profile) the positions, watched marks, removed cards and log plays of their files (ids < 0);
+   * everything of put.io's goes. Without it, everything goes. */
+  clear(options: { keepSources?: boolean; keepSourceWatch?: boolean } = {}) {
     const keep = options.keepSources === true;
-    const ownID = (key: string | number) => keep && Number(key) < 0;
+    const keepWatch = keep && options.keepSourceWatch !== false;
+    const ownID = (key: string | number) => keepWatch && Number(key) < 0;
     const kept = <T>(record: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([id]) => ownID(id)));
     this.snapshot = keep
       ? { entries: this.snapshot.entries.filter((e) => !isPutioEntry(e)), updatedAt: 0, sources: this.snapshot.sources, sourcePlayed: this.snapshot.sourcePlayed }
@@ -811,7 +813,7 @@ export class LibraryIndex {
     this.held = false;
     writeString(keys.followsShared, null);
     // Fix Match choices name this account's files and folders (a media server's files are no account's).
-    this.overrides = { ...noOverrides(), files: kept(this.overrides.files) };
+    this.overrides = { ...noOverrides(), files: keep ? Object.fromEntries(Object.entries(this.overrides.files).filter(([id]) => Number(id) < 0)) : {} };
     writeJSON(keys.library, this.snapshot);
     writeJSON(keys.matchOverrides, this.overrides);
     this.batch(() => {

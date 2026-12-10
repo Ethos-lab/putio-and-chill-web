@@ -48,7 +48,7 @@ let sourcesTriedAt = 0;
  * added, shown again, or access allowed). Never rejects. */
 export function refreshAllLibraries(putio: PutioClient | undefined, options: { afterChanges?: boolean; only?: SourceKey } = {}): Promise<void> {
   const jobs: Promise<unknown>[] = [];
-  if (putio && !options.only) jobs.push(refreshLibrary(putio, options.afterChanges));
+  if (putio && !options.only) jobs.push(refreshLibrary(putio, options.afterChanges).catch((error: unknown) => console.warn("put.io: the library update didn't finish.", error)));
   if (hasMediaServers()) {
     if (!options.only) sourcesTriedAt = Date.now();
     const match = { search: catalogSearch, details: catalogDetails, seasonCount: catalogSeasonCount };

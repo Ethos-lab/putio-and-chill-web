@@ -210,7 +210,9 @@ export function hasOwnHistory(state: PersonState): boolean {
 export interface PersonIO {
   read(): PersonState;
   write(a: Applied, profile: Profile): void;
-  clear(): void;
+  /** Empties the person. What stays of the media servers' watch state (lib/personClear.ts): "current" (default: the
+   * main profile was in use), "none" (the defaults), or main's copy (`Profile`) when another profile was in use. */
+  clear(keep?: "current" | "none" | Profile): void;
   /** A joining browser's history waits for its first pick: out of put.io meanwhile (`LibraryIndex.holdSharedWatchState`). */
   holdShared(held: boolean): void;
 }
@@ -246,5 +248,13 @@ export const browserPerson: PersonIO = {
   holdShared(held) {
     library.holdSharedWatchState(held);
   },
-  clear: clearPerson,
+  clear(keep) {
+    if (keep === undefined || typeof keep === "string") return clearPerson(keep);
+    const choices: Record<string, SubtitleChoice> = {};
+    for (const [id, record] of Object.entries(keep.subtitleChoices)) {
+      const choice = fromChoiceRecord(record);
+      if (choice) setOwn(choices, id, choice);
+    }
+    clearPerson({ watch: { ...structuredClone(keep.watch), seen: {} }, subtitleChoices: choices });
+  },
 };

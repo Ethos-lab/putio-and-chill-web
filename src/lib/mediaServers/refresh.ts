@@ -9,6 +9,7 @@ import { HttpError } from "./http";
 import { PlexTV } from "./plex/plexTV";
 import { appRegistryDeps, buildSources, forgetSource, type RegistryDeps } from "./registry";
 import { mediaServers, type MediaServerStore } from "./store";
+import { serverWrites } from "./storeWrites";
 import type { MediaSource, SourceKey } from "./types";
 
 export type SourceReadStatus =
@@ -150,7 +151,7 @@ export async function refreshPlexServers(store: MediaServerStore, tv: PlexTV, no
     const servers = await tv.servers(token);
     // Signed out (or in as someone else) meanwhile: this list isn't theirs.
     if (!store.value.plexAccount || store.secret("plex.account") !== token) return;
-    store.setPlexServers(servers.map((s) => ({ serverID: s.serverID, name: s.name, connections: s.connections, accessToken: s.accessToken })), now);
+    serverWrites(store).setPlexServers(servers.map((s) => ({ serverID: s.serverID, name: s.name, connections: s.connections, accessToken: s.accessToken })), now);
   } catch {
     // The next read asks again.
   } finally {
@@ -199,6 +200,7 @@ export async function removeMediaServer(
 ): Promise<void> {
   const writes = await p.library.sources();
   const { store } = p;
+  const w = serverWrites(store);
   const keys: SourceKey[] = removal.kind === "plexAccount" ? store.value.plexServers.map((s) => `px:${s.serverID}`)
     : removal.kind === "plexHidden" ? [`px:${removal.id}`]
     : [`${{ jellyfin: "jf", webdav: "dav", folder: "dir" }[removal.kind]}:${removal.id}`];
@@ -209,13 +211,13 @@ export async function removeMediaServer(
     setStatus(key, undefined);
   }
   switch (removal.kind) {
-    case "jellyfin": store.removeJellyfin(removal.id); break;
-    case "webdav": store.removeWebDAV(removal.id); break;
+    case "jellyfin": w.removeJellyfin(removal.id); break;
+    case "webdav": w.removeWebDAV(removal.id); break;
     case "folder":
-      store.removeFolder(removal.id);
+      w.removeFolder(removal.id);
       await p.handles?.delete(removal.id).catch(() => {});
       break;
-    case "plexAccount": store.removePlex(); break;
-    case "plexHidden": store.setPlexHidden(removal.id, true); break;
+    case "plexAccount": w.removePlex(); break;
+    case "plexHidden": w.setPlexHidden(removal.id, true); break;
   }
 }

@@ -19,6 +19,8 @@ import { settledPacks } from "../lib/seasonPack";
 import { pendingTransfers, savePendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { isDone, isFailed, statusText } from "../lib/transfers";
 import { matchRef } from "../lib/kids/kidsAccess";
+import { mediaServers } from "../lib/mediaServers/store";
+import { gridHeading } from "./libraryText";
 import { refreshAllLibraries, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
 import { useKids } from "../state/kids";
 import { usePutio, useSession } from "../state/session";
@@ -34,6 +36,7 @@ export function Library() {
   // Files and the downloads are put.io's: shown only when signed in.
   const { putio } = useSession();
   const readAt = Math.max(lib.updatedAt, lib.sourcesReadAt());
+  const heading = gridHeading({ putio: Boolean(putio), mediaServers: mediaServers.hasAny() || lib.heldSourceKeys().length > 0 });
   const account = useAccount();
   const myList = useMyList();
   const [filter, setFilter] = useState<Filter>("all");
@@ -87,7 +90,7 @@ export function Library() {
 
         <section className="stack">
           <div className="section-head">
-            <h2>In your put.io</h2>
+            {heading ? <h2>{heading}</h2> : <span />}
             <div className="segmented" role="tablist" aria-label="Show">
               {(["all", "movie", "tv", "other"] as Filter[]).map((f) => (
                 <button key={f} type="button" role="tab" aria-selected={filter === f} className={filter === f ? "segment segment-on" : "segment"} onClick={() => setFilter(f)}>

@@ -5,6 +5,7 @@ import { HttpError, ReachError, TimeoutError } from "./http";
 import type { PlexTV } from "./plex/plexTV";
 import { refreshMediaServers, refreshPlexServers, removeMediaServer, retryDetails, sourceReadStatus, type RefreshLibrary } from "./refresh";
 import { MediaServerStore } from "./store";
+import { serverWrites } from "./storeWrites";
 import type { MediaSource, SourceLibrary } from "./types";
 
 const K = { list: "t.list", secrets: "t.secrets", device: "t.device" };
@@ -85,20 +86,20 @@ describe("refresh", () => {
     expect(l.s.applySource).toHaveBeenCalledWith("jf:b", expect.anything(), match, expect.any(Number));
   });
   it("a source whose server is gone from the store (removed in another tab, or a hidden Plex server) is removed", async () => {
-    store.addJellyfin({ serverID: "kept", name: "J", address: "http://192.168.1.2:8096", userID: "u", userName: "a" }, "T");
-    store.setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
-    store.setPlexServers([{ serverID: "p1", name: "P", accessToken: "x", connections: [] }], 1);
-    store.setPlexHidden("p1", true);
+    serverWrites(store).addJellyfin({ serverID: "kept", name: "J", address: "http://192.168.1.2:8096", userID: "u", userName: "a" }, "T");
+    serverWrites(store).setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
+    serverWrites(store).setPlexServers([{ serverID: "p1", name: "P", accessToken: "x", connections: [] }], 1);
+    serverWrites(store).setPlexHidden("p1", true);
     const l = lib(["jf:kept", "jf:gone", "px:p1", "putio"]);
     await run(l, []);
     expect(l.s.removeSource.mock.calls.map(([k]) => k).sort()).toEqual(["jf:gone", "px:p1"]);
   });
   it("never removes a source because its sign-in or folder access is missing: only a server gone from the list goes", async () => {
-    store.addJellyfin({ serverID: "nosecret", name: "J", address: "http://192.168.1.2:8096", userID: "u", userName: "a" }, "T");
-    store.setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
-    store.setPlexServers([{ serverID: "p1", name: "P", accessToken: "x", connections: [] }], 1);
-    store.addWebDAV({ id: "d1", name: "NAS", address: "http://192.168.1.3:5005", username: "a" }, "pw");
-    store.addFolder({ id: "f1", name: "Movies" });
+    serverWrites(store).addJellyfin({ serverID: "nosecret", name: "J", address: "http://192.168.1.2:8096", userID: "u", userName: "a" }, "T");
+    serverWrites(store).setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
+    serverWrites(store).setPlexServers([{ serverID: "p1", name: "P", accessToken: "x", connections: [] }], 1);
+    serverWrites(store).addWebDAV({ id: "d1", name: "NAS", address: "http://192.168.1.3:5005", username: "a" }, "pw");
+    serverWrites(store).addFolder({ id: "f1", name: "Movies" });
     // Every secret gone (another device's restore, storage cleared in part), no folder handle: nothing is built.
     localStorage.removeItem(K.secrets);
     store.reload();
@@ -112,17 +113,22 @@ describe("refresh", () => {
     localStorage.setItem(K.list, "{not json");
     store.reload();
     await run(l, []);
+    for (const damaged of [{}, { version: 1, jellyfin: null, plexServers: [], webdav: [], folders: [] }]) {
+      localStorage.setItem(K.list, JSON.stringify(damaged));
+      store.reload();
+      await run(l, []);
+    }
     expect(l.s.removeSource).not.toHaveBeenCalled();
   });
   it("the last server removed in another tab goes too (the list was read, and is empty)", async () => {
-    store.addFolder({ id: "f1", name: "Movies" });
-    store.removeFolder("f1");
+    serverWrites(store).addFolder({ id: "f1", name: "Movies" });
+    serverWrites(store).removeFolder("f1");
     const l = lib(["dir:f1"]);
     await run(l, []);
     expect(l.s.removeSource).toHaveBeenCalledWith("dir:f1");
   });
   it("an only run removes nothing", async () => {
-    store.addFolder({ id: "f1", name: "Movies" });
+    serverWrites(store).addFolder({ id: "f1", name: "Movies" });
     const l = lib(["jf:gone"]);
     await run(l, [], { only: "dir:f1" });
     expect(l.s.removeSource).not.toHaveBeenCalled();
@@ -179,7 +185,7 @@ describe("removing a media server", () => {
   const server = { serverID: "a", name: "J", address: "http://192.168.1.2:8096", userID: "u", userName: "x" };
 
   it("the library's entries go first, then the server from the list", async () => {
-    store.addJellyfin(server, "T");
+    serverWrites(store).addJellyfin(server, "T");
     const l = lib(["jf:a"]);
     const order: string[] = [];
     l.s.removeSource.mockImplementation(() => { order.push(`library ${store.value.jellyfin.length}`); });
@@ -189,7 +195,7 @@ describe("removing a media server", () => {
     expect(store.secret("jellyfin.a")).toBeUndefined();
   });
   it("when the library's writes can't load, the server stays listed and the call fails", async () => {
-    store.addJellyfin(server, "T");
+    serverWrites(store).addJellyfin(server, "T");
     const l = lib(["jf:a"]);
     l.sources.mockRejectedValue(new Error("offline"));
     await expect(removeMediaServer({ kind: "jellyfin", id: "a" }, { library: asLib(l), store })).rejects.toThrow("offline");
@@ -197,8 +203,8 @@ describe("removing a media server", () => {
     expect(store.secret("jellyfin.a")).toBe("T");
   });
   it("Plex: removing the account removes every server's entries; hiding one removes its entries and keeps it listed", async () => {
-    store.setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
-    store.setPlexServers([{ serverID: "p1", name: "P1", accessToken: "x", connections: [] }, { serverID: "p2", name: "P2", accessToken: "y", connections: [] }], 1);
+    serverWrites(store).setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
+    serverWrites(store).setPlexServers([{ serverID: "p1", name: "P1", accessToken: "x", connections: [] }, { serverID: "p2", name: "P2", accessToken: "y", connections: [] }], 1);
     const l = lib();
     await removeMediaServer({ kind: "plexHidden", id: "p2" }, { library: asLib(l), store });
     expect(l.s.removeSource).toHaveBeenCalledWith("px:p2");
@@ -209,7 +215,7 @@ describe("removing a media server", () => {
     expect(store.value.plexServers).toEqual([]);
   });
   it("a folder: its entries, its place in the list and its stored handle go", async () => {
-    store.addFolder({ id: "f1", name: "Movies" });
+    serverWrites(store).addFolder({ id: "f1", name: "Movies" });
     const l = lib();
     const handles = { get: vi.fn(), put: vi.fn(), all: vi.fn(), delete: vi.fn(async () => {}) };
     await removeMediaServer({ kind: "folder", id: "f1" }, { library: asLib(l), store, handles });
@@ -218,7 +224,7 @@ describe("removing a media server", () => {
     expect(handles.delete).toHaveBeenCalledWith("f1");
   });
   it("WebDAV: its entries and its password go", async () => {
-    store.addWebDAV({ id: "d1", name: "NAS", address: "http://192.168.1.3:5005", username: "a" }, "pw");
+    serverWrites(store).addWebDAV({ id: "d1", name: "NAS", address: "http://192.168.1.3:5005", username: "a" }, "pw");
     const l = lib();
     await removeMediaServer({ kind: "webdav", id: "d1" }, { library: asLib(l), store });
     expect(l.s.removeSource).toHaveBeenCalledWith("dav:d1");
@@ -237,8 +243,8 @@ describe("Plex's server list again from plex.tv", () => {
     ({ servers: vi.fn(async () => servers) }) as unknown as PlexTV & { servers: ReturnType<typeof vi.fn> };
 
   it("isn't asked again before 24 h; after, the list is replaced and the time kept", async () => {
-    store.setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
-    store.setPlexServers([{ serverID: "p1", name: "Old", accessToken: "t1", connections: [] }], 1000);
+    serverWrites(store).setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
+    serverWrites(store).setPlexServers([{ serverID: "p1", name: "Old", accessToken: "t1", connections: [] }], 1000);
     const t = tv();
     await refreshPlexServers(store, t, 1000 + DAY - 1);
     expect(t.servers).not.toHaveBeenCalled();
@@ -248,8 +254,8 @@ describe("Plex's server list again from plex.tv", () => {
     expect(store.value.plexCheckedAt).toBe(1000 + DAY);
   });
   it("an empty answer keeps the known servers (a plex.tv hiccup), and counts as a check", async () => {
-    store.setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
-    store.setPlexServers([{ serverID: "p1", name: "Old", accessToken: "t1", connections: [] }], 0);
+    serverWrites(store).setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
+    serverWrites(store).setPlexServers([{ serverID: "p1", name: "Old", accessToken: "t1", connections: [] }], 0);
     await refreshPlexServers(store, tv([]), 2 * DAY);
     expect(store.value.plexServers.map((s) => s.serverID)).toEqual(["p1"]);
     expect(store.value.plexCheckedAt).toBe(2 * DAY);
@@ -257,24 +263,24 @@ describe("Plex's server list again from plex.tv", () => {
   it("does nothing without the account's token, or without an account", async () => {
     const t = tv();
     await refreshPlexServers(store, t, 5 * DAY);
-    store.setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
+    serverWrites(store).setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
     localStorage.removeItem(K.secrets);
     store.reload();
     await refreshPlexServers(store, t, 5 * DAY);
     expect(t.servers).not.toHaveBeenCalled();
   });
   it("a failed answer changes nothing (the next read tries again)", async () => {
-    store.setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
-    store.setPlexServers([{ serverID: "p1", name: "Old", accessToken: "t1", connections: [] }], 0);
+    serverWrites(store).setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
+    serverWrites(store).setPlexServers([{ serverID: "p1", name: "Old", accessToken: "t1", connections: [] }], 0);
     const t = { servers: vi.fn(async () => { throw new ReachError("Plex"); }) } as unknown as PlexTV;
     await refreshPlexServers(store, t, 2 * DAY);
     expect(store.value.plexCheckedAt).toBe(0);
     expect(store.value.plexServers).toHaveLength(1);
   });
   it("signed out (or in as someone else) meanwhile: the answer is dropped", async () => {
-    store.setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
-    store.setPlexServers([{ serverID: "p1", name: "Old", accessToken: "t1", connections: [] }], 0);
-    const t = { servers: vi.fn(async () => { store.removePlex(); return [{ serverID: "p9", name: "New", accessToken: "t9", connections: [] }]; }) } as unknown as PlexTV;
+    serverWrites(store).setPlexAccount({ username: "alex", uuid: "u" }, "ACCOUNT");
+    serverWrites(store).setPlexServers([{ serverID: "p1", name: "Old", accessToken: "t1", connections: [] }], 0);
+    const t = { servers: vi.fn(async () => { serverWrites(store).removePlex(); return [{ serverID: "p9", name: "New", accessToken: "t9", connections: [] }]; }) } as unknown as PlexTV;
     await refreshPlexServers(store, t, 2 * DAY);
     expect(store.value.plexServers).toEqual([]);
     expect(store.value.plexAccount).toBeUndefined();

@@ -44,7 +44,8 @@ describe("forgetAccount (sign-out)", () => {
   it("keeps the media servers, their sign-ins and their library entries with their watch state", async () => {
     const { library } = await import("./library");
     const { mediaServers } = await import("./mediaServers/store");
-    mediaServers.addJellyfin({ serverID: "s1", name: "Home", address: "http://192.168.1.20:8096", userID: "u", userName: "a" }, "TOKEN");
+    const { serverWrites } = await import("./mediaServers/storeWrites");
+    serverWrites(mediaServers).addJellyfin({ serverID: "s1", name: "Home", address: "http://192.168.1.20:8096", userID: "u", userName: "a" }, "TOKEN");
     const deps = { search: async () => [], details: async () => undefined };
     await (await library.sources()).applySource("jf:s1", { items: [{ entry: { id: -10, name: "a.mkv", startFrom: 0, source: { kind: "jellyfin", serverID: "s1", itemID: "a", fileKey: "-20480" } }, progress: { seconds: 600, played: false, lastPlayedAt: 1000 } }], complete: true }, deps, 2000);
     expect(library.position(-10)).toMatchObject({ seconds: 600 });
@@ -54,6 +55,17 @@ describe("forgetAccount (sign-out)", () => {
     expect(library.sourceStatus("jf:s1")).toMatchObject({ readAt: 2000 });
     expect(localStorage.getItem("pc.mediaServers.v1")).toContain("s1");
     expect(mediaServers.secret("jellyfin.s1")).toBe("TOKEN");
+  });
+
+  it("with another profile's record and no profile code loaded, its media-server positions don't stay (the defaults)", async () => {
+    const { library } = await import("./library");
+    const deps = { search: async () => [], details: async () => undefined };
+    await (await library.sources()).applySource("jf:s1", { items: [{ entry: { id: -10, name: "a.mkv", startFrom: 0, source: { kind: "jellyfin", serverID: "s1", itemID: "a", fileKey: "-20480" } }, progress: { seconds: 600, played: false, lastPlayedAt: 1000 } }], complete: true }, deps, 2000);
+    expect(library.position(-10)).toMatchObject({ seconds: 600 });
+    localStorage.setItem(APPLIED_KEY, JSON.stringify({ account: "1", id: "kid", isMain: false, isKids: true }));
+    forgetAccount();
+    expect(library.position(-10)).toBeUndefined();
+    expect(library.entries.map((e) => e.id)).toEqual([-10]);
   });
 
   it("forgets the MDBList key, the person's own", () => {

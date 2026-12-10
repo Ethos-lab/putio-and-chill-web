@@ -51,7 +51,9 @@ export const accountEpoch = (): number => epoch;
 
 export function forgetAccount(): void {
   epoch += 1;
-  clearPerson();
+  // The profile controller's leave reset the person already (and the record). Without it loaded, a record of another
+  // profile still here means the defaults (main's copy isn't at hand): its media-server watch state isn't kept.
+  clearPerson(readApplied()?.isMain === false ? "none" : "current");
   clearRatingAsks();
   clearChapters();
   // Written here, not through the player modules (they'd join the first load): the keys are the episodes and shows played: a viewing history on a shared browser.
