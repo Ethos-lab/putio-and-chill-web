@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PutioAccount, PutioFile } from "../../api/putio";
 import { defaultSettings, withoutPerson } from "../settings";
+import { rate, ratingFor } from "../ratings";
 import { memoryLocalStorage } from "../testStorage";
 import {
   APPLIED_KEY, HISTORY_PROBLEM, LEAVE_SEND_MS, mainUnsentKey, needsPicker, PIN_NEEDED, PLAYING_SAVE_MS, ProfileController, profilesAccount, unclaimedKey,
@@ -301,9 +302,22 @@ describe("a browser joining an account with profiles", () => {
     s.kv.write(activeProfileKey(ACCOUNT), main.id);
     s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
     await s.controller.start();
+    s.person.state.ratings = { "m:603": { value: 9, at: t0 } };
     await s.controller.pick(sara.id);
     expect(s.person.writes.at(-1)?.applied.ratings).toEqual({ "m:949": { value: 8, at: t0 } });
     expect(s.person.state.ratings).toEqual({ "m:949": { value: 8, at: t0 } });
+  });
+
+  it("applying the held profile again keeps a newer rating made here and takes a newer one from the profile", async () => {
+    const s = setup();
+    const main = { ...profile("Amir", { isMain: true }), ratings: { "m:1": { value: 5, at: t0 - 5 * MIN }, "m:2": { value: 4, at: t0 - MIN } } };
+    s.putio.put(main);
+    s.kv.write(activeProfileKey(ACCOUNT), main.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
+    await s.controller.start();
+    s.person.state.ratings = { "m:1": { value: 9, at: t0 - MIN }, "m:2": { value: 1, at: t0 - 9 * MIN } };
+    await s.controller.pick(main.id);
+    expect(s.person.state.ratings).toEqual({ "m:1": { value: 9, at: t0 - MIN }, "m:2": { value: 4, at: t0 - MIN } });
   });
 
   it("picking another profile gives main the history first; Sara's file doesn't get it", async () => {
@@ -810,6 +824,19 @@ describe("another tab of this browser", () => {
     expect(main.id).toBe(changed.id);
   });
 
+  it("a profile changed elsewhere brings its ratings in; the newer entry wins per title", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    s.putio.put(main);
+    s.kv.write(activeProfileKey(ACCOUNT), main.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
+    await s.controller.start();
+    s.person.state.ratings = { "m:1": { value: 9, at: t0 + 5 * MIN }, "m:3": { value: 2, at: t0 - MIN } };
+    s.putio.put({ ...main, ratings: { "m:1": { value: 5, at: t0 + MIN }, "m:2": { value: 7, at: t0 + MIN }, "m:3": { value: 6, at: t0 + MIN } }, updatedAt: t0 + 2 * MIN });
+    await s.controller.refresh({ force: true });
+    expect(s.person.state.ratings).toEqual({ "m:1": { value: 9, at: t0 + 5 * MIN }, "m:2": { value: 7, at: t0 + MIN }, "m:3": { value: 6, at: t0 + MIN } });
+  });
+
   it("signed out in another tab: the person here isn't captured (the record is gone)", async () => {
     const { controller, putio, kv } = await switchedInAnotherTab();
     kv.write(APPLIED_KEY, null);
@@ -1247,6 +1274,14 @@ describe("sign-out and account changes", () => {
     const main = s.putio.named("Amir");
     expect(titlesOf(main)).toEqual([]);
     expect(s.controller.activeKidsAge()).toBeUndefined();
+  });
+
+  it("main's record from another account clears the ratings (they never move between accounts)", async () => {
+    const s = setup();
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: "7", id: "x", isMain: true, isKids: false }));
+    rate("m:949", 8, t0);
+    await s.controller.start();
+    expect(ratingFor("m:949")).toBeUndefined();
   });
 
   it("a controller let go (signed out, another account) does nothing more", async () => {

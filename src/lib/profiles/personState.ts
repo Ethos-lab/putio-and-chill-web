@@ -215,7 +215,7 @@ export interface PersonIO {
   holdShared(held: boolean): void;
 }
 
-/** Over library, settings, myList, recentSearches, subtitle choices and personChanges. `write` resets the change
+/** Over library, settings, myList, recentSearches, subtitle choices, ratings and personChanges. `write` resets the change
  * stamps; `clear` empties the person (sign-out). */
 export const browserPerson: PersonIO = {
   read() {

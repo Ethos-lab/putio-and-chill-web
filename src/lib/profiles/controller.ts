@@ -14,6 +14,7 @@ import type { PutioAccount, PutioClient } from "../../api/putio";
 import { loadAttempts, lockedFor, makePin, MAX_WRONG, pinMatches, recordAttempt, saveAttempts } from "../kids/kidsPin";
 import { APPLIED_KEY, readApplied, writeApplied, type AppliedRecord } from "./appliedRecord";
 import { browserKeyValue, type KeyValue } from "./keyValue";
+import { clearRatings } from "../ratings";
 import { mergeChanges, mergeRatings, mergeWatchLog, setOwn } from "./logs";
 import { applied, capture, hasOwnHistory, personalFrom, withPersonal, type Applied, type PersonIO, type PersonState } from "./personState";
 import {
@@ -338,6 +339,8 @@ export class ProfileController {
     this.appliedIsMain = true;
     if (record) {
       if (!record.isMain) this.deps.person.clear();
+      // Ratings are an account's own: main's record from another account keeps the history but not these (native useAccountsRatings).
+      else clearRatings();
       this.kv.write(APPLIED_KEY, null);
     }
   }

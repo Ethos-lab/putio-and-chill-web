@@ -1,5 +1,5 @@
 /** What signing out forgets, so another account never sees this one's: the person (library, watch state, My List,
- * searches, subtitle picks), the search sources file, the downloads sent from here (as the native TransferMonitor
+ * searches, subtitle picks, ratings), the lists of titles asked "How was it?" about, the search sources file, the downloads sent from here (as the native TransferMonitor
  * does) and the sources' last errors. Records kept per account (Keep one version's handled transfers) stay: they're
  * already that account's own. Before that, the profile in use gets its last save (`leaveAccount`). The profile copies
  * go too, only the deleted-here memory stays. */

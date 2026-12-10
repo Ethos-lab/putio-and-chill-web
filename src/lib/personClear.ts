@@ -1,5 +1,5 @@
 /** Sign-out's forgetting of the person (positions, marks, the watch log, My List, recent searches, subtitle picks,
- * their settings and IMDb link, change stamps), apart from the profile code so the first page load doesn't carry it (lib/signOut.ts). */
+ * ratings, their settings and IMDb link, change stamps), apart from the profile code so the first page load doesn't carry it (lib/signOut.ts). */
 import { replaceChoices } from "../components/player/subtitleChoices";
 import { library } from "./library";
 import { clearMyList } from "./myList";

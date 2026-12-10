@@ -13,16 +13,28 @@ const validValue = (v: unknown): v is number => typeof v === "number" && Number.
 const listeners = new Set<() => void>();
 const emit = () => { for (const l of listeners) l(); };
 
-/** What's stored, keeping only entries of the right shape (a hand-edited or older save never throws). */
-export function allRatings(): Record<string, TitleRating> {
-  const raw = readJSON<unknown>(keys.ratings, {});
+let cache: { raw: string | null; ratings: Record<string, TitleRating> } | undefined;
+
+function readRaw(): string | null {
+  try { return localStorage.getItem(keys.ratings); } catch { return null; }
+}
+
+/** What's stored, keeping only entries of the right shape (a hand-edited or older save never throws). The map is
+ * parsed once per stored text (the text itself is the cache key, so writes, clears and other tabs' changes show at
+ * once); treat it as read-only. */
+export function allRatings(): Readonly<Record<string, TitleRating>> {
+  const raw = readRaw();
+  if (cache && cache.raw === raw) return cache.ratings;
+  const parsed = raw === null ? {} : readJSON<unknown>(keys.ratings, {});
   const out: Record<string, TitleRating> = {};
-  if (!isObject(raw)) return out;
-  for (const [key, entry] of Object.entries(raw)) {
-    if (!isObject(entry) || typeof entry.at !== "number" || !Number.isFinite(entry.at)) continue;
-    if (entry.value !== null && !validValue(entry.value)) continue;
-    Object.defineProperty(out, key, { value: { value: entry.value, at: entry.at }, enumerable: true, writable: true, configurable: true });
+  if (isObject(parsed)) {
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (!isObject(entry) || typeof entry.at !== "number" || !Number.isFinite(entry.at)) continue;
+      if (entry.value !== null && !validValue(entry.value)) continue;
+      Object.defineProperty(out, key, { value: { value: entry.value, at: entry.at }, enumerable: true, writable: true, configurable: true });
+    }
   }
+  cache = { raw, ratings: out };
   return out;
 }
 
@@ -42,8 +54,9 @@ export function rate(key: string, value: number | null, now = Date.now()): boole
   const current = ratingEntry(key);
   if ((current?.value ?? null) === value) return false;
   const at = current ? Math.max(now, current.at + 1) : now;
-  const all = allRatings();
+  const all = { ...allRatings() };
   Object.defineProperty(all, key, { value: { value, at }, enumerable: true, writable: true, configurable: true });
+  cache = undefined;
   writeJSON(keys.ratings, all);
   stampChange("ratings", at);
   emit();
@@ -52,11 +65,13 @@ export function rate(key: string, value: number | null, now = Date.now()): boole
 
 /** Applying a profile: no stamp. */
 export function replaceRatings(ratings: Record<string, TitleRating>): void {
+  cache = undefined;
   writeJSON(keys.ratings, ratings);
   emit();
 }
 
 export function clearRatings(): void {
+  cache = undefined;
   writeString(keys.ratings, null);
   emit();
 }

@@ -1,5 +1,6 @@
 /** When this browser last changed a part of the person's state that has no dates of its own (ms): their personal
- * settings, recent searches and IMDb link. A capture puts a part into the profile only when it changed here after the
+ * settings, recent searches and IMDb link (and, as a "changed here" hint only, their ratings, which carry dates of their
+ * own and merge by them: no capture reads that stamp). A capture puts a part into the profile only when it changed here after the
  * profile's copy did (lib/profiles/personState.ts). Applying a profile starts them over. */
 import { keys, readJSON, writeJSON, writeString } from "./storage";
 
