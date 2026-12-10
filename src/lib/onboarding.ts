@@ -28,12 +28,14 @@ export const welcomeForced = (): boolean =>
 
 /** Where the flow ends: the page the browser opened on (a shared link), with its query and hash but without `welcome`.
  * Read as a browser would read it, against a placeholder site: anything that lands elsewhere (`//host`, `/\\host`, a tab
- * or newline in the path) or doesn't parse is Home. */
+ * or newline in the path), resolves to a path starting with `//`, or doesn't parse is Home. */
 const PLACEHOLDER = "https://placeholder.invalid";
 export function pathAfterWelcome(pathname: string, search: string, hash = ""): string {
   try {
     const url = new URL(`${pathname}${search}${hash}`, PLACEHOLDER);
     if (url.origin !== PLACEHOLDER) return "/";
+    // Dot segments can normalise to "//host…" (`/..//evil.com`), which a browser reads as another site.
+    if (url.pathname.startsWith("//")) return "/";
     url.searchParams.delete("welcome");
     return `${url.pathname}${url.search}${url.hash}`;
   } catch {

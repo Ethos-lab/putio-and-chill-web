@@ -98,7 +98,9 @@ describe("where the flow ends", () => {
     expect(pathAfterWelcome("", "")).toBe("/");
   });
   it("never a path a browser reads as another site (backslashes, tabs, newlines)", () => {
-    for (const p of ["/\\evil.com", "/\\/evil.com", "/\t/evil.com", "/\n/evil.com", "//evil.com", "/\t\\evil.com"]) {
+    for (const p of ["/\\evil.com", "/\\/evil.com", "/\t/evil.com", "/\n/evil.com", "//evil.com", "/\t\\evil.com",
+      // Dot segments that normalise to a path starting with "//".
+      "/..//evil.com", "/.//evil.com", "/a/..//evil.com", "/%2e%2e//evil.com", "/.\\/evil.com", "//placeholder.invalid//evil.com"]) {
       expect(pathAfterWelcome(p, ""), JSON.stringify(p)).toBe("/");
       expect(pathAfterWelcome(p, "?welcome"), JSON.stringify(p)).toBe("/");
     }
