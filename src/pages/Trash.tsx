@@ -7,10 +7,12 @@ import { FileIcon, RestoreIcon } from "../components/files/icons";
 import { Menu, placeAtPointer, placeUnder, type MenuPlace } from "../components/files/Menu";
 import { SelectionBar } from "../components/files/parts";
 import { FilmIcon, FolderIcon, MoreIcon, TrashIcon } from "../components/Icons";
+import { NotAvailable } from "../components/NotAvailable";
 import { TopBar } from "../components/TopBar";
 import { bytes } from "../lib/format";
 import { refreshLibrary, useToast } from "../state/hooks";
 import { usePutio } from "../state/session";
+import { useKids } from "../state/kids";
 import "../styles/files.css";
 
 const FAILED = "put.io didn't accept that. Check your connection and try again.";
@@ -19,7 +21,12 @@ type Confirming = { kind: "forever"; files: PutioTrashFile[] } | { kind: "empty"
 
 /** put.io's Trash: deleted files wait here until put.io removes them for good. Restore them, delete them for good,
  * or empty the trash to free the space now. */
+/** Not in a Kids profile (native MainView). */
 export function Trash() {
+  return useKids().active ? <NotAvailable /> : <TrashPage />;
+}
+
+function TrashPage() {
   const putio = usePutio();
   const toast = useToast();
   const client = useQueryClient();

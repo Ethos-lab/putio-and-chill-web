@@ -5,13 +5,11 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { PinGate } from "./components/profiles/PinGate";
 import { playerMayOpen } from "./lib/profiles/playerGate";
 import { ComingUp } from "./pages/ComingUp";
-import { Files } from "./pages/Files";
 import { Browse, Home } from "./pages/Home";
 import { Library } from "./pages/Library";
 import { ListPage } from "./pages/ListPage";
 import { Person } from "./pages/Person";
 import { Surprise } from "./pages/Surprise";
-import { Trash } from "./pages/Trash";
 import { Search } from "./pages/Search";
 import { SignIn } from "./pages/SignIn";
 import { Title } from "./pages/Title";
@@ -27,6 +25,9 @@ const Settings = lazy(() => import("./pages/Settings").then((m) => ({ default: m
 // Who's watching? (and its editor) load when they show.
 const WhoIsWatching = lazy(() => import("./components/profiles/WhoIsWatching").then((m) => ({ default: m.WhoIsWatching })));
 const Profiles = lazy(() => import("./pages/Profiles").then((m) => ({ default: m.Profiles })));
+// Files and Trash (never in a Kids profile) load when opened.
+const Files = lazy(() => import("./pages/Files").then((m) => ({ default: m.Files })));
+const Trash = lazy(() => import("./pages/Trash").then((m) => ({ default: m.Trash })));
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
@@ -62,8 +63,8 @@ function Routed() {
       <Route path="/coming-up" element={<ComingUp />} />
       <Route path="/search" element={<Search />} />
       <Route path="/library" element={<Library />} />
-      <Route path="/files" element={<Files />} />
-      <Route path="/files/:folderID" element={<Files />} />
+      <Route path="/files" element={<Suspense fallback={<div className="page" />}><Files /></Suspense>} />
+      <Route path="/files/:folderID" element={<Suspense fallback={<div className="page" />}><Files /></Suspense>} />
       <Route path="/title/:kind/:id" element={<Title />} />
       <Route path="/play/:fileID" element={<PlayerGate><Suspense fallback={<div className="player" />}><Player /></Suspense></PlayerGate>} />
       {/* Inside a Kids profile both are behind the parent PIN. */}
@@ -71,7 +72,7 @@ function Routed() {
       <Route path="/settings" element={<PinGate><Suspense fallback={<div className="page" />}><Settings /></Suspense></PinGate>} />
       <Route path="/person/:id" element={<Person />} />
       <Route path="/surprise" element={<Surprise />} />
-      <Route path="/trash" element={<Trash />} />
+      <Route path="/trash" element={<Suspense fallback={<div className="page" />}><Trash /></Suspense>} />
       <Route path="/list/:source/:id" element={<ListPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

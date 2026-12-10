@@ -1,13 +1,30 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
-import { image, tmdb } from "../api/tmdb";
+import { image, tmdb, type CatalogItem } from "../api/tmdb";
 import { PosterCard, titlePath } from "../components/Cards";
 import { useGetAndWatch, VersionsDialog, type GetTarget } from "../components/GetAndWatch";
 import { CloseIcon, PlayIcon, SearchIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
+import { itemRef } from "../lib/kids/kidsAccess";
 import { noteSearch, recentSearches, subscribeRecentSearches } from "../lib/recentSearches";
+import { useKids } from "../state/kids";
 import { useInPutio } from "./Home";
+
+/** A Kids profile's search reads further pages by itself while fewer than this many titles show (the ones not rated
+ * for the child's age are left out), up to `KIDS_SEARCH_PAGES` pages. Native has no cap; TMDB has up to 500 pages. */
+export const KIDS_SEARCH_TARGET = 20;
+export const KIDS_SEARCH_PAGES = 5;
+
+function uniqueTitles(items: CatalogItem[]): CatalogItem[] {
+  const seen = new Set<string>();
+  return items.filter((i) => {
+    const key = `${i.kind}-${i.tmdbID}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 function useDebounced(value: string, ms: number) {
   const [debounced, setDebounced] = useState(value);
@@ -23,11 +40,29 @@ export function Search() {
   const recent = useSyncExternalStore(subscribeRecentSearches, recentSearches);
   const [versions, setVersions] = useState<GetTarget | null>(null);
   const q = useDebounced(query.trim(), 300);
-  const results = useQuery({ queryKey: ["search", q], queryFn: () => tmdb.search(q), enabled: q.length > 1, staleTime: 10 * 60_000 });
+  const kids = useKids();
+  const results = useInfiniteQuery({
+    queryKey: ["search-pages", q],
+    queryFn: ({ pageParam }) => tmdb.searchPage(q, pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.totalPages ? last.page + 1 : undefined),
+    enabled: q.length > 1,
+    staleTime: 10 * 60_000,
+  });
   const trending = useQuery({ queryKey: ["trending", "all"], queryFn: () => tmdb.trending("all"), staleTime: 24 * 60 * 60_000 });
   const inPutio = useInPutio();
   const get = useGetAndWatch();
-  const [top, ...rest] = results.data ?? [];
+  // TMDB pages can repeat a title.
+  const found = uniqueTitles((results.data?.pages ?? []).flatMap((p) => p.items));
+  const shown = kids.visibleItems(found);
+  const checking = kids.checking(found, itemRef);
+  const [top, ...rest] = shown;
+  // A Kids profile: the next page once this one's ratings are in, while few titles show.
+  const pagesRead = results.data?.pages.length ?? 0;
+  const wantsMore = kids.active && !checking && shown.length < KIDS_SEARCH_TARGET && pagesRead < KIDS_SEARCH_PAGES
+    && Boolean(results.hasNextPage) && !results.isFetching;
+  const { fetchNextPage } = results;
+  useEffect(() => { if (wantsMore) void fetchNextPage(); }, [wantsMore, fetchNextPage, pagesRead]);
 
   const remember = () => noteSearch(q);
 
@@ -43,7 +78,8 @@ export function Search() {
         </form>
 
         <div className="chips">
-          {q && (
+          {/* No release search in a Kids profile. */}
+          {q && !kids.active && (
             <button type="button" className="pill" disabled={!get.canGet} title={get.cantGet}
               onClick={() => { remember(); setVersions({ item: { tmdbID: 0, kind: "movie", title: q }, text: q }); }}>
               Search releases for “{q}”
@@ -53,7 +89,8 @@ export function Search() {
           {!q && recent.map((r) => <button key={r} type="button" className="chip" onClick={() => setQuery(r)}>{r}</button>)}
         </div>
 
-        {q.length > 1 && results.isSuccess && !results.data.length && <p className="muted">No movies or shows match “{q}”.</p>}
+        {q.length > 1 && kids.active && !shown.length && (checking || results.isFetching) && <p className="muted" role="status">Loading…</p>}
+        {q.length > 1 && results.isSuccess && !shown.length && !checking && !wantsMore && !results.isFetching && <p className="muted">No movies or shows match “{q}”.</p>}
 
         {top && (
           <section className="stack-small">
@@ -65,7 +102,7 @@ export function Search() {
                 <div className="muted small">{top.kind === "tv" ? "Series" : "Movie"}{top.year ? ` · ${top.year}` : ""}{inPutio(top) ? " · In put.io" : ""}</div>
                 {top.overview && <p className="clamp-3">{top.overview}</p>}
               </div>
-              <span className="pill pill-primary pill-small"><PlayIcon size={12} />{inPutio(top) ? "Open" : "Get & Watch"}</span>
+              <span className="pill pill-primary pill-small"><PlayIcon size={12} />{inPutio(top) || kids.active ? "Open" : "Get & Watch"}</span>
             </Link>
           </section>
         )}
@@ -77,10 +114,10 @@ export function Search() {
           </section>
         )}
 
-        {!q && trending.data && (
+        {!q && trending.data && kids.visibleItems(trending.data).length > 0 && (
           <section className="stack-small">
             <h2>Trending</h2>
-            <div className="grid">{trending.data.slice(0, 18).map((i) => <PosterCard key={`${i.kind}-${i.tmdbID}`} item={i} inPutio={inPutio(i)} />)}</div>
+            <div className="grid">{kids.visibleItems(trending.data).slice(0, 18).map((i) => <PosterCard key={`${i.kind}-${i.tmdbID}`} item={i} inPutio={inPutio(i)} />)}</div>
           </section>
         )}
       </div>

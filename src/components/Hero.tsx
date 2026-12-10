@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { image, type CatalogItem } from "../api/tmdb";
 import { left as leftLabel } from "../lib/format";
 import { useLibrary, useMyList } from "../state/hooks";
+import { useKids } from "../state/kids";
 import { playPath, titlePath } from "./Cards";
 import { useGetAndWatch } from "./GetAndWatch";
 import { CheckIcon, InfoIcon, PlayIcon, PlusIcon } from "./Icons";
@@ -10,7 +11,8 @@ import { TopBar } from "./TopBar";
 
 /** The featured titles at the top of Home, Movies and TV: changes every 9 seconds, Play when it's in put.io. */
 export function Hero({ items, label }: { items: CatalogItem[]; label: string }) {
-  const featured = items.filter((i) => i.backdropPath).slice(0, 6);
+  // A Kids profile: only titles rated for the child's age.
+  const featured = useKids().visibleItems(items).filter((i) => i.backdropPath).slice(0, 6);
   const [index, setIndex] = useState(0);
   useEffect(() => {
     if (featured.length < 2) return;
@@ -60,6 +62,7 @@ function HeroActions({ item }: { item: CatalogItem }) {
   const lib = useLibrary();
   const myList = useMyList();
   const get = useGetAndWatch();
+  const kids = useKids().active;
   const files = lib.matching(item.tmdbID).filter((e) => e.match?.kind === item.kind);
   const started = lib.continueWatching().find((e) => e.match?.tmdbID === item.tmdbID && e.match.kind === item.kind);
   const first = [...files].sort((a, b) => ((a.match?.season ?? 0) - (b.match?.season ?? 0)) || ((a.match?.episode ?? 0) - (b.match?.episode ?? 0)))[0];
@@ -73,7 +76,7 @@ function HeroActions({ item }: { item: CatalogItem }) {
         <Link to={playPath(playable.id)} className="pill pill-primary">
           <PlayIcon size={16} />{started ? `Resume ${code}${remaining !== undefined ? leftLabel(remaining) : ""}`.replace(/ · $/, "") : "Play"}
         </Link>
-      ) : item.kind === "movie" ? (
+      ) : item.kind === "movie" && !kids ? (
         <button type="button" className="pill pill-primary" disabled={get.busy} onClick={() => get.getBest({ item })}>
           <PlayIcon size={16} />{get.busy ? "Getting…" : "Get & Watch"}
         </button>

@@ -75,8 +75,10 @@ const defaultRandom: Random = (count) => Math.floor(Math.random() * count);
 const remember = (recent: string[], key: string) => [...recent.filter((k) => k !== key), key].slice(-RECENT_LIMIT);
 
 /** Rolls a new pick: page 1 tells how many pages there are, then a random page among the first ten is the pool.
- * Throws when page 1 can't be loaded; a failed later page falls back to page 1. */
-export async function roll(state: SurpriseState, loadPage: (page: number) => Promise<DiscoverPage>, random: Random = defaultRandom): Promise<SurpriseState> {
+ * Throws when page 1 can't be loaded; a failed later page falls back to page 1. `admit` narrows the pool (a Kids
+ * profile: only titles rated for the child's age, once their ratings are in). */
+export async function roll(state: SurpriseState, loadPage: (page: number) => Promise<DiscoverPage>, random: Random = defaultRandom,
+  admit?: (items: CatalogItem[]) => Promise<CatalogItem[]>): Promise<SurpriseState> {
   const first = await loadPage(1);
   let pool = first.items;
   const page = 1 + random(Math.max(1, Math.min(first.totalPages, MAX_PAGE)));
@@ -84,6 +86,7 @@ export async function roll(state: SurpriseState, loadPage: (page: number) => Pro
     const other = await loadPage(page).catch(() => undefined);
     if (other?.items.length) pool = other.items;
   }
+  if (admit) pool = await admit(pool);
   const fresh = pool.filter((i) => !state.recent.includes(itemKey(i)));
   const candidates = fresh.length ? fresh : pool;
   if (!candidates.length) return { ...state, pick: undefined, alternatives: [], empty: true };

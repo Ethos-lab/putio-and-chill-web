@@ -18,7 +18,9 @@ import { isOutOfSpace } from "../lib/makeRoom";
 import { settledPacks } from "../lib/seasonPack";
 import { pendingTransfers, savePendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { isDone, isFailed, statusText } from "../lib/transfers";
+import { matchRef } from "../lib/kids/kidsAccess";
 import { refreshLibrary, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
+import { useKids } from "../state/kids";
 import { usePutio } from "../state/session";
 import { useEveryTransfer, useTransfers } from "../state/transfers";
 
@@ -33,10 +35,15 @@ export function Library() {
   const [cardMenu, setCardMenu] = useState<{ entries: LibraryEntry[]; label: string; place: MenuPlace } | null>(null);
   const [fixing, setFixing] = useState<FixMatchRequest | null>(null);
   const disk = account.data?.disk;
+  // A Kids profile: matched files of titles rated for the child's age only; no Files, transfers, Make Room or Fix
+  // Match (Update stays).
+  const kids = useKids();
+  const entries = kids.visible(lib.entries, (e) => matchRef(e.match));
+  const saved = kids.visibleItems(myList.items);
 
   // One card per movie or show (a show's card opens it); unmatched videos play.
   const groups = new Map<string, LibraryEntry[]>();
-  for (const e of [...lib.entries].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))) {
+  for (const e of [...entries].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))) {
     const key = e.match ? `${e.match.kind}-${e.match.tmdbID}` : `f-${e.id}`;
     groups.set(key, [...(groups.get(key) ?? []), e]);
   }
@@ -63,14 +70,14 @@ export function Library() {
             )}
           </div>
           <div className="actions">
-            <Link to="/files" className="pill"><FolderIcon />Files</Link>
+            {!kids.active && <Link to="/files" className="pill"><FolderIcon />Files</Link>}
             <button type="button" className="pill" disabled={lib.isRefreshing} onClick={() => { void refreshLibrary(putio).then(() => account.refetch()); }}>
               <RefreshIcon />{lib.isRefreshing ? "Updating…" : "Update"}
             </button>
           </div>
         </div>
 
-        <Transfers />
+        {!kids.active && <Transfers />}
 
         <section className="stack">
           <div className="section-head">
@@ -83,13 +90,14 @@ export function Library() {
               ))}
             </div>
           </div>
-          {!cards.length && !lib.isRefreshing && <p className="muted">Nothing here yet. Get something from Home or Search and it shows up here.</p>}
+          {!cards.length && !lib.isRefreshing && kids.checking(lib.entries, (e) => matchRef(e.match)) && <p className="muted" role="status">Loading…</p>}
+          {!cards.length && !lib.isRefreshing && !kids.checking(lib.entries, (e) => matchRef(e.match)) && <p className="muted">Nothing here yet. Get something from Home or Search and it shows up here.</p>}
           <div className="grid">
             {cards.map((g) => {
               const first = g[0];
               const label = first.match?.title ?? first.name;
               // Fix Match: a movie or file card is one file; a show card is all its files.
-              const more = (
+              const more = kids.active ? null : (
                 <button type="button" className="round-button library-card-more" aria-label={`More for ${label}`} aria-haspopup="menu"
                   aria-expanded={cardMenu?.entries[0].id === first.id}
                   onClick={(e) => { const place = placeUnder(e.currentTarget); setCardMenu((open) => (open?.entries[0].id === first.id ? null : { entries: g, label, place })); }}>
@@ -115,17 +123,17 @@ export function Library() {
           </div>
         </section>
 
-        {cardMenu && (
+        {cardMenu && !kids.active && (
           <Menu label={`Actions for ${cardMenu.label}`} place={cardMenu.place} onClose={() => setCardMenu(null)}
             items={[{ label: "Fix Match…", onSelect: () => setFixing(entriesRequest(cardMenu.entries)) }]} />
         )}
-        {fixing && <FixMatchDialog request={fixing} onClose={() => setFixing(null)} />}
+        {fixing && !kids.active && <FixMatchDialog request={fixing} onClose={() => setFixing(null)} />}
 
-        {myList.items.length > 0 && (
+        {saved.length > 0 && (
           <section className="stack">
             <h2>My List</h2>
             <div className="grid">
-              {myList.items.map((i) => (
+              {saved.map((i) => (
                 <Link key={`${i.kind}-${i.tmdbID}`} to={titlePath(i)} className="card"><Poster path={i.posterPath} title={i.title} /><span className="card-caption">{i.title}</span></Link>
               ))}
             </div>

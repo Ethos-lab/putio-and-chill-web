@@ -114,6 +114,9 @@ h2 { font-size: 21px; font-weight: 600; }
 .badge-tmdb, .badge-imdb { padding: 2px 7px; border-radius: 5px; font-weight: 800; font-size: 12px; text-decoration: none; }
 .badge-tmdb { background: var(--tmdb); color: #0d253f; }
 .badge-imdb { background: var(--imdb); color: #000; }
+.badge-age { padding: 1px 6px; border: 1.5px solid rgba(255, 255, 255, 0.75); border-radius: 5px; font-weight: 700; font-size: 12px; line-height: 1.3; }
+.not-available { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 72px 16px; text-align: center; color: var(--muted); }
+.not-available-title { margin: 0; font-size: 22px; color: #fff; }
 .best { color: var(--okay); font-weight: 600; }
 .tag { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); font-size: 12px; font-weight: 600; }
 .tag-strong { background: #fff; color: #000; }

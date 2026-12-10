@@ -2,7 +2,7 @@
  * app sent is running (with the Library open, any transfer) and every 60 s otherwise (signed in only). Finished downloads the app sent are looked through once (a fake is
  * removed) and season and episode downloads are settled, whichever page is open. Marks read it with useTransfers. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PutioTransfer } from "../api/putio";
 import { normalizeHash } from "../api/sources/magnet";
 import { badReleases } from "../lib/badReleases";
@@ -11,6 +11,7 @@ import { pendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { accountKey, isDone, pollInterval, stallStep, type StallState } from "../lib/transfers";
 import { seedReplaced } from "../lib/versionReplaceRun";
 import { refreshLibrary, replaceVersions, settlePacks, useToast } from "./hooks";
+import { useKids } from "./kids";
 import { useSession } from "./session";
 
 export interface Transfers {
@@ -57,7 +58,11 @@ export function useEveryTransfer() {
 
 export function TransfersProvider({ children }: { children: ReactNode }) {
   const { putio, putioToken } = useSession();
-  const toast = useToast();
+  const showToast = useToast();
+  // A Kids profile hears nothing about downloads (they may be titles it can't see); the work itself goes on.
+  const kids = useRef(false);
+  kids.current = useKids().active;
+  const toast = useCallback((message: string) => { if (!kids.current) showToast(message); }, [showToast]);
   // One cache entry per account: another account never sees this one's list (invalidating ["transfers"] hits it).
   const account = accountKey(putioToken);
   const accountNow = useRef(account);

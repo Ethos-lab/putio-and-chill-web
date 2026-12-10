@@ -7,7 +7,9 @@ import { Poster, titlePath } from "../components/Cards";
 import { CheckIcon } from "../components/Icons";
 import { Shelf } from "../components/Shelf";
 import { TopBar } from "../components/TopBar";
+import { itemRef } from "../lib/kids/kidsAccess";
 import { useLibrary, useMyList } from "../state/hooks";
+import { useKids } from "../state/kids";
 import { CatalogShelf, useInPutio } from "./Home";
 import "../styles/lists.css";
 
@@ -43,8 +45,13 @@ export function ComingUp() {
 
 // MARK: Movies
 
+// A Kids profile: every row only titles rated for the child's age (CatalogShelf filters its own).
+const datedRef = (d: { item: { tmdbID: number; kind: "movie" | "tv" } }) => itemRef(d.item);
+
 function Movies() {
+  const kids = useKids();
   const box = useBoxOffice();
+  const boxOffice = kids.visible(box.data ?? [], datedRef);
   const cinemas = useTmdbList(tmdbListID.nowPlaying);
   const upcoming = useTmdbList(tmdbListID.upcomingMovies);
   const soon = upcomingOnly(upcoming.data?.dated ?? [], localDay(new Date()));
@@ -53,14 +60,14 @@ function Movies() {
 
   return (
     <>
-      {box.data && box.data.length > 0 && (
+      {boxOffice.length > 0 && (
         <section className="stack-small" aria-labelledby="box-office">
           <div className="section-head">
             <h2 id="box-office">Box Office This Weekend</h2>
             <span className="muted small">US · Trakt</span>
           </div>
           <ol className="box-office">
-            {box.data.map(({ entry, item }) => (
+            {boxOffice.map(({ entry, item }) => (
               <li key={entry.rank}>
                 <Link to={titlePath(item)} className="box-office-row">
                   <span className="box-office-rank">{entry.rank}</span>
@@ -86,6 +93,7 @@ function Movies() {
 // MARK: TV
 
 function Shows() {
+  const kids = useKids();
   const lib = useLibrary();
   const myList = useMyList();
   const ids = yourShows(
@@ -96,7 +104,7 @@ function Shows() {
   const premieres = useTmdbList(tmdbListID.premieres);
   const returning = useTmdbList(tmdbListID.curated("tv", "returning"));
   const now = new Date();
-  const days = groupByDay(episodes.data ?? [], now);
+  const days = groupByDay(kids.visible(episodes.data ?? [], (e) => itemRef(e.show)), now);
   const premiering = upcomingOnly(premieres.data?.dated ?? [], localDay(now), true);
 
   return (
@@ -106,8 +114,8 @@ function Shows() {
           <h2 id="your-episodes">Your Upcoming Episodes</h2>
           <span className="muted small">Shows in put.io and My List</span>
         </div>
-        {episodes.isLoading && <p className="muted" role="status">Checking your shows…</p>}
-        {!episodes.isLoading && !days.length && (
+        {(episodes.isLoading || (!days.length && kids.checking(episodes.data ?? [], (e) => itemRef(e.show)))) && <p className="muted" role="status">Checking your shows…</p>}
+        {!episodes.isLoading && !days.length && !kids.checking(episodes.data ?? [], (e) => itemRef(e.show)) && (
           <p className="muted">{ids.length ? "Nothing scheduled in the next 30 days for your shows." : "Add shows to My List or put.io to see their next episodes here."}</p>
         )}
         {days.map((d) => (
@@ -139,8 +147,9 @@ function Shows() {
 }
 
 /** Posters with their release or premiere date underneath ("Oct 24"). */
-function DatedShelf({ title, items, seeAll }: { title: string; items: DatedItem[]; seeAll?: string }) {
+function DatedShelf({ title, items: all, seeAll }: { title: string; items: DatedItem[]; seeAll?: string }) {
   const inPutio = useInPutio();
+  const items = useKids().visible(all, datedRef);
   if (!items.length) return null;
   return (
     <Shelf title={title} seeAll={seeAll}>

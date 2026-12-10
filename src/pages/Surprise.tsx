@@ -8,7 +8,10 @@ import { CheckIcon, DiceIcon, InfoIcon, PlayIcon, PlusIcon } from "../components
 import { TopBar } from "../components/TopBar";
 import { runtime } from "../lib/format";
 import { choose, initialSurprise, itemKey, moodByID, moods, roll, type SurpriseState } from "../lib/surprise";
+import { certifications } from "../lib/kids/certifications";
+import { itemRef } from "../lib/kids/kidsAccess";
 import { useLibrary, useMyList } from "../state/hooks";
+import { useKids } from "../state/kids";
 import "../styles/surprise.css";
 
 const day = 24 * 60 * 60_000;
@@ -27,6 +30,10 @@ export function Surprise() {
   const latest = useRef(state);
   latest.current = state;
   const ticket = useRef(0);
+  // A Kids profile: picks only from titles rated for the child's age, once their ratings are in.
+  const kids = useKids();
+  const kidsNow = useRef(kids);
+  kidsNow.current = kids;
 
   const shuffle = useCallback(async () => {
     // The newest roll wins when moods change faster than TMDB answers.
@@ -36,7 +43,11 @@ export function Surprise() {
     try {
       const next = await roll(latest.current, (page) => queryClient.fetchQuery({
         queryKey: ["surprise", kind, mood.id, page], queryFn: () => discoverPage(kind, mood, page), staleTime: day,
-      }));
+      }), undefined, async (items) => {
+        if (!kidsNow.current.active) return items;
+        await certifications.ensure(items.map(itemRef));
+        return kidsNow.current.visibleItems(items);
+      });
       if (mine !== ticket.current) return;
       setState(next);
       setStatus("ready");
@@ -47,6 +58,13 @@ export function Surprise() {
 
   // Rolls on arrival and whenever the kind or mood changes.
   useEffect(() => { void shuffle(); }, [shuffle]);
+
+  // The profile went into Kids (or to another child) while open, or a rating changed: a pick or an alternative not
+  // allowed now is rolled again (native `recheck`). Until then it isn't shown.
+  const shownPick = state.pick && kids.access(itemRef(state.pick)) === "allowed" ? state.pick : undefined;
+  const alternatives = kids.visibleItems(state.alternatives);
+  const stale = Boolean(state.pick && !shownPick) || alternatives.length !== state.alternatives.length;
+  useEffect(() => { if (stale && status === "ready") void shuffle(); }, [stale, status, shuffle]);
 
   // Space shuffles, unless it's typing or pressing a focused button or link.
   const shuffleRef = useRef(shuffle);
@@ -78,7 +96,7 @@ export function Surprise() {
     if (dx < -80 && Math.abs(dy) < 120) void shuffle();
   };
 
-  const { pick } = state;
+  const pick = shownPick;
   const rolling = status === "rolling";
 
   return (
@@ -129,11 +147,11 @@ export function Surprise() {
           )}
         </div>
 
-        {state.alternatives.length > 0 && status !== "error" && (
+        {alternatives.length > 0 && status !== "error" && (
           <section className="surprise-alts" aria-labelledby="alts-heading">
             <h2 id="alts-heading" className="surprise-alts-title">Not feeling it?</h2>
             <div className="surprise-alts-row">
-              {state.alternatives.map((alt) => (
+              {alternatives.map((alt) => (
                 <button key={itemKey(alt)} type="button" className="alt-card" onClick={() => setState((s) => choose(s, alt))}>
                   <img src={image(alt.backdropPath, "w500")} alt="" loading="lazy" />
                   <span className="alt-title">{alt.title}</span>

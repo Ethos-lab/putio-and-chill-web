@@ -6,12 +6,14 @@ import { defaultCaption, playPath, titlePath } from "../components/Cards";
 import { Back10, CloseIcon, Forward10, FullscreenIcon, InfoIcon, PauseIcon, PipIcon, PlayIcon, SubtitlesIcon } from "../components/Icons";
 import { AudioIcon, ChoiceMenu, SPEEDS, speedText } from "../components/player/ChoiceMenu";
 import { creditsLength, nextUpCardState } from "../components/player/nextUp";
+import { NotAvailable } from "../components/NotAvailable";
 import { NextUpCard } from "../components/player/NextUpCard";
 import { SubtitleMenu } from "../components/player/SubtitleMenu";
 import { SubtitleOverlay, useVideoFrame } from "../components/player/SubtitleOverlay";
 import { audioLabels, bestAudioIndex } from "../components/player/subtitles";
 import { useSubtitles } from "../components/player/useSubtitles";
 import { clock } from "../lib/format";
+import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
 import { notePlaying } from "../lib/nowPlaying";
@@ -19,6 +21,7 @@ import { accountEpoch } from "../lib/signOut";
 import { useSettings } from "../lib/settings";
 import { reachedWatched } from "../lib/watched";
 import { entryItem, useLibrary } from "../state/hooks";
+import { useKids } from "../state/kids";
 import { useProfiles } from "../state/profiles";
 import { usePutio } from "../state/session";
 
@@ -45,7 +48,17 @@ function nextEpisode(entries: LibraryEntry[], current?: LibraryEntry): LibraryEn
 /** One screen per file: playing the next episode starts fresh (subtitles, audio, resume notice). */
 export function Player() {
   const { fileID } = useParams();
-  return <PlayerScreen key={fileID} id={Number(fileID)} />;
+  const id = Number(fileID);
+  const kids = useKids();
+  const lib = useLibrary();
+  // A Kids profile plays only a file whose title it may see (never an unmatched one), however it was opened.
+  if (kids.active) {
+    const entry = lib.entries.find((e) => e.id === id);
+    const access = entry ? kids.access(matchRef(entry.match)) : lib.isRefreshing || !lib.updatedAt ? "checking" : "hidden";
+    if (access === "hidden") return <NotAvailable />;
+    if (access === "checking") return <div className="player" />;
+  }
+  return <PlayerScreen key={fileID} id={id} />;
 }
 
 function PlayerScreen({ id }: { id: number }) {

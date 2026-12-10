@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { image, tmdb, type Episode, type MediaKind, type TitleDetail } from "../api/tmdb";
 import { playPath, WatchedBar, WatchedChip } from "../components/Cards";
+import { AgeBadge } from "../components/AgeBadge";
 import { DownloadMark } from "../components/DownloadMark";
 import { useGetAndWatch, VersionsDialog, type GetTarget } from "../components/GetAndWatch";
 import { CheckIcon, CloudDown, InfoIcon, LayersIcon, MoreIcon, PlayIcon, PlusIcon, TrailerIcon } from "../components/Icons";
+import { KidsChecking, NotAvailable } from "../components/NotAvailable";
 import { TopBar } from "../components/TopBar";
 import { left as leftLabel, runtime } from "../lib/format";
 import { badReleases } from "../lib/badReleases";
@@ -15,6 +17,7 @@ import { settledPacks } from "../lib/seasonPack";
 import { airedEpisodes, episodeMark, markFor, seasonMark, seasonTransfer, statusText, transferFor, wholeSeasonInPutio, type MarkState } from "../lib/transfers";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList } from "../state/hooks";
+import { useKids } from "../state/kids";
 import { useTransfers } from "../state/transfers";
 import { CatalogShelf } from "./Home";
 // Cast & Crew links share the person page's styles.
@@ -25,6 +28,11 @@ export function Title() {
   const tmdbID = Number(id);
   const detail = useQuery({ queryKey: ["detail", kind, tmdbID], queryFn: () => tmdb.detail(kind!, tmdbID), staleTime: 60 * 60_000 });
   useEffect(() => { window.scrollTo(0, 0); }, [kind, tmdbID]);
+  // A Kids profile opens the page only once the title's rating is known and fits the child's age; nothing of the
+  // title shows before that (the details carry the rating, so it's known once they're in).
+  const access = useKids().access(kind === "movie" || kind === "tv" ? { tmdbID, kind } : undefined);
+  if (access === "hidden") return <NotAvailable />;
+  if (access === "checking") return detail.isError ? <NotAvailable /> : <KidsChecking />;
 
   if (detail.isError) {
     return <div className="page"><TopBar back /><div className="page-body narrow"><p className="error-text">Couldn't load this title.</p></div></div>;
@@ -35,6 +43,8 @@ export function Title() {
 
 function TitleView({ detail }: { detail: TitleDetail }) {
   const { item } = detail;
+  // A Kids profile: no Get, Versions, trailer or links out.
+  const kids = useKids().active;
   const lib = useLibrary();
   const myList = useMyList();
   const get = useGetAndWatch();
@@ -63,12 +73,13 @@ function TitleView({ detail }: { detail: TitleDetail }) {
         <div className="hero-content">
           <h1 className="display">{item.title}</h1>
           <div className="meta-row">
+            <AgeBadge rating={detail.ageRating} />
             {item.year && <span>{item.year}</span>}
             {runtime(detail.runtimeMinutes) && <span>{runtime(detail.runtimeMinutes)}</span>}
             {item.kind === "tv" && detail.numberOfSeasons ? <span>{detail.numberOfSeasons} season{detail.numberOfSeasons === 1 ? "" : "s"}</span> : null}
             {files.length > 0 && <span className="in-putio"><CheckIcon size={15} />In put.io</span>}
             {item.rating ? <><span className="badge-tmdb">TMDB</span><span className="strong">{Math.round(item.rating * 10)}%</span></> : null}
-            {detail.imdbID && <a className="badge-imdb" href={`https://www.imdb.com/title/${detail.imdbID}/`} target="_blank" rel="noreferrer">IMDb</a>}
+            {detail.imdbID && !kids && <a className="badge-imdb" href={`https://www.imdb.com/title/${detail.imdbID}/`} target="_blank" rel="noreferrer">IMDb</a>}
           </div>
           {item.overview && <p className="hero-overview">{item.overview}</p>}
           {detail.genres.length > 0 && <div className="muted small">{detail.genres.join(" · ")}</div>}
@@ -77,16 +88,16 @@ function TitleView({ detail }: { detail: TitleDetail }) {
               <Link to={upNext?.entry ? `${playPath(playable.id)}?from=0` : playPath(playable.id)} className="pill pill-primary">
                 <PlayIcon size={16} />{playLabel}
               </Link>
-            ) : item.kind === "movie" ? (
+            ) : item.kind === "movie" && !kids ? (
               <button type="button" className="pill pill-primary" disabled={get.busy} onClick={() => get.getBest(target)}>
                 <PlayIcon size={16} />{get.busy ? "Getting…" : "Get & Watch"}
               </button>
             ) : null}
-            {item.kind === "movie" && <button type="button" className="pill" onClick={() => setVersions(target)}><LayersIcon />Versions</button>}
+            {item.kind === "movie" && !kids && <button type="button" className="pill" onClick={() => setVersions(target)}><LayersIcon />Versions</button>}
             <button type="button" className="pill" aria-pressed={myList.has(item)} onClick={() => myList.toggle(item)}>
               {myList.has(item) ? <CheckIcon /> : <PlusIcon />}My List
             </button>
-            {detail.trailerKey && <button type="button" className="pill" onClick={() => setTrailer(true)}><TrailerIcon />Trailer</button>}
+            {detail.trailerKey && !kids && <button type="button" className="pill" onClick={() => setTrailer(true)}><TrailerIcon />Trailer</button>}
           </div>
         </div>
       </section>
@@ -111,7 +122,7 @@ function TitleView({ detail }: { detail: TitleDetail }) {
       </div>
 
       {versions && <VersionsDialog target={versions} onClose={() => setVersions(null)} />}
-      {trailer && detail.trailerKey && (
+      {trailer && detail.trailerKey && !kids && (
         <div className="dialog-backdrop" role="presentation" onClick={() => setTrailer(false)}>
           <div className="trailer" role="dialog" aria-modal="true" aria-label={`${item.title} trailer`}>
             <iframe src={`https://www.youtube-nocookie.com/embed/${detail.trailerKey}?autoplay=1`} title={`${item.title} trailer`} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen />
@@ -128,6 +139,7 @@ const initials = (name: string) => name.split(" ").map((w) => w[0]).join("").sli
 function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?: { season: number }; onVersions: (t: GetTarget) => void }) {
   const lib = useLibrary();
   const get = useGetAndWatch();
+  const kids = useKids().active;
   const { item } = detail;
   // Open on the episode asked for (an Up Next card that isn't in put.io), else the season being watched (Up Next's,
   // or the latest started episode's), else the first.
@@ -194,7 +206,7 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
           </select>
           {selectedMark && <DownloadMark state={selectedMark.state} label={selectedMark.state.kind === "downloading" && !selectedMark.text ? "Episodes downloading" : undefined} />}
         </h2>
-        {!haveAll && (
+        {!haveAll && !kids && (
           <div className="actions">
             <button type="button" className="pill" disabled={get.busy} onClick={() => get.getBest(target)}><CloudDown />{get.busy ? "Getting…" : "Get season"}</button>
             <button type="button" className="pill" onClick={() => onVersions(target)}><LayersIcon />Versions</button>
@@ -223,6 +235,7 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
 }) {
   const lib = useLibrary();
   const get = useGetAndWatch();
+  const kids = useKids().active;
   const [menu, setMenu] = useState(false);
   const watched = [...files].sort((a, b) => lib.resumeSeconds(b) - lib.resumeSeconds(a))[0];
   const estimate = episode.runtimeMinutes ? episode.runtimeMinutes * 60 : undefined;
@@ -255,19 +268,20 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
       <div className="episode-actions">
         {watched ? (
           <Link to={playPath(watched.id)} className="round-button round-primary" aria-label={`Play episode ${episode.number}`}><PlayIcon /></Link>
-        ) : !upcoming ? (
+        ) : !upcoming && !kids ? (
           <button type="button" className="round-button" disabled={get.busy} aria-label={`Get episode ${episode.number}`} onClick={() => get.getBest(target)}><CloudDown size={20} /></button>
         ) : null}
-        <div className="menu-anchor">
+        {/* A Kids profile: Start Over only (no Choose a Version, no links out). */}
+        {(!kids || watched) && <div className="menu-anchor">
           <button type="button" className="round-button round-quiet" aria-label={`More for episode ${episode.number}`} aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreIcon /></button>
           {menu && (
             <div className="menu" role="menu" onMouseLeave={() => setMenu(false)}>
               {watched && <Link role="menuitem" to={`${playPath(watched.id)}?from=0`}><PlayIcon size={14} />Start Over</Link>}
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); onVersions(target); }}><LayersIcon size={14} />Choose a Version…</button>
-              <a role="menuitem" href={`https://www.themoviedb.org/tv/${detail.item.tmdbID}/season/${season}/episode/${episode.number}`} target="_blank" rel="noreferrer"><InfoIcon size={14} />Episode on TMDB</a>
+              {!kids && <button type="button" role="menuitem" onClick={() => { setMenu(false); onVersions(target); }}><LayersIcon size={14} />Choose a Version…</button>}
+              {!kids && <a role="menuitem" href={`https://www.themoviedb.org/tv/${detail.item.tmdbID}/season/${season}/episode/${episode.number}`} target="_blank" rel="noreferrer"><InfoIcon size={14} />Episode on TMDB</a>}
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

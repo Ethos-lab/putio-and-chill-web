@@ -19,6 +19,7 @@ import { reasonMessage, userMessage } from "../lib/getReasons";
 import { AlreadyAdded, displayPath, ensureNotAlreadyAdded, placeRelease, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
 import { hashOf, isDone, isRunning, markFor, type MarkState } from "../lib/transfers";
 import { catalogSeasonEpisodes, useToast } from "../state/hooks";
+import { useKids } from "../state/kids";
 import { useSession } from "../state/session";
 import { useTransfers } from "../state/transfers";
 import { DownloadMark } from "./DownloadMark";
@@ -72,9 +73,11 @@ export function useGetAndWatch() {
   const settings = useSettings();
   const status = useSearchSources();
   const [busy, setBusy] = useState(false);
+  // A Kids profile gets nothing: no Get, no Versions, no sends (the pages hide the buttons too).
+  const kids = useKids().active;
   // Every search source request goes through the app's proxy with the put.io token and the file's version.
   const fetcher = useMemo(() => proxyFetcher(() => putioToken, sourcesVersionHeader), [putioToken]);
-  const canGet = Boolean(putio) && enabledProviders(settings, status, fetcher).length > 0;
+  const canGet = !kids && Boolean(putio) && enabledProviders(settings, status, fetcher).length > 0;
   /** Why Get can't search, for a disabled button's tooltip. */
   const cantGet = !putio ? "Sign in to put.io first." : canGet ? undefined : noProvidersMessage(status);
 
@@ -124,7 +127,7 @@ export function useGetAndWatch() {
 
   /** Versions' send: toasts the result or put.io's own words, and rethrows so the row can try again. */
   async function send(target: GetTarget, release: Release) {
-    if (!putio) return;
+    if (!putio || kids) return;
     try {
       const { note } = await place(target, release);
       toast(note ?? sentMessage(target, release));
@@ -141,6 +144,7 @@ export function useGetAndWatch() {
   };
 
   async function getBest(target: GetTarget) {
+    if (kids) return;
     const current = loadSettings();
     if (!current.oneTapGet) { openVersions(target, deps); return; }
     if (!enabledProviders(current, sourcesStatus(), fetcher).length) { toast(noProvidersMessage(sourcesStatus())); return; }
@@ -204,6 +208,7 @@ function openVersions(target: GetTarget, deps: VersionsDeps) {
 /** Every version the sources find, each one click to put.io. */
 export function VersionsDialog({ target, onClose }: { target: GetTarget; onClose: () => void }) {
   const { deps } = useGetAndWatch();
+  if (useKids().active) return null;
   return <VersionsPanel target={target} deps={deps} onClose={onClose} />;
 }
 

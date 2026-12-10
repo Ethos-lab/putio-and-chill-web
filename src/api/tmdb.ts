@@ -1,4 +1,6 @@
-/** TMDB, for artwork, details, episodes and search. */
+/** TMDB, for artwork, details, episodes, search and age ratings. */
+import { browserRegion, movieAgeRating, showAgeRating, type AgeRating, type ContentRatingsRaw, type ReleaseDatesRaw } from "../lib/kids/ageRating";
+
 const BASE = "https://api.themoviedb.org/3";
 const TOKEN = import.meta.env.VITE_TMDB_TOKEN as string | undefined;
 
@@ -51,6 +53,8 @@ export interface TitleDetail {
   /** The latest episode that aired (shows). */
   lastEpisode?: { season: number; episode: number };
   numberOfSeasons?: number;
+  /** The region's age rating ("PG-13"), from the appended release dates or content ratings. */
+  ageRating?: AgeRating;
 }
 
 export const hasTMDB = Boolean(TOKEN);
@@ -86,6 +90,11 @@ export interface RawItem {
   vote_average?: number;
 }
 
+/** Hears each rating a title's details carry (the rating store keeps them, so no lookup is needed). */
+type DetailRatingListener = (ref: { tmdbID: number; kind: MediaKind }, rating: AgeRating | undefined) => void;
+let detailRatingListener: DetailRatingListener | undefined;
+export function onDetailAgeRating(listener: DetailRatingListener) { detailRatingListener = listener; }
+
 const yearOf = (date?: string) => (date && date.length >= 4 ? Number(date.slice(0, 4)) : undefined);
 
 function item(raw: RawItem, kind?: MediaKind): CatalogItem | undefined {
@@ -113,6 +122,17 @@ export const tmdb = {
   async search(query: string): Promise<CatalogItem[]> {
     return items((await get<{ results: RawItem[] }>("search/multi", { query, include_adult: "false" })).results);
   },
+  /** One page of `search` (people left out), with how many pages there are. */
+  async searchPage(query: string, page: number): Promise<{ items: CatalogItem[]; page: number; totalPages: number }> {
+    const raw = await get<{ results: RawItem[]; page?: number; total_pages?: number }>("search/multi", { query, include_adult: "false", page: String(page) });
+    return { items: items(raw.results), page: raw.page ?? page, totalPages: raw.total_pages ?? page };
+  },
+  /** A title's age rating for `region` (else the US); undefined when it has none. Throws when TMDB doesn't answer. */
+  async ageRating(ref: { tmdbID: number; kind: MediaKind }, region: string | undefined): Promise<AgeRating | undefined> {
+    return ref.kind === "movie"
+      ? movieAgeRating(await get<ReleaseDatesRaw>(`movie/${ref.tmdbID}/release_dates`), region)
+      : showAgeRating(await get<ContentRatingsRaw>(`tv/${ref.tmdbID}/content_ratings`), region);
+  },
   async searchKind(kind: MediaKind, query: string, year?: number): Promise<CatalogItem[]> {
     const q: Record<string, string> = { query, include_adult: "false" };
     if (year && kind === "movie") q.year = String(year);
@@ -129,7 +149,12 @@ export const tmdb = {
       next_episode_to_air?: { season_number: number; episode_number: number; name: string; air_date?: string } | null;
       last_episode_to_air?: { season_number: number; episode_number: number } | null;
       number_of_seasons?: number;
-    }>(`${kind}/${id}`, { append_to_response: "credits,videos,external_ids,recommendations" });
+      release_dates?: ReleaseDatesRaw;
+      content_ratings?: ContentRatingsRaw;
+    }>(`${kind}/${id}`, { append_to_response: `credits,videos,external_ids,recommendations,${kind === "movie" ? "release_dates" : "content_ratings"}` });
+    const region = browserRegion();
+    const ageRating = kind === "movie" ? movieAgeRating(raw.release_dates, region) : showAgeRating(raw.content_ratings, region);
+    detailRatingListener?.({ tmdbID: id, kind }, ageRating);
     const directors = (raw.credits?.crew ?? []).filter((c) => c.job === "Director" || c.job === "Creator").slice(0, 2);
     return {
       item: item(raw, kind)!,
@@ -148,6 +173,7 @@ export const tmdb = {
         : undefined,
       lastEpisode: raw.last_episode_to_air ? { season: raw.last_episode_to_air.season_number, episode: raw.last_episode_to_air.episode_number } : undefined,
       numberOfSeasons: raw.number_of_seasons,
+      ageRating,
     };
   },
   /** How many seasons a show has; undefined when TMDB doesn't say. */

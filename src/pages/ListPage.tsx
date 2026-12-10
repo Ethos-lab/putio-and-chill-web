@@ -7,10 +7,12 @@ import { charts } from "../api/lists/trakt";
 import type { CatalogItem, MediaKind } from "../api/tmdb";
 import { Poster, PosterCard, titlePath } from "../components/Cards";
 import { CheckIcon, ChevronRight } from "../components/Icons";
+import { NotAvailable } from "../components/NotAvailable";
 import { TopBar } from "../components/TopBar";
 import { useSettings } from "../lib/settings";
 import { useMyList } from "../state/hooks";
-import { useInPutio } from "./Home";
+import { useKids } from "../state/kids";
+import { rankedRef, useInPutio } from "./Home";
 import "../styles/lists.css";
 
 /** "See all" for any row: /list/tmdb/:id (TMDB, page by page), /list/trakt/:chart (ranked), /list/latest/:kind,
@@ -58,20 +60,25 @@ function Status({ loading, failed, empty, children }: { loading: boolean; failed
   return null;
 }
 
-/** Loads more when the end of the grid comes near; the button does the same for keyboards and screen readers. */
-function MoreButton({ hasMore, loading, onMore }: { hasMore: boolean; loading: boolean; onMore: () => void }) {
+/** In a Kids profile, how many more pages load by themselves while the end of the grid stays near (titles that aren't
+ * rated for the child's age leave it short); after that, Show more. */
+export const KIDS_AUTO_PAGES = 10;
+
+/** Loads more when the end of the grid comes near; the button does the same for keyboards and screen readers.
+ * `auto` false: the button only (a Kids profile waiting for ratings, or past its automatic pages). */
+function MoreButton({ hasMore, loading, onMore, auto = true }: { hasMore: boolean; loading: boolean; onMore: () => void; auto?: boolean }) {
   const sentinel = useRef<HTMLDivElement>(null);
   const latest = useRef(onMore);
   latest.current = onMore;
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !hasMore || loading || typeof IntersectionObserver === "undefined") return;
+    if (!el || !hasMore || loading || !auto || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) latest.current();
     }, { rootMargin: "800px" });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMore, loading]);
+  }, [hasMore, loading, auto]);
   if (!hasMore) return null;
   return (
     <div ref={sentinel} className="lists-more">
@@ -80,8 +87,10 @@ function MoreButton({ hasMore, loading, onMore }: { hasMore: boolean; loading: b
   );
 }
 
-function Grid({ items, dates }: { items: CatalogItem[]; dates?: Map<string, string | undefined> }) {
+/** Posters (a Kids profile: only titles rated for the child's age). */
+function Grid({ items: all, dates }: { items: CatalogItem[]; dates?: Map<string, string | undefined> }) {
   const inPutio = useInPutio();
+  const items = useKids().visibleItems(all);
   return (
     <div className="grid lists-grid">
       {items.map((item) => {
@@ -103,6 +112,7 @@ function TmdbList({ id }: { id: string }) {
   const [params] = useSearchParams();
   const spec = tmdbListSpec(id);
   const pages = useTmdbListPages(id, Boolean(spec));
+  const kids = useKids();
   if (!spec) return <Missing />;
   const today = localDay(new Date());
   // Coming Soon and Premiering Soon: only what hasn't come out yet.
@@ -117,17 +127,24 @@ function TmdbList({ id }: { id: string }) {
   });
   const items = unique.map((d) => d.item);
   const dates = spec.dated ? new Map(unique.map((d) => [`${d.item.kind}-${d.item.tmdbID}`, d.date])) : undefined;
+  // A Kids profile: "nothing here" and the next page wait for the ratings.
+  const checking = kids.checking(items, itemRefOf);
+  const shown = kids.visibleItems(items);
+  const loaded = pages.data?.pages.length ?? 0;
   return (
     <>
       <Heading eyebrow={spec.kind === "tv" ? "TV" : spec.kind === "movie" ? "MOVIES" : undefined} title={params.get("title") || spec.title} />
-      <Status loading={pages.isLoading} failed={pages.isError} empty={!items.length} />
-      {items.length > 0 && <Grid items={items} dates={dates} />}
-      <MoreButton hasMore={Boolean(pages.hasNextPage)} loading={pages.isFetchingNextPage} onMore={() => void pages.fetchNextPage()} />
+      <Status loading={pages.isLoading || (checking && !shown.length)} failed={pages.isError}
+        empty={!shown.length && !(kids.active && pages.hasNextPage)} />
+      {shown.length > 0 && <Grid items={items} dates={dates} />}
+      <MoreButton hasMore={Boolean(pages.hasNextPage)} loading={pages.isFetchingNextPage} onMore={() => void pages.fetchNextPage()}
+        auto={!kids.active || (!checking && loaded <= KIDS_AUTO_PAGES)} />
     </>
   );
 }
 
 const STEP = 40;
+const itemRefOf = (item: CatalogItem) => ({ tmdbID: item.tmdbID, kind: item.kind });
 
 /** IMDb Top 250 as a ranked list, like the iPhone app's chart page. */
 function ChartList({ id }: { id: string }) {
@@ -136,17 +153,22 @@ function ChartList({ id }: { id: string }) {
   const entries = useChart(id);
   const ranked = useRankedResolved(id, entries.data, count);
   const inPutio = useInPutio();
+  const kids = useKids();
   const total = entries.data?.length ?? 0;
+  // A Kids profile: by each entry's TMDB id; the titles count and "nothing here" leave out what's hidden.
+  const shown = ranked.data ? kids.visible(ranked.data, rankedRef) : undefined;
+  const checking = kids.checking(ranked.data ?? [], rankedRef);
   return (
     <>
       <Heading eyebrow="IMDB TOP 250" title={chart.kind === "tv" ? "TV Shows" : "Movies"}
-        note={total ? `${total} titles, ranked by IMDb users` : "Ranked by IMDb users"} />
-      <Status loading={entries.isLoading || (ranked.isLoading && !ranked.data)} failed={entries.isError} empty={!total}>
+        note={total && !kids.active ? `${total} titles, ranked by IMDb users` : "Ranked by IMDb users"} />
+      <Status loading={entries.isLoading || (ranked.isLoading && !ranked.data) || (checking && !shown?.length)} failed={entries.isError}
+        empty={!total || (kids.active && Boolean(ranked.data) && !shown?.length && count >= total)}>
         Couldn't load the chart. Try again later.
       </Status>
-      {ranked.data && (
+      {shown && shown.length > 0 && (
         <ol className="chart-list">
-          {ranked.data.map(({ entry, item }) => {
+          {shown.map(({ entry, item }) => {
             const body = (
               <>
                 <span className={`chart-rank chart-rank-${Math.min(entry.rank ?? 99, 4)}`} aria-hidden="true">{entry.rank}</span>
@@ -173,7 +195,8 @@ function ChartList({ id }: { id: string }) {
           })}
         </ol>
       )}
-      <MoreButton hasMore={count < total && Boolean(ranked.data)} loading={ranked.isFetching} onMore={() => setCount((c) => c + STEP)} />
+      <MoreButton hasMore={count < total && Boolean(ranked.data)} loading={ranked.isFetching} onMore={() => setCount((c) => c + STEP)}
+        auto={!kids.active || (!checking && count <= STEP * KIDS_AUTO_PAGES)} />
       {total > 0 && <p className="lists-credit">Lists from Trakt</p>}
     </>
   );
@@ -185,18 +208,28 @@ function LatestList({ kind }: { kind: MediaKind }) {
   const resolved = useResolved(`latest-${kind}`, titles.data, count);
   const items = (resolved.data ?? []).filter((i) => i.kind === kind);
   const total = titles.data?.length ?? 0;
+  const kids = useKids();
+  const checking = kids.checking(items, itemRefOf);
+  const shown = kids.visibleItems(items);
   return (
     <>
       <Heading eyebrow={kind === "tv" ? "TV" : "MOVIES"} title={kind === "tv" ? "Latest Shows" : "Latest Movies"}
         note="From MyMoviz, newest first" />
-      <Status loading={titles.isLoading || (resolved.isLoading && !resolved.data)} failed={titles.isError} empty={!items.length} />
-      {items.length > 0 && <Grid items={items} />}
-      <MoreButton hasMore={count < total && Boolean(resolved.data)} loading={resolved.isFetching} onMore={() => setCount((c) => c + STEP)} />
+      <Status loading={titles.isLoading || (resolved.isLoading && !resolved.data) || (checking && !shown.length)} failed={titles.isError}
+        empty={!shown.length && !(kids.active && count < total)} />
+      {shown.length > 0 && <Grid items={items} />}
+      <MoreButton hasMore={count < total && Boolean(resolved.data)} loading={resolved.isFetching} onMore={() => setCount((c) => c + STEP)}
+        auto={!kids.active || (!checking && count <= STEP * KIDS_AUTO_PAGES)} />
     </>
   );
 }
 
+/** No IMDb in a Kids profile. */
 function IMDbList() {
+  return useKids().active ? <NotAvailable bare /> : <IMDbWatchlist />;
+}
+
+function IMDbWatchlist() {
   const settings = useSettings();
   const [count, setCount] = useState(60);
   const titles = useIMDbWatchlist(settings.imdbWatchlist);
@@ -224,12 +257,16 @@ function IMDbList() {
 
 function MyListList() {
   const myList = useMyList();
+  const kids = useKids();
   const [filter, setFilter] = useState<"all" | MediaKind>("all");
-  const items = myList.items.filter((i) => filter === "all" || i.kind === filter);
+  // A Kids profile: only titles rated for the child's age, counted as shown.
+  const saved = kids.visibleItems(myList.items);
+  const items = saved.filter((i) => filter === "all" || i.kind === filter);
+  const checking = kids.checking(myList.items, itemRefOf);
   return (
     <>
-      <Heading title="My List" note={`${myList.items.length} ${myList.items.length === 1 ? "title" : "titles"}`} />
-      {myList.items.length > 0 && (
+      <Heading title="My List" note={checking && !saved.length ? undefined : `${saved.length} ${saved.length === 1 ? "title" : "titles"}`} />
+      {saved.length > 0 && (
         <div className="segmented lists-segmented" role="group" aria-label="Show">
           {(["all", "movie", "tv"] as const).map((f) => (
             <button key={f} type="button" className={filter === f ? "segment segment-on" : "segment"} aria-pressed={filter === f} onClick={() => setFilter(f)}>
@@ -238,7 +275,8 @@ function MyListList() {
           ))}
         </div>
       )}
-      {!myList.items.length && <p className="muted">Titles you add with My List show up here.</p>}
+      {checking && !saved.length && <p className="muted" role="status">Loading…</p>}
+      {!saved.length && !checking && <p className="muted">Titles you add with My List show up here.</p>}
       {items.length > 0 && <Grid items={items} />}
     </>
   );

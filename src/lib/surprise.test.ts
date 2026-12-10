@@ -83,6 +83,19 @@ describe("roll", () => {
   });
 });
 
+describe("roll with admit (a Kids profile)", () => {
+  it("picks only from what admit lets through, and says so when nothing is left", async () => {
+    const { load } = pages({ 1: [movie(1), movie(2), movie(3)] }, 1);
+    const admitted: number[][] = [];
+    const state = await roll(initialSurprise, load, first, async (items) => { admitted.push(items.map((i) => i.tmdbID)); return items.filter((i) => i.tmdbID === 2); });
+    expect(admitted).toEqual([[1, 2, 3]]);
+    expect(state.pick?.tmdbID).toBe(2);
+    expect(state.alternatives).toEqual([]);
+    const none = await roll(initialSurprise, load, first, async () => []);
+    expect(none).toMatchObject({ pick: undefined, empty: true });
+  });
+});
+
 describe("choose", () => {
   it("swaps an alternative with the pick", async () => {
     const { load } = pages({ 1: [movie(1), movie(2), movie(3)] }, 1);

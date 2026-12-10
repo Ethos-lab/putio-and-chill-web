@@ -11,6 +11,7 @@ import { CopyIcon, DownloadIcon, FileIcon, FolderPlusIcon, MoveIcon, OpenIcon, P
 import { Menu, placeAtPointer, placeUnder, type MenuItem, type MenuPlace } from "../components/files/Menu";
 import { openOriginal, SelectionBar, StorageMeter, TrashLink } from "../components/files/parts";
 import { ChevronRight, CloseIcon, FilmIcon, FolderIcon, MoreIcon, PlayIcon, SearchIcon, TrashIcon } from "../components/Icons";
+import { NotAvailable } from "../components/NotAvailable";
 import { TopBar } from "../components/TopBar";
 import { clock } from "../lib/format";
 import { library } from "../lib/library";
@@ -18,6 +19,7 @@ import { folderRequest, videoRequest, type FixMatchRequest } from "../lib/matchO
 import { readString, writeString } from "../lib/storage";
 import { refreshLibrary, useToast } from "../state/hooks";
 import { usePutio } from "../state/session";
+import { useKids } from "../state/kids";
 import "../styles/files.css";
 
 const SORT_KEY = "pc.files.sort.v1";
@@ -34,7 +36,10 @@ type Dialogs =
  * be renamed, moved, copied or deleted (to put.io's Trash), one at a time or as a selection. */
 export function Files() {
   const { folderID } = useParams();
+  const kids = useKids().active;
   const parent = Number(folderID ?? 0);
+  // Not in a Kids profile (native MainView).
+  if (kids) return <NotAvailable />;
   // A fresh page per folder: selection, search and menus don't follow you into another folder.
   return <Folder key={parent} parent={Number.isSafeInteger(parent) && parent > 0 ? parent : 0} />;
 }

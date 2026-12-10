@@ -10,8 +10,11 @@ import { Hero } from "../components/Hero";
 import { CheckIcon, DiceIcon } from "../components/Icons";
 import { Shelf } from "../components/Shelf";
 import { useSettings } from "../lib/settings";
+import { matchRef, type TitleRef } from "../lib/kids/kidsAccess";
+import type { LibraryEntry } from "../lib/library";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList, usePositionChecks } from "../state/hooks";
+import { useKids } from "../state/kids";
 import "../styles/lists.css";
 
 export function useInPutio() {
@@ -20,9 +23,13 @@ export function useInPutio() {
   return (item: Pick<CatalogItem, "kind" | "tmdbID">) => set.has(`${item.kind}-${item.tmdbID}`);
 }
 
-export function CatalogShelf({ title, items, seeAll }: { title: string; items?: CatalogItem[]; seeAll?: string }) {
+const entryRef = (e: LibraryEntry) => matchRef(e.match);
+
+/** A row of titles (a Kids profile: only those rated for the child's age; none left, no row). */
+export function CatalogShelf({ title, items: all, seeAll }: { title: string; items?: CatalogItem[]; seeAll?: string }) {
   const inPutio = useInPutio();
-  if (!items?.length) return null;
+  const items = useKids().visibleItems(all ?? []);
+  if (!items.length) return null;
   return (
     <Shelf title={title} seeAll={seeAll}>
       {items.map((item) => <PosterCard key={`${item.kind}-${item.tmdbID}`} item={item} inPutio={inPutio(item)} />)}
@@ -69,11 +76,16 @@ export function ChartShelf({ kind }: { kind: MediaKind }) {
   const entries = useChart(chart.id, near);
   const ranked = useRankedResolved(chart.id, entries.data, 20, near);
   const inPutio = useInPutio();
-  if (!ranked.data?.length) return <RowSlot slot={slot} state={entries.isError || (entries.data && !entries.data.length) ? "empty" : "waiting"} />;
+  // A Kids profile: by the entry's TMDB id (an entry without one is hidden).
+  const kids = useKids();
+  const shown = kids.visible(ranked.data ?? [], rankedRef);
+  // Every title hidden from a Kids profile: no row.
+  const allHidden = Boolean(ranked.data?.length) && !kids.checking(ranked.data ?? [], rankedRef);
+  if (!shown.length) return <RowSlot slot={slot} state={entries.isError || (entries.data && !entries.data.length) || allHidden ? "empty" : "waiting"} />;
   return (
     <div className="lists-chart">
       <Shelf title={chart.title} seeAll={`/list/trakt/${chart.id}`}>
-        {ranked.data.map(({ entry, item }) => (
+        {shown.map(({ entry, item }) => (
           <RankedCard key={`${entry.rank}-${entry.imdbID ?? entry.title}`} rank={entry.rank ?? 0} title={entry.title} item={item} inPutio={item ? inPutio(item) : false} />
         ))}
       </Shelf>
@@ -81,6 +93,10 @@ export function ChartShelf({ kind }: { kind: MediaKind }) {
     </div>
   );
 }
+
+/** A chart entry's title: its TMDB item, else the TMDB id the list gave. */
+export const rankedRef = ({ entry, item }: { entry: { kind: MediaKind; tmdbID?: number }; item?: CatalogItem }): TitleRef | undefined =>
+  item ? { tmdbID: item.tmdbID, kind: item.kind } : entry.tmdbID ? { tmdbID: entry.tmdbID, kind: entry.kind } : undefined;
 
 function RankedCard({ rank, title, item, inPutio }: { rank: number; title: string; item?: CatalogItem; inPutio: boolean }) {
   const body = (
@@ -117,13 +133,14 @@ const day = 24 * 60 * 60_000;
 
 export function Home() {
   const lib = useLibrary();
+  const kids = useKids();
   const myList = useMyList();
   const settings = useSettings();
   const navigate = useNavigate();
   const trending = useQuery({ queryKey: ["trending", "all"], queryFn: () => tmdb.trending("all"), staleTime: day });
   usePositionChecks();
   const continueWatching = useContinueWatching();
-  const recent = lib.recentlyAdded();
+  const recent = kids.visible(lib.recentlyAdded(), entryRef);
   // The title last watched: its recommendations become "Because you watched …".
   const last = continueWatching.map((c) => (c.kind === "resume" ? c.entry.match : c.show)).find(Boolean);
   const lastDetail = useQuery({
@@ -161,7 +178,8 @@ export function Home() {
             {recent.map((e) => <EntryCard key={e.id} entry={e} />)}
           </Shelf>
         )}
-        {settings.imdbWatchlist && <IMDbWatchlistShelf link={settings.imdbWatchlist} />}
+        {/* No IMDb in a Kids profile. */}
+        {settings.imdbWatchlist && !kids.active && <IMDbWatchlistShelf link={settings.imdbWatchlist} />}
         <CatalogShelf title="Trending Now" items={trending.data} seeAll={`/list/tmdb/${tmdbListID.trending("all")}`} />
         {last && (
           <CatalogShelf
@@ -181,12 +199,13 @@ export function Home() {
  * the iPhone app's order. */
 export function Browse({ kind }: { kind: MediaKind }) {
   const lib = useLibrary();
+  const kids = useKids();
   // The slider: New Series for TV (fresh shows rather than long-running ones), Popular for movies.
   const featuredID = kind === "tv" ? tmdbListID.curated("tv", "new-series") : tmdbListID.popular("movie");
   const featured = useTmdbList(featuredID);
   const popular = useTmdbList(tmdbListID.popular(kind));
   const heroItems = featured.data?.items.some((i) => i.backdropPath) ? featured.data.items : popular.data?.items ?? [];
-  const recent = lib.recentlyAdded(400).filter((e) => e.match?.kind === kind).slice(0, 30);
+  const recent = kids.visible(lib.recentlyAdded(400).filter((e) => e.match?.kind === kind), entryRef).slice(0, 30);
 
   return (
     <div className="page">

@@ -3,9 +3,11 @@
  * read again after a few hours, so a new episode shows up once it airs. */
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { tmdb, type CatalogItem, type Episode } from "../api/tmdb";
+import { matchRef, type TitleRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { upNextAfter, type SeasonLookup, type UpNext, type UpNextResult } from "../lib/upNext";
 import { entryItem, useLibrary } from "./hooks";
+import { useKids } from "./kids";
 
 export type ContinueCard =
   | { kind: "resume"; entry: LibraryEntry }
@@ -38,7 +40,12 @@ function useSeasons(wanted: SeasonKey[]): Map<string, Episode[] | null> {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** The title a card belongs to: the file's movie or show, or the Up Next card's show. */
+const cardRef = (c: ContinueCard): TitleRef | undefined => (c.kind === "resume" ? matchRef(c.entry.match) : { tmdbID: c.show.tmdbID, kind: "tv" });
+
+/** The cards, in a Kids profile only those of titles rated for the child's age. */
 export function useContinueWatching(): ContinueCard[] {
+  const kids = useKids();
   const lib = useLibrary();
   const items = lib.continueWatchingItems();
   const finished = items.flatMap((i) => (i.kind === "upNext" ? [{ entry: i.finished, show: i.finished.match! }] : []));
@@ -56,9 +63,9 @@ export function useContinueWatching(): ContinueCard[] {
   }));
   const results = work(new Map([...current, ...following]));
 
-  return items.flatMap((item): ContinueCard[] => {
+  return kids.visible(items.flatMap((item): ContinueCard[] => {
     if (item.kind === "resume") return [{ kind: "resume", entry: item.entry }];
     const r = results[finished.findIndex((f) => f.entry === item.finished)];
     return "next" in r && r.next ? [{ kind: "upNext", show: entryItem(item.finished)!, next: r.next }] : [];
-  });
+  }), cardRef);
 }

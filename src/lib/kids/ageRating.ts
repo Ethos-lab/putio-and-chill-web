@@ -11,6 +11,9 @@ export function regionOf(language: string | undefined): string | undefined {
   return m ? m[1]!.toUpperCase() : undefined;
 }
 
+/** This browser's region, from its language. */
+export const browserRegion = () => regionOf(typeof navigator === "undefined" ? undefined : navigator.language);
+
 /** The region (when any), then "US", without repeats. */
 export function ratingCountries(region: string | undefined): string[] {
   const order: string[] = [];

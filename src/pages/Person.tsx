@@ -5,6 +5,8 @@ import { personDetail, personMeta, type Credit, type PersonDetail } from "../api
 import { image, type MediaKind } from "../api/tmdb";
 import { PosterCard } from "../components/Cards";
 import { TopBar } from "../components/TopBar";
+import { itemRef } from "../lib/kids/kidsAccess";
+import { useKids } from "../state/kids";
 import { CatalogShelf, useInPutio } from "./Home";
 import "../styles/person.css";
 
@@ -85,13 +87,18 @@ function Biography({ text }: { text: string }) {
 }
 
 type Filter = "all" | MediaKind;
+const creditRef = (c: Credit) => itemRef(c.item);
 
-function Filmography({ credits }: { credits: Credit[] }) {
+/** A Kids profile: only titles rated for the child's age (counted as shown). */
+function Filmography({ credits: all }: { credits: Credit[] }) {
   const inPutio = useInPutio();
+  const kids = useKids();
+  const credits = kids.visible(all, creditRef);
   const [filter, setFilter] = useState<Filter>("all");
   const counts = { all: credits.length, movie: credits.filter((c) => c.item.kind === "movie").length, tv: credits.filter((c) => c.item.kind === "tv").length };
   const shown = filter === "all" ? credits : credits.filter((c) => c.item.kind === filter);
   const options: [Filter, string][] = [["all", "All"], ["movie", "Movies"], ["tv", "Shows"]];
+  if (!credits.length) return kids.checking(all, creditRef) ? <p className="muted" role="status">Loading…</p> : null;
 
   return (
     <section className="shelf" aria-labelledby="filmography-heading">
