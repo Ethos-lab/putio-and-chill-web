@@ -3,6 +3,8 @@ import { memoryLocalStorage } from "../testStorage";
 import { fakeJellyfin } from "./jellyfin/testServer";
 import { JellyfinSignIn } from "./jellyfin/signIn";
 import { JellyfinSource } from "./jellyfin/source";
+import { PlexTV } from "./plex/plexTV";
+import { PlexPinSignIn } from "./plex/signIn";
 
 const SECRET = "SECRET-123";
 /** Every URL a source makes, and every URL it hands out, while it reads, plays, reports and lists subtitles. */
@@ -63,5 +65,28 @@ describe("no secret in any URL", () => {
     const e = await source.libraryRead(new AbortController().signal).catch((x: Error) => x);
     expect(String(e)).not.toContain(SECRET);
     expect(String(e)).not.toContain("jf.example.com");
+  });
+  it("Plex sign-in: the PIN token stays out of every URL", async () => {
+    const urls: string[] = [];
+    const tokens: (string | null)[] = [];
+    const f: typeof fetch = async (input, init) => {
+      const req = new Request(input as string, init);
+      urls.push(req.url);
+      tokens.push(req.headers.get("x-plex-token"));
+      const p = new URL(req.url).pathname;
+      const json = (v: unknown) => new Response(JSON.stringify(v));
+      if (p === "/api/v2/pins") return json({ id: 7, code: "ABCD" });
+      if (p === "/api/v2/pins/7") return json({ authToken: SECRET });
+      if (p === "/api/v2/user") return json({ username: "alex", uuid: "u1" });
+      return json([{ name: "Home", clientIdentifier: "m1", provides: "server", accessToken: "SERVER-TOKEN", connections: [] }]);
+    };
+    const flow = new PlexPinSignIn({ tv: new PlexTV({ deviceID: "d", fetch: f }), sleep: async () => {} });
+    await flow.start();
+    expect(flow.state).toMatchObject({ step: "done", token: SECRET });
+    expect(urls.some((u) => u.includes("/user"))).toBe(true);
+    expect(urls.some((u) => u.includes("/resources"))).toBe(true);
+    for (const u of urls) { expect(u).not.toContain(SECRET); expect(u).not.toContain("SERVER-TOKEN"); }
+    // The account token went in the header on the calls after the PIN.
+    expect(tokens).toContain(SECRET);
   });
 });
