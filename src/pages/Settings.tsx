@@ -58,7 +58,8 @@ function Hub() {
   const profiles = useProfiles().snapshot.all;
   const smartGet = s.oneTapGet ? [qualityName(s.smartGet.resolution), s.smartGet.maxSizeGB ? `≤ ${s.smartGet.maxSizeGB} GB` : ""].filter(Boolean).join(" · ") : "Off";
   // IMDb is the profile's own (its row is beside Playback): Connected Services counts the shared ones.
-  const connected = s.openSubtitlesKey ? 1 : 0;
+  // IMDb is the profile's own (its row is beside Playback): Connected Services counts the shared ones.
+  const connected = (s.openSubtitlesKey ? 1 : 0) + (s.mdblistKey ? 1 : 0);
   return (
     <>
       <h1 className="display-small">Settings</h1>

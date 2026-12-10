@@ -1,6 +1,7 @@
 /** Settings' pages (the iPhone app's Settings, minus what only a device can do). Changes apply right away. */
 import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
+import { checkMDBListKey } from "../../api/mdblist";
 import { parseIMDbRef } from "../../api/lists/imdb";
 import { lastSourceError } from "../../api/sources";
 import { hasTMDB } from "../../api/tmdb";
@@ -12,7 +13,7 @@ import { useProfiles } from "../../state/profiles";
 import { refreshLibrary, useLibrary } from "../../state/hooks";
 import { useSession } from "../../state/session";
 import { ChevronRight } from "../Icons";
-import { Group, Row, SaveField, SelectRow, ToggleRow, type Option } from "./Controls";
+import { AsyncSaveField, Group, Row, SaveField, SelectRow, ToggleRow, type Option } from "./Controls";
 import { Avatar } from "../profiles/Avatar";
 import { PinPad } from "../profiles/PinPad";
 import { FolderPicker } from "./FolderPicker";
@@ -331,11 +332,32 @@ export function IMDbPage() {
 
 export function ServicesPage() {
   const s = useSettings();
+  const [mdbProblem, setMDBProblem] = useState<string>();
   return (
     <>
       <Group title="Catalog and subtitles">
         <Row label="TMDB" description="Titles, artwork, cast and recommendations."><span className="muted">{hasTMDB ? "Built in" : "Missing"}</span></Row>
         <Row label="OpenSubtitles" description="Set the API key in Subtitles."><span className="muted">{s.openSubtitlesKey ? "Connected" : "Not connected"}</span></Row>
+      </Group>
+      <Group title="Charts and lists" footer="MDBList's charts and lists show on Movies and TV with your own free API key from mdblist.com. The key stays in this browser.">
+        {s.mdblistKey ? (
+          <Row label="MDBList" description="Charts and lists on Movies and TV.">
+            <span className="muted">Connected</span>
+            <button type="button" className="pill pill-small pill-danger" onClick={() => updateSettings({ mdblistKey: null })}>Remove</button>
+          </Row>
+        ) : (
+          <>
+            <Row label="MDBList" description="Charts and lists on Movies and TV."><span className="muted">Not connected</span></Row>
+            <AsyncSaveField label="MDBList API key" type="password" onSave={async (key) => {
+              const result = await checkMDBListKey(key).then((ok) => (ok ? "ok" : "refused"), () => "unreachable");
+              setMDBProblem(result === "ok" ? undefined : result === "refused" ? "MDBList didn't accept that key." : "Couldn't reach MDBList. Try again.");
+              if (result !== "ok") return false;
+              updateSettings({ mdblistKey: key });
+              return true;
+            }} />
+          </>
+        )}
+        {mdbProblem && <div className="settings-item error-text small" role="alert">{mdbProblem}</div>}
       </Group>
     </>
   );

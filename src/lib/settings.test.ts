@@ -28,6 +28,14 @@ describe("settings", () => {
     expect(loadSettings().keepOneVersion).toBe(true);
   });
 
+  it("keeps the MDBList key off until typed, and saved across loads", async () => {
+    const { loadSettings, updateSettings } = await import("./settings");
+    expect(loadSettings().mdblistKey).toBeNull();
+    updateSettings({ mdblistKey: "test-key" });
+    vi.resetModules();
+    expect((await import("./settings")).loadSettings().mdblistKey).toBe("test-key");
+  });
+
   it("setSourceOn turns one off and on, and saves it", async () => {
     const { loadSettings, isSourceOn, setSourceOn } = await import("./settings");
     setSourceOn("x", false);

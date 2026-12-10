@@ -1,6 +1,6 @@
 /** Building blocks for Settings' pages: grouped cards of rows, like the iPhone app's Settings. Every control has a
  * visible label; switches are real checkboxes. */
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "../Icons";
 import "../../styles/settings.css";
@@ -92,6 +92,33 @@ export function SaveField({ label, placeholder, type = "text", onSave, autoCompl
       <label className="visually-hidden" htmlFor={id}>{label}</label>
       <input id={id} name="value" className="text-field" type={type} autoComplete={autoComplete} spellCheck={false} placeholder={placeholder ?? label} />
       <button type="submit" className="pill pill-small">Save</button>
+    </form>
+  );
+}
+
+/** A field whose value is checked before it's kept (a key MDBList must accept). `onSave` resolves false to keep the
+ * text. */
+export function AsyncSaveField({ label, placeholder, type = "text", onSave, autoComplete = "off" }: {
+  label: string; placeholder?: string; type?: "text" | "password" | "url"; onSave: (value: string) => Promise<boolean>; autoComplete?: string;
+}) {
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  return (
+    <form className="settings-item settings-field" onSubmit={async (e) => {
+      e.preventDefault();
+      const input = e.currentTarget.elements.namedItem("value") as HTMLInputElement;
+      const value = input.value.trim();
+      if (!value || busy) return;
+      setBusy(true);
+      try {
+        if (await onSave(value)) input.value = "";
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      <label className="visually-hidden" htmlFor={id}>{label}</label>
+      <input id={id} name="value" className="text-field" type={type} autoComplete={autoComplete} spellCheck={false} placeholder={placeholder ?? label} />
+      <button type="submit" className="pill pill-small" disabled={busy}>{busy ? "Checking…" : "Save"}</button>
     </form>
   );
 }

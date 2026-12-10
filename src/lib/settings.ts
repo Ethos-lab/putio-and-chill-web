@@ -54,6 +54,8 @@ export interface AppSettings {
   subtitleStyle: SubtitleStyle;
   /** For OpenSubtitles results in the player (opensubtitles.com → API consumers). */
   openSubtitlesKey: string | null;
+  /** The person's MDBList API key (shared by the profiles here, as native's keychain item). */
+  mdblistKey: string | null;
   libraryAutoUpdate: boolean;
   libraryUpdateMinutes: number;
   /** Where Get & Watch saves in put.io; null = Movies and TV Series at the top of put.io. */
@@ -86,6 +88,7 @@ export const defaultSettings: AppSettings = {
   audioLanguage: null,
   subtitleStyle: { size: "medium", background: "translucent", color: "white", typeface: "standard" },
   openSubtitlesKey: null,
+  mdblistKey: null,
   libraryAutoUpdate: true,
   libraryUpdateMinutes: 60,
   moviesFolder: null,
