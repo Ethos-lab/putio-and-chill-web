@@ -1,7 +1,12 @@
 import type { CatalogItem, MediaKind } from "../api/tmdb";
+import type { TitleMark, TitleRating } from "./profiles/profileFile";
+import { parseTitleKey } from "./profiles/titleMarks";
+import type { WatchedTitle } from "./watchHistory/watched";
 
-/** "Surprise me": a random well-rated pick for a mood, avoiding recent repeats. Ported from the iPhone app's
- * SurpriseModel and Mood (AMDBKit/Discovery.swift); the network call is passed in so this stays testable. */
+/** "Surprise me": a random well-rated pick for a mood, avoiding recent repeats and what's been seen (watched, marked
+ * seen or rated; refiltered when that changes, with the unshown matches kept in reserve). "Blast from the Past": a
+ * favorite from what was watched, which is never refiltered. Ported from the iPhone app's SurpriseModel and Mood
+ * (AMDBKit/Discovery.swift); the network call is passed in so this stays testable. */
 
 export type MoodID = "anything" | "laugh" | "thrill" | "feelGood" | "mindBending" | "cry" | "scare";
 
@@ -54,17 +59,25 @@ export interface DiscoverPage {
   totalPages: number;
 }
 
+export type SurpriseMode = "surprise" | "blast";
+
 export interface SurpriseState {
   pick?: CatalogItem;
   /** Other good matches for the same mood. */
   alternatives: CatalogItem[];
+  /** Matches not shown: what a seen pick or alternative is replaced with. */
+  reserve: CatalogItem[];
   /** Keys of recent picks, oldest first. */
   recent: string[];
   /** Nothing matched the mood. */
   empty: boolean;
+  /** Blast from the Past knows nothing watched at all. */
+  knowsNothing: boolean;
+  /** A Blast from the Past roll: picks come from what was watched, so it's never refiltered. */
+  blast: boolean;
 }
 
-export const initialSurprise: SurpriseState = { alternatives: [], recent: [], empty: false };
+export const initialSurprise: SurpriseState = { alternatives: [], reserve: [], recent: [], empty: false, knowsNothing: false, blast: false };
 
 export const itemKey = (item: Pick<CatalogItem, "kind" | "tmdbID">) => `${item.kind}-${item.tmdbID}`;
 
@@ -74,25 +87,103 @@ const defaultRandom: Random = (count) => Math.floor(Math.random() * count);
 
 const remember = (recent: string[], key: string) => [...recent.filter((k) => k !== key), key].slice(-RECENT_LIMIT);
 
-/** Rolls a new pick: page 1 tells how many pages there are, then a random page among the first ten is the pool.
- * Throws when page 1 can't be loaded; a failed later page falls back to page 1. `admit` narrows the pool (a Kids
- * profile: only titles rated for the child's age, once their ratings are in). */
+/** Random pages tried for one with something unseen. */
+const PAGE_TRIES = 3;
+/** Blast's favorites: rated this or more (or unrated), and last seen over a year ago (or never dated). */
+const FAVORITE_RATING = 7;
+const YEAR_MS = 365 * 24 * 60 * 60_000;
+
+const unique = (items: CatalogItem[]) => {
+  const keys = new Set<string>();
+  return items.filter((i) => (keys.has(itemKey(i)) ? false : (keys.add(itemKey(i)), true)));
+};
+
+/** Rolls a new pick: page 1 tells how many pages there are, then up to three random pages among the first ten are
+ * tried for one with something not in `seen`; otherwise page 1's unseen titles are the pool (native `rollSurprise`).
+ * A random page with no titles at all ends the search. Throws when page 1 can't be loaded; a failed later page counts
+ * as a miss. `admit` narrows the pool (a Kids profile: only titles rated for the child's age, once their ratings are
+ * in). */
 export async function roll(state: SurpriseState, loadPage: (page: number) => Promise<DiscoverPage>, random: Random = defaultRandom,
-  admit?: (items: CatalogItem[]) => Promise<CatalogItem[]>): Promise<SurpriseState> {
+  admit?: (items: CatalogItem[]) => Promise<CatalogItem[]>, seen: ReadonlySet<string> = new Set()): Promise<SurpriseState> {
+  const unseen = (items: CatalogItem[]) => items.filter((i) => !seen.has(itemKey(i)));
   const first = await loadPage(1);
-  let pool = first.items;
-  const page = 1 + random(Math.max(1, Math.min(first.totalPages, MAX_PAGE)));
-  if (page > 1) {
-    const other = await loadPage(page).catch(() => undefined);
-    if (other?.items.length) pool = other.items;
+  const pages = Math.max(1, Math.min(first.totalPages, MAX_PAGE));
+  let pool = unseen(first.items);
+  for (let tries = 0; tries < PAGE_TRIES; tries++) {
+    const page = 1 + random(pages);
+    const other = page > 1 ? await loadPage(page).catch(() => undefined) : undefined;
+    if (other) {
+      const fresh = unseen(other.items);
+      if (fresh.length) { pool = fresh; break; }
+      if (!other.items.length) break;
+    } else if (pool.length || first.totalPages <= 1) {
+      break;
+    }
   }
   if (admit) pool = await admit(pool);
-  const fresh = pool.filter((i) => !state.recent.includes(itemKey(i)));
-  const candidates = fresh.length ? fresh : pool;
-  if (!candidates.length) return { ...state, pick: undefined, alternatives: [], empty: true };
+  return present({ ...state, blast: false, knowsNothing: false }, pool, [], random);
+}
+
+/** A pick from `items` (not a recent one while others are left); up to six alternatives with a backdrop, topped up
+ * from `more`; everything else kept in reserve. */
+export function present(state: SurpriseState, items: CatalogItem[], more: CatalogItem[], random: Random = defaultRandom): SurpriseState {
+  const fresh = items.filter((i) => !state.recent.includes(itemKey(i)));
+  const candidates = fresh.length ? fresh : items;
+  if (!candidates.length) return { ...state, pick: undefined, alternatives: [], reserve: [], empty: true };
   const pick = candidates[random(candidates.length)];
-  const others = candidates.filter((i) => itemKey(i) !== itemKey(pick) && i.backdropPath);
-  return { pick, alternatives: sample(others, ALTERNATIVES, random), recent: remember(state.recent, itemKey(pick)), empty: false };
+  const alternatives = sample(candidates.filter((i) => itemKey(i) !== itemKey(pick) && i.backdropPath), ALTERNATIVES, random);
+  const candidateKeys = new Set(candidates.map(itemKey));
+  const extra = sample(unique(more).filter((i) => !candidateKeys.has(itemKey(i)) && i.backdropPath), ALTERNATIVES - alternatives.length, random);
+  const shown = new Set([pick, ...alternatives, ...extra].map(itemKey));
+  const reserve = unique([...candidates, ...more]).filter((i) => !shown.has(itemKey(i)));
+  return { ...state, pick, alternatives: [...alternatives, ...extra], reserve, recent: remember(state.recent, itemKey(pick)), empty: false };
+}
+
+/** What counts as seen changed (Seen it, the IMDb history arrived, a rating): a seen pick gives way to the first
+ * alternative (else the reserve); seen alternatives go, topped up from the reserve. Blast picks stay. The same state
+ * when nothing shown is seen. */
+export function refilter(state: SurpriseState, seen: ReadonlySet<string>): SurpriseState {
+  if (state.blast || !state.pick) return state;
+  const isSeen = (i: CatalogItem) => seen.has(itemKey(i));
+  if (!isSeen(state.pick) && !state.alternatives.some(isSeen)) return state;
+  let pick: CatalogItem = state.pick;
+  let alternatives = state.alternatives.filter((i) => !isSeen(i));
+  let reserve = state.reserve.filter((i) => !isSeen(i));
+  let recent = state.recent;
+  if (isSeen(pick)) {
+    const next = alternatives[0] ?? reserve[0];
+    if (!next) return { ...state, pick: undefined, alternatives: [], reserve: [], empty: true };
+    if (alternatives.length) alternatives = alternatives.slice(1);
+    else reserve = reserve.slice(1);
+    pick = next;
+    recent = remember(recent, itemKey(pick));
+  }
+  const topUp = reserve.filter((i) => i.backdropPath).slice(0, Math.max(0, ALTERNATIVES - alternatives.length));
+  const used = new Set(topUp.map(itemKey));
+  return { ...state, pick, alternatives: [...alternatives, ...topUp], reserve: reserve.filter((i) => !used.has(itemKey(i))), recent, empty: false };
+}
+
+/** Blast from the Past: a favorite from what was watched to the end, for the mood and kind. */
+export async function rollBlast(state: SurpriseState, watched: WatchedTitle[], mood: Mood, kind: MediaKind, now: number,
+  random: Random = defaultRandom, admit?: (items: CatalogItem[]) => Promise<CatalogItem[]>): Promise<SurpriseState> {
+  const base: SurpriseState = { ...state, blast: true, knowsNothing: false };
+  const finished = watched.filter((w) => w.finished);
+  if (!finished.length) return { ...base, pick: undefined, alternatives: [], reserve: [], empty: true, knowsNothing: true };
+  const genres = mood.genres[kind];
+  const matching = finished.filter((w) => w.title.kind === kind && (!genres.length || (w.title.genreIDs ?? []).some((g) => genres.includes(g))));
+  const favorites = matching.filter((w) => (w.rating ?? FAVORITE_RATING) >= FAVORITE_RATING && (w.lastSeen === undefined || w.lastSeen < now - YEAR_MS));
+  let items = (favorites.length ? favorites : matching).map((w) => w.title);
+  let more = matching.map((w) => w.title);
+  if (admit) { items = await admit(items); more = await admit(more); }
+  return present(base, items, more, random);
+}
+
+/** Under a Blast pick: why it's offered. */
+export function blastNote(w: WatchedTitle | undefined): string | undefined {
+  if (!w) return undefined;
+  const year = w.lastSeen !== undefined ? new Date(w.lastSeen).getFullYear() : undefined;
+  if (w.rating !== undefined) return year !== undefined ? `You rated it ${w.rating} in ${year}` : `You rated it ${w.rating}`;
+  return year !== undefined ? `You watched it in ${year}` : "You've seen it";
 }
 
 /** Makes an alternative the pick; the old pick takes its place in the list. */
@@ -111,7 +202,15 @@ function sample<T>(items: T[], count: number, random: Random): T[] {
   return result;
 }
 
-/** Stub until Task 5: everything watched counts as seen. */
-export function surpriseSeen(watched: { title: { kind: MediaKind; tmdbID: number } }[], _marks: unknown, _ratings: unknown): Set<string> {
-  return new Set(watched.map((w) => itemKey(w.title)));
+/** Everything Surprise Me shouldn't offer: titles watched (here or on IMDb), watched marks (an episode's counts for its
+ * show), and rated titles. */
+export function surpriseSeen(watched: WatchedTitle[], marks: Readonly<Record<string, TitleMark>>, ratings: Readonly<Record<string, TitleRating>>): Set<string> {
+  const seen = new Set(watched.map((w) => itemKey(w.title)));
+  const add = (key: string) => {
+    const t = parseTitleKey(key);
+    if (t) seen.add(itemKey(t));
+  };
+  for (const [key, mark] of Object.entries(marks)) if (mark.watched) add(key);
+  for (const [key, rating] of Object.entries(ratings)) if (rating.value !== null) add(key);
+  return seen;
 }
