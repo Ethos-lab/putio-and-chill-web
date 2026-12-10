@@ -42,5 +42,11 @@ export function seenTitlesNotInLibrary(lib: PlayedLibrary): SeenMark[] {
     const best = Math.max(known?.lastSeen ?? -Infinity, lastSeen ?? -Infinity);
     out.set(id, { kind: t.kind, tmdbID: t.tmdbID, ...(best > -Infinity ? { lastSeen: best } : {}) });
   }
-  return [...out.values()];
+  // Newest first, undated last.
+  return [...out.values()].sort((x, y) => {
+    if (x.lastSeen === y.lastSeen) return 0;
+    if (x.lastSeen === undefined) return 1;
+    if (y.lastSeen === undefined) return -1;
+    return y.lastSeen - x.lastSeen;
+  });
 }

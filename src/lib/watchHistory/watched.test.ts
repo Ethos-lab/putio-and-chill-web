@@ -16,6 +16,13 @@ describe("merging watched titles", () => {
     expect(mergeWatched(w(), w({ title: withArt })).title).toBe(withArt);
   });
 
+  it("prefers the title that knows its genres over one with a backdrop", () => {
+    const played = { ...heat, backdropPath: "/b.jpg" };
+    const imdb = { ...heat, genreIDs: [28] };
+    expect(mergeWatched(w({ title: played }), w({ title: imdb })).title).toBe(imdb);
+    expect(mergeWatched(w({ title: imdb }), w({ title: played })).title).toBe(imdb);
+  });
+
   it("combines lists, one per title, in first-seen order", () => {
     const dune = { tmdbID: 438631, kind: "movie" as const, title: "Dune" };
     const show = { tmdbID: 949, kind: "tv" as const, title: "Heat (TV)" };
@@ -44,7 +51,7 @@ describe("the IMDb texts", () => {
     expect(lastSyncedText({ loading: false, failed: false, loadedAt: now - 30_000 }, now)).toBe("Just now");
     expect(lastSyncedText({ loading: false, failed: false, loadedAt: now - 5 * 60_000 }, now)).toBe("5 min ago");
     expect(lastSyncedText({ loading: false, failed: false, loadedAt: now - 3 * 3_600_000 }, now)).toBe("3 h ago");
-    expect(lastSyncedText({ loading: false, failed: false, loadedAt: Date.UTC(2026, 11, 1, 12) }, now, "en-US")).toBe("Dec 1");
+    expect(lastSyncedText({ loading: false, failed: false, loadedAt: new Date(2026, 11, 1, 12).getTime() }, now, "en-US")).toBe("Dec 1");
     expect(lastSyncedText({ loading: false, failed: true }, now)).toBe("Couldn't reach IMDb");
     expect(lastSyncedText({ loading: false, failed: true, loadedAt: now - 5 * 60_000 }, now)).toBe("Couldn't reach IMDb (last: 5 min ago)");
   });

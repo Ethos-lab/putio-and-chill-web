@@ -50,8 +50,8 @@ describe("seenTitlesNotInLibrary", () => {
       "m:27205": { watched: false, at: t0 },
     } });
     expect(seenTitlesNotInLibrary(lib)).toEqual([
-      { kind: "movie", tmdbID: 603, lastSeen: t0 + 1 },
       { kind: "tv", tmdbID: 1396, lastSeen: t0 + 2 },
+      { kind: "movie", tmdbID: 603, lastSeen: t0 + 1 },
       { kind: "tv", tmdbID: 95396 },
     ]);
   });

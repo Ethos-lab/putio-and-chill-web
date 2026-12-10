@@ -16,7 +16,11 @@ export const watchedID = (t: { kind: MediaKind; tmdbID: number }) => `${t.kind}-
 
 export function mergeWatched(a: WatchedTitle, b: WatchedTitle): WatchedTitle {
   const dates = [a.lastSeen, b.lastSeen].filter((d): d is number => d !== undefined);
-  const merged: WatchedTitle = { title: !a.title.backdropPath && b.title.backdropPath ? b.title : a.title, finished: a.finished || b.finished };
+  // Like native: keep the title that knows its genres; a backdrop breaks the tie.
+  const genres = (t: WatchedTitle) => (t.title.genreIDs?.length ? 1 : 0);
+  const art = (t: WatchedTitle) => (t.title.backdropPath ? 1 : 0);
+  const useB = genres(b) !== genres(a) ? genres(b) > genres(a) : art(b) > art(a);
+  const merged: WatchedTitle = { title: useB ? b.title : a.title, finished: a.finished || b.finished };
   const rating = a.rating ?? b.rating;
   if (rating !== undefined) merged.rating = rating;
   if (dates.length) merged.lastSeen = Math.max(...dates);
