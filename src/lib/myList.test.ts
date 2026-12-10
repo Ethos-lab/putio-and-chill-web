@@ -84,3 +84,11 @@ describe("My List", () => {
     expect(myListItems()).toBe(myListItems());
   });
 });
+
+describe("genre ids", () => {
+  it("aren't saved with a title", async () => {
+    const { toggleMyList, myListChanges } = await import("./myList");
+    toggleMyList({ ...heat, genreIDs: [80, 18] }, 5000);
+    expect(myListChanges()[0].title).toEqual({ tmdbID: 949, kind: "movie", title: "Heat", year: 1995, posterPath: "/heat.jpg" });
+  });
+});

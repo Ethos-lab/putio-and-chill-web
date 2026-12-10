@@ -4,7 +4,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { readJSON, writeJSON } from "../../lib/storage";
 import type { CatalogItem, MediaKind } from "../tmdb";
-import { imdbListTitles, parseIMDbRef } from "./imdb";
+import { imdbListTitles, imdbRefKey, parseIMDbRef } from "./imdb";
 import { myMovizLatest } from "./mymoviz";
 import { combine, knownMatch, mapLimited, mergeKey, resolveTitle, resolveTitles, uniqueItems, type ListTitle } from "./titles";
 import { tmdbListPage, tmdbListSpec, nextEpisode, utcDay } from "./tmdbLists";
@@ -86,7 +86,7 @@ export function useLatest(kind: MediaKind, enabled = true) {
 /** The IMDb watchlist (or list) from Settings, as IMDb titles in IMDb's order. */
 export function useIMDbWatchlist(link: string | null | undefined, enabled = true) {
   const ref = parseIMDbRef(link);
-  const refKey = ref ? JSON.stringify(ref) : "";
+  const refKey = ref ? imdbRefKey(ref) : "";
   const storageKey = `pc.lists.imdb.${refKey}.v1`;
   return useQuery({
     queryKey: ["imdb-list", refKey],

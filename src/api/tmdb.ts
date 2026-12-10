@@ -15,6 +15,8 @@ export interface CatalogItem {
   backdropPath?: string | null;
   overview?: string;
   rating?: number;
+  /** TMDB genre ids, when the answer had them (lists: genre_ids; details: genres). Never saved in a profile. */
+  genreIDs?: number[];
 }
 
 export interface Episode {
@@ -88,6 +90,8 @@ export interface RawItem {
   backdrop_path?: string | null;
   overview?: string;
   vote_average?: number;
+  genre_ids?: number[];
+  genres?: { id: number; name?: string }[];
 }
 
 /** Hears each rating a title's details carry (the rating store keeps them, so no lookup is needed). */
@@ -100,10 +104,12 @@ const yearOf = (date?: string) => (date && date.length >= 4 ? Number(date.slice(
 function item(raw: RawItem, kind?: MediaKind): CatalogItem | undefined {
   const k = kind ?? (raw.media_type === "movie" || raw.media_type === "tv" ? raw.media_type : undefined);
   if (!k) return undefined;
+  const genreIDs = raw.genre_ids ?? raw.genres?.map((g) => g.id);
   return {
     tmdbID: raw.id, kind: k, title: raw.title ?? raw.name ?? "",
     year: yearOf(raw.release_date ?? raw.first_air_date),
     posterPath: raw.poster_path, backdropPath: raw.backdrop_path, overview: raw.overview, rating: raw.vote_average,
+    ...(genreIDs ? { genreIDs } : {}),
   };
 }
 
@@ -138,10 +144,18 @@ export const tmdb = {
     if (year && kind === "movie") q.year = String(year);
     return items((await get<{ results: RawItem[] }>(`search/${kind}`, q)).results, kind);
   },
+  /** The title of that kind TMDB has for an IMDb id; undefined when there's none. Throws when TMDB can't be reached. */
+  async findByIMDb(imdbID: string, kind: MediaKind): Promise<CatalogItem | undefined> {
+    const found = await get<{ movie_results?: RawItem[]; tv_results?: RawItem[] }>(`find/${imdbID}`, { external_source: "imdb_id" });
+    return items((kind === "movie" ? found.movie_results : found.tv_results) ?? [], kind)[0];
+  },
+  /** A title's card facts with its genres (the details' `genres`). */
+  async item(kind: MediaKind, tmdbID: number): Promise<CatalogItem | undefined> {
+    return items([await get<RawItem>(`${kind}/${tmdbID}`)], kind)[0];
+  },
   async detail(kind: MediaKind, id: number): Promise<TitleDetail> {
     const raw = await get<RawItem & {
-      runtime?: number; episode_run_time?: number[]; genres?: { name: string }[];
-      seasons?: { season_number: number; name: string; episode_count: number }[];
+      runtime?: number; episode_run_time?: number[]; seasons?: { season_number: number; name: string; episode_count: number }[];
       external_ids?: { imdb_id?: string };
       credits?: { cast?: { id: number; name: string; character?: string; profile_path?: string | null }[]; crew?: { id: number; name: string; job?: string; profile_path?: string | null }[] };
       videos?: { results?: { key: string; site: string; type: string }[] };
@@ -160,7 +174,7 @@ export const tmdb = {
       item: item(raw, kind)!,
       imdbID: raw.external_ids?.imdb_id ?? undefined,
       runtimeMinutes: raw.runtime ?? raw.episode_run_time?.[0],
-      genres: (raw.genres ?? []).map((g) => g.name),
+      genres: (raw.genres ?? []).flatMap((g) => (g.name ? [g.name] : [])),
       seasons: (raw.seasons ?? []).filter((s) => s.season_number > 0).map((s) => ({ number: s.season_number, name: s.name, episodeCount: s.episode_count })),
       cast: [
         ...(raw.credits?.cast ?? []).slice(0, 14).map((c) => ({ id: c.id, name: c.name, role: c.character, profilePath: c.profile_path })),

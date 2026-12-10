@@ -76,3 +76,24 @@ describe("tmdb.searchPage", () => {
     expect(new URL(urls[0]!).searchParams.get("page")).toBe("2");
   });
 });
+
+describe("genres and IMDb ids", () => {
+  it("items carry their genre ids", async () => {
+    const { module } = await withFetch({});
+    expect(module.items([{ id: 1, title: "A", genre_ids: [18, 80] }], "movie")[0].genreIDs).toEqual([18, 80]);
+  });
+
+  it("findByIMDb answers the title of that kind, or nothing", async () => {
+    const { tmdb, urls } = await withFetch({ movie_results: [], tv_results: [{ id: 57243, name: "Doctor Who", first_air_date: "2005-03-26", genre_ids: [10759] }] });
+    expect(await tmdb.findByIMDb("tt0436992", "tv")).toMatchObject({ tmdbID: 57243, kind: "tv", title: "Doctor Who", year: 2005, genreIDs: [10759] });
+    expect(urls[0]).toContain("/find/tt0436992");
+    expect(urls[0]).toContain("external_source=imdb_id");
+    expect(await tmdb.findByIMDb("tt0436992", "movie")).toBeUndefined();
+  });
+
+  it("item reads the details' genres", async () => {
+    const { tmdb, urls } = await withFetch({ id: 949, title: "Heat", release_date: "1995-12-15", genres: [{ id: 80, name: "Crime" }, { id: 18, name: "Drama" }] });
+    expect(await tmdb.item("movie", 949)).toMatchObject({ tmdbID: 949, title: "Heat", genreIDs: [80, 18] });
+    expect(urls[0]).toContain("/movie/949");
+  });
+});

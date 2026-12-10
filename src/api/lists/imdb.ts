@@ -29,21 +29,24 @@ export function parseIMDbRef(text: string | null | undefined): IMDbListRef | und
   return undefined;
 }
 
+/** One string per IMDb user or list: the watchlist query key, the watch history's and the ratings index's `user`. */
+export const imdbRefKey = (ref: IMDbListRef) => JSON.stringify(ref);
+
 export class IMDbPrivateError extends Error {
   constructor() {
     super("This IMDb list is private. Make it public on imdb.com to see it here.");
   }
 }
 
-const clean = (id: string) => id.replace(/[^a-z0-9.]/gi, "");
+export const cleanIMDbID = (id: string) => id.replace(/[^a-z0-9.]/gi, "");
 
-interface GraphResponse<T> { data?: T; errors?: { extensions?: { isRetryable?: boolean } }[] }
+export interface GraphResponse<T> { data?: T; errors?: { extensions?: { isRetryable?: boolean } }[] }
 interface Title { id: string; titleText?: { text?: string }; titleType?: { id?: string }; releaseYear?: { year?: number | null } }
 interface ListData {
   list?: { titleListItemSearch?: { total?: number; pageInfo?: { hasNextPage?: boolean; endCursor?: string }; edges?: { listItem?: Title }[] } } | null;
 }
 
-async function post<T>(query: string): Promise<GraphResponse<T>> {
+export async function imdbPost<T>(query: string): Promise<GraphResponse<T>> {
   const response = await fetch(PROXY, { method: "POST", headers, body: JSON.stringify({ query }) });
   if (!response.ok) throw new Error(`IMDb ${response.status}`);
   return response.json() as Promise<GraphResponse<T>>;
@@ -61,8 +64,8 @@ export function parseListPage(data: ListData): { titles: ListTitle[]; next?: str
   return { titles, next: search.pageInfo?.hasNextPage ? search.pageInfo.endCursor : undefined };
 }
 
-async function userID(profileID: string): Promise<string> {
-  const r = await post<{ userProfile?: { userId?: string } }>(`{ userProfile(input: {profileId: "${clean(profileID)}"}) { userId } }`);
+export async function imdbUserID(profileID: string): Promise<string> {
+  const r = await imdbPost<{ userProfile?: { userId?: string } }>(`{ userProfile(input: {profileId: "${cleanIMDbID(profileID)}"}) { userId } }`);
   const id = r.data?.userProfile?.userId;
   if (!id) throw new IMDbPrivateError();
   return id;
@@ -71,19 +74,19 @@ async function userID(profileID: string): Promise<string> {
 /** Every title on the list (up to `limit`), 250 a request. */
 export async function imdbListTitles(ref: IMDbListRef, limit = 1000): Promise<ListTitle[]> {
   const root = ref.type === "list"
-    ? `list(id: "${clean(ref.id)}")`
-    : `predefinedList(classType: WATCH_LIST, userId: "${clean(ref.type === "watchlist" ? ref.userID : await userID(ref.profileID))}")`;
+    ? `list(id: "${cleanIMDbID(ref.id)}")`
+    : `predefinedList(classType: WATCH_LIST, userId: "${cleanIMDbID(ref.type === "watchlist" ? ref.userID : await imdbUserID(ref.profileID))}")`;
   const titles: ListTitle[] = [];
   let cursor: string | undefined;
   do {
     const after = cursor ? `, after: "${cursor.replace(/"/g, "")}"` : "";
     const query = `{ list: ${root} { titleListItemSearch(first: 250${after}) { total pageInfo { hasNextPage endCursor } `
       + "edges { listItem: title { id titleText { text } titleType { id } releaseYear { year } } } } } }";
-    let r = await post<ListData>(query);
+    let r = await imdbPost<ListData>(query);
     // IMDb occasionally answers "try again": once more before giving up.
     if (!r.data?.list && r.errors?.some((e) => e.extensions?.isRetryable)) {
       await new Promise((done) => setTimeout(done, 1000));
-      r = await post<ListData>(query);
+      r = await imdbPost<ListData>(query);
     }
     const page = r.data && parseListPage(r.data);
     if (!page) throw new IMDbPrivateError();
