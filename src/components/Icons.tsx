@@ -12,6 +12,7 @@ function Icon({ size = 18, children, fill = "none", ...rest }: Props) {
   );
 }
 
+export const EyeIcon = (p: Props) => <Icon {...p}><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></Icon>;
 export const PlayIcon = (p: Props) => <Icon fill="currentColor" {...p}><path d="M7 4.5v15l12.5-7.5z" /></Icon>;
 export const PauseIcon = (p: Props) => <Icon fill="currentColor" {...p}><rect x="6" y="4.5" width="4" height="15" rx="1" /><rect x="14" y="4.5" width="4" height="15" rx="1" /></Icon>;
 export const PlusIcon = (p: Props) => <Icon {...p}><path d="M12 5v14M5 12h14" /></Icon>;

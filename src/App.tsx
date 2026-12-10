@@ -10,7 +10,6 @@ import { Browse, Home } from "./pages/Home";
 import { Library } from "./pages/Library";
 import { ListPage } from "./pages/ListPage";
 import { Person } from "./pages/Person";
-import { Surprise } from "./pages/Surprise";
 import { Search } from "./pages/Search";
 import { SignIn } from "./pages/SignIn";
 import { Title } from "./pages/Title";
@@ -26,6 +25,7 @@ const Player = lazy(() => import("./pages/Player").then((m) => ({ default: m.Pla
 const Settings = lazy(() => import("./pages/Settings").then((m) => ({ default: m.Settings })));
 // Who's watching? (and its editor) load when they show.
 const WhoIsWatching = lazy(() => import("./components/profiles/WhoIsWatching").then((m) => ({ default: m.WhoIsWatching })));
+const Surprise = lazy(() => import("./pages/Surprise").then((m) => ({ default: m.Surprise })));
 const Profiles = lazy(() => import("./pages/Profiles").then((m) => ({ default: m.Profiles })));
 // Files and Trash (never in a Kids profile) load when opened.
 const Files = lazy(() => import("./pages/Files").then((m) => ({ default: m.Files })));
@@ -78,7 +78,7 @@ function Routed() {
       <Route path="/profiles" element={<PinGate><Suspense fallback={<div className="page" />}><Profiles /></Suspense></PinGate>} />
       <Route path="/settings" element={<PinGate><Suspense fallback={<div className="page" />}><Settings /></Suspense></PinGate>} />
       <Route path="/person/:id" element={<Person />} />
-      <Route path="/surprise" element={<Surprise />} />
+      <Route path="/surprise" element={<Suspense fallback={<div className="page" />}><Surprise key="surprise" mode="surprise" /></Suspense>} />
       <Route path="/trash" element={<Suspense fallback={<div className="page" />}><Trash /></Suspense>} />
       <Route path="/list/:source/:id" element={<ListPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />

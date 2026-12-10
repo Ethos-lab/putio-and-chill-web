@@ -51,3 +51,12 @@ export function useWatched(): Watched {
     };
     }, [version, ratings, played, marks, libVersion]);
 }
+
+export const FIRST_ROLL_WAIT_MS = 3000;
+export const BLAST_WAIT_MS = 120_000;
+
+/** What counts as watched right now, from the stores themselves: after awaiting a load, React state may lag. */
+export function readWatched(): { watched: WatchedTitle[]; seen: Set<string> } {
+  const watched = watchHistory.titles(playedTitles(library), seenTitlesNotInLibrary(library));
+  return { watched, seen: surpriseSeen(watched, library.titleMarks(), allRatings()) };
+}

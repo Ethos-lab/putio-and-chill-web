@@ -4,10 +4,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import { discoverPage } from "../api/surprise";
 import { image, tmdb, type CatalogItem, type MediaKind } from "../api/tmdb";
 import { playPath, titlePath } from "../components/Cards";
-import { CheckIcon, DiceIcon, InfoIcon, PlayIcon, PlusIcon } from "../components/Icons";
+import { CheckIcon, DiceIcon, EyeIcon, InfoIcon, PlayIcon, PlusIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
 import { runtime } from "../lib/format";
-import { choose, initialSurprise, itemKey, moodByID, moods, roll, type SurpriseState } from "../lib/surprise";
+import { choose, initialSurprise, itemKey, moodByID, moods, refilter, roll, seenItKey, type SurpriseMode, type SurpriseState } from "../lib/surprise";
+import { library } from "../lib/library";
+import { FIRST_ROLL_WAIT_MS, readWatched, useWatched } from "../lib/watchHistory/useWatched";
+import { problemText, watchHistory } from "../lib/watchHistory/store";
 import { certifications } from "../lib/kids/certifications";
 import { itemRef } from "../lib/kids/kidsAccess";
 import { useLibrary, useMyList } from "../state/hooks";
@@ -15,10 +18,14 @@ import { useKids } from "../state/kids";
 import "../styles/surprise.css";
 
 const day = 24 * 60 * 60_000;
+// Read the store directly, so the roll callback doesn't depend on React state.
+const watchHistoryLoading = () => watchHistory.loading;
+const waitForHistory = (ms: number) => watchHistory.whenLoaded(ms);
 
 /** "Can't decide?": a big random pick for a mood. Shuffle with the dice, the Space key or a swipe left;
  * "Not feeling it?" offers other matches for the same mood. Like the iPhone's SurprisePage. */
-export function Surprise() {
+export function Surprise({ mode = "surprise" }: { mode?: SurpriseMode }) {
+  const blast = mode === "blast";
   // Kind and mood live in the URL, so Back from a title returns to the same mood.
   const [params, setParams] = useSearchParams();
   const kind: MediaKind = params.get("kind") === "tv" ? "tv" : "movie";
@@ -34,6 +41,13 @@ export function Surprise() {
   const kids = useKids();
   const kidsNow = useRef(kids);
   kidsNow.current = kids;
+  const history = useWatched();
+
+  const admit = useCallback(async (items: CatalogItem[]) => {
+    if (!kidsNow.current.active) return items;
+    await certifications.ensure(items.map(itemRef));
+    return kidsNow.current.visibleItems(items);
+  }, []);
 
   const shuffle = useCallback(async () => {
     // The newest roll wins when moods change faster than TMDB answers.
@@ -41,20 +55,20 @@ export function Surprise() {
     setStatus("rolling");
     setShuffles((n) => n + 1);
     try {
+      // Don't offer what was seen: a history read that's running gets up to 3 s (native).
+      if (watchHistoryLoading()) await waitForHistory(FIRST_ROLL_WAIT_MS);
+      if (mine !== ticket.current) return;
       const next = await roll(latest.current, (page) => queryClient.fetchQuery({
         queryKey: ["surprise", kind, mood.id, page], queryFn: () => discoverPage(kind, mood, page), staleTime: day,
-      }), undefined, async (items) => {
-        if (!kidsNow.current.active) return items;
-        await certifications.ensure(items.map(itemRef));
-        return kidsNow.current.visibleItems(items);
-      });
+      }), undefined, admit, readWatched().seen);
       if (mine !== ticket.current) return;
       setState(next);
       setStatus("ready");
     } catch {
-      if (mine === ticket.current) setStatus("error");
+      // Page 1 failed to load: native shows the empty state rather than a stuck spinner.
+      if (mine === ticket.current) { setState({ ...initialSurprise, empty: true }); setStatus("ready"); }
     }
-  }, [kind, mood, queryClient]);
+  }, [kind, mood, queryClient, admit]);
 
   // Rolls on arrival and whenever the kind or mood changes.
   useEffect(() => { void shuffle(); }, [shuffle]);
@@ -65,6 +79,13 @@ export function Surprise() {
   const alternatives = kids.visibleItems(state.alternatives);
   const stale = Boolean(state.pick && !shownPick) || alternatives.length !== state.alternatives.length;
   useEffect(() => { if (stale && status === "ready") void shuffle(); }, [stale, status, shuffle]);
+
+  // Seen it, the IMDb history arriving, a new rating: what's seen goes (native `refilter`). Never on Blast.
+  useEffect(() => {
+    if (status === "ready") setState((s) => refilter(s, history.seen));
+  }, [history.seen, status]);
+
+  const seenIt = (item: CatalogItem) => library.markTitleSeen(seenItKey(item), Date.now());
 
   // Space shuffles, unless it's typing or pressing a focused button or link.
   const shuffleRef = useRef(shuffle);
@@ -124,6 +145,7 @@ export function Surprise() {
               </button>
             ))}
           </div>
+          {!blast && history.problem && <p className="surprise-history-note">{problemText[history.problem]}</p>}
         </div>
 
         <div className="surprise-spacer" />
@@ -141,7 +163,7 @@ export function Surprise() {
               <p className="muted">Try another mood or switch between movies and series.</p>
             </div>
           ) : pick ? (
-            <Pick item={pick} moodLabel={`${mood.emoji} ${mood.title.toUpperCase()}`} shuffles={shuffles} rolling={rolling} onShuffle={() => void shuffle()} />
+            <Pick item={pick} moodLabel={`${mood.emoji} ${mood.title.toUpperCase()}`} onSeen={() => seenIt(pick)} blast={blast} />
           ) : (
             <p className="muted surprise-loading">Picking something…</p>
           )}
@@ -152,13 +174,26 @@ export function Surprise() {
             <h2 id="alts-heading" className="surprise-alts-title">Not feeling it?</h2>
             <div className="surprise-alts-row">
               {alternatives.map((alt) => (
-                <button key={itemKey(alt)} type="button" className="alt-card" onClick={() => setState((s) => choose(s, alt))}>
-                  <img src={image(alt.backdropPath, "w500")} alt="" loading="lazy" />
-                  <span className="alt-title">{alt.title}</span>
-                </button>
+                <div key={itemKey(alt)} className="alt-card-wrap">
+                  <button type="button" className="alt-card" onClick={() => setState((s) => choose(s, alt))}>
+                    <img src={image(alt.backdropPath, "w500")} alt="" loading="lazy" />
+                    <span className="alt-title">{alt.title}</span>
+                  </button>
+                  {!blast && (
+                    <button type="button" className="alt-seen" aria-label={`Seen it: ${alt.title}`} onClick={() => seenIt(alt)}>
+                      <EyeIcon size={15} />
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           </section>
+        )}
+        {status !== "error" && (
+          <button type="button" className="surprise-dice surprise-dice-corner" aria-label="Shuffle" aria-busy={rolling} aria-keyshortcuts="Space" onClick={() => void shuffle()}>
+            <span className="surprise-dice-face" style={{ transform: `rotate(${shuffles * 360}deg)` }}><DiceIcon size={26} /></span>
+            <span className="surprise-dice-label" aria-hidden="true">Shuffle</span>
+          </button>
         )}
         <p className="visually-hidden" aria-live="polite">{pick && !rolling ? `Tonight's pick: ${pick.title}` : ""}</p>
       </section>
@@ -179,7 +214,7 @@ function Backdrop({ item }: { item: CatalogItem }) {
   );
 }
 
-function Pick({ item, moodLabel, shuffles, rolling, onShuffle }: { item: CatalogItem; moodLabel: string; shuffles: number; rolling: boolean; onShuffle: () => void }) {
+function Pick({ item, moodLabel, onSeen, blast }: { item: CatalogItem; moodLabel: string; onSeen: () => void; blast: boolean }) {
   const lib = useLibrary();
   const myList = useMyList();
   // Same cache as the title page, so opening it after is instant.
@@ -216,13 +251,11 @@ function Pick({ item, moodLabel, shuffles, rolling, onShuffle }: { item: Catalog
           <button type="button" className="pill" aria-pressed={saved} onClick={() => myList.toggle(item)}>
             {saved ? <CheckIcon /> : <PlusIcon />}My List
           </button>
+          {!blast && (
+            <button type="button" className="pill" onClick={onSeen}><EyeIcon />Seen it</button>
+          )}
         </div>
       </div>
-      {/* Outside the keyed block, so it stays put and spins once per shuffle. */}
-      <button type="button" className="surprise-dice" aria-busy={rolling} aria-keyshortcuts="Space" onClick={onShuffle}>
-        <span className="surprise-dice-face" style={{ transform: `rotate(${shuffles * 360}deg)` }}><DiceIcon size={26} /></span>
-        <span className="surprise-dice-label">Shuffle</span>
-      </button>
     </div>
   );
 }
