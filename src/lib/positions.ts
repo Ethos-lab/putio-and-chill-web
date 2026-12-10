@@ -22,7 +22,7 @@ export const putioRead = (seconds: number, at: number, watchedAt?: number): Posi
 /** Another device's position (a profile file or a watch log play): the newer `at` wins, watchedAt the later. */
 export const otherDevicePosition = (seconds: number, at: number, watchedAt?: number): Position => ({ seconds, at, source: "otherDevice", watchedAt, pending: false });
 
-const latest = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
+export const latest = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
 
 export function mergePosition(current: Position | undefined, incoming: Position): Position {
   if (!current) return incoming;

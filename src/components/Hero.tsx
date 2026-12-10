@@ -67,7 +67,7 @@ function HeroActions({ item }: { item: CatalogItem }) {
   const started = lib.continueWatching().find((e) => e.match?.tmdbID === item.tmdbID && e.match.kind === item.kind);
   const earliest = [...files].sort((a, b) => ((a.match?.season ?? 0) - (b.match?.season ?? 0)) || ((a.match?.episode ?? 0) - (b.match?.episode ?? 0)))[0];
   // Played from its copy watched last (else put.io's, else the first library's).
-  const first = earliest?.match ? lib.bestCopy(lib.copies(earliest.match)) ?? earliest : earliest;
+  const first = earliest && lib.bestCopyOf(earliest);
   const playable = started ?? first;
   const saved = myList.has(item);
   const remaining = playable ? lib.remainingSeconds(playable) : undefined;

@@ -572,21 +572,40 @@ Part 3's player (`src/pages/Player.tsx`, lazy) gets a `PlaySource` for the entry
 
 - **One list.** `snapshot.entries` holds every entry.
   - The put.io walk replaces only put.io's (`source` absent). Today it replaces all of them.
+- **The writes are lazy.** `applySource`, `removeSource` and `noteSourceProgress` live in
+  `src/lib/mediaServers/librarySources.ts`, a lazy chunk (with `sourceKeys.ts`). Callers get them with
+  `const s = await library.sources()`. The first load keeps only what screens read: `isPutioEntry`, `sourceKeyOf`,
+  `bestCopy`, `bestCopyOf`, `playedOnlyOnServer`, `sourceStatus` and `clear({ keepSources })`.
 - **`applySource(key, read, deps)`** puts one source's read in place.
   - A complete read replaces that source's entries. An incomplete one merges, keeping entries it didn't see.
   - Matching:
     - Fix Match overrides (by file id) win.
     - A `known` match takes title, year and artwork from `tmdb.item(kind, id)` (part 4). Answers are cached in
-      `pc.matches.v1` under `id|movie|<id>` / `id|tv|<id>`.
+      `pc.matches.v1` under `id|movie|<id>` / `id|tv|<id>`. When that lookup fails, the item has no match until the
+      next read: it is never matched by name instead, as native's `knownOutcome`.
     - Anything else is matched by name, as put.io's files (`describeVideo` with the folder and grandparent).
   - It remembers every entry's `fileKey` in `sourceKeys`, then merges the read's progress (`noteSourceProgress`).
+    Every item of the read is merged: one without progress counts as `{ seconds: startFrom, played: false }`, as
+    native.
+  - Then `recordTitleMarks` runs, as after native's refresh.
   - `snapshot.sources[key] = { readAt, count, complete }`.
-- **`removeSource(key)`** drops that source's entries. Positions stay, as native.
+  - A read that ends after a sign-out, or after its source was removed, writes nothing.
+- **`removeSource(key)`** is native's `removeSource` (`dropState` and `dropStored`).
+  - It drops that source's entries and its `sources` status.
+  - For the source's file ids it also drops positions, watched marks, lengths, removed cards, `sourcePlayed`, Fix
+    Match file choices and subtitle choices.
+  - Title marks and the watch log stay. Other sources and put.io are untouched.
+  - Because watch state goes with it, it runs only when a server is really removed or hidden. It never runs because
+    the store hasn't loaded or a sign-in is missing.
 - **`noteSourceProgress(values, readAt, firstRead)`** is a port of native's:
   - the three branches (a position, played at 0, reset);
   - `source: "putio"` for the shared watch state;
   - main profile only.
-  - The "played only on the server" set lives in memory, as native's `sourcePlayed`.
+  - The "played only on the server" set is native's `sourcePlayed`. It is kept in the library snapshot
+    (`snapshot.sourcePlayed`), as native's cached library keeps it, and read back for the entries the library still
+    has.
+  - Such a file is watched (`isFileWatched`, through `playedOnlyOnServer`) but never brings an Up Next card. When its
+    title has no mark yet, `recordTitleMarks` marks it seen as of its last play here, else 0, as native.
 - **put.io-only.** These take only ids ≥ 0:
   - `positionCandidates`, `pendingPositions`, `confirmGone`, `noteMissing`, `heldIDs`;
   - the `pending` flag of an own save;
@@ -594,9 +613,12 @@ Part 3's player (`src/pages/Player.tsx`, lazy) gets a `PlaySource` for the entry
   - Make Room, which already reads put.io itself.
 - **`isPutioEntry(e)`** is `!e.source && e.id >= 0`.
 - **`bestCopy(copies)`** is the copy watched last (`lastWatchedCopy`). Failing that, put.io's first, then the order
-  the libraries are listed in. Title pages and Hero cards play it.
+  the libraries are listed in. Title pages and Hero cards play it, through `bestCopyOf(entry)` (the best copy of that
+  entry's movie or episode).
 - **`clear({ keepSources })`** runs at put.io sign-out with `keepSources: true`.
-  - It keeps media-server entries, and the positions, watched marks, removed cards and log entries of ids < 0.
+  - It keeps media-server entries, their `sources` status and `sourcePlayed`, and the positions, watched marks,
+    removed cards, log entries and Fix Match file choices of ids < 0. Titles are then marked again from the kept
+    watched files.
   - It drops everything else, as native's `resetToMainOrDefaults(withoutPutio:)`.
 - **"Recently Added to put.io"** (Home, Movies and TV) becomes "New in Your Library", as part 4 deferred it to here.
 

@@ -66,7 +66,7 @@ function TitleView({ detail }: { detail: TitleDetail }) {
   const upNext = card?.kind === "upNext" ? card.next : undefined;
   // The first movie or episode, played from its copy watched last (else put.io's, else the first library's).
   const first = [...files].sort(byEpisode)[0];
-  const firstFile = first?.match ? lib.bestCopy(lib.copies(first.match)) ?? first : first;
+  const firstFile = first && lib.bestCopyOf(first);
   const playable = started ?? upNext?.entry ?? firstFile;
   const remaining = playable ? lib.remainingSeconds(playable, (detail.runtimeMinutes ?? 0) * 60 || undefined) : undefined;
   const code = playable?.match?.season !== undefined ? `S${playable.match.season} E${playable.match.episode ?? ""}` : "";
