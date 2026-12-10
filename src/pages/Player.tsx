@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { defaultCaption, playPath, titlePath } from "../components/Cards";
 import { Back10, CloseIcon, Forward10, FullscreenIcon, InfoIcon, PauseIcon, PipIcon, PlayIcon, SubtitlesIcon } from "../components/Icons";
 import { AudioIcon, ChoiceMenu, SPEEDS, speedText } from "../components/player/ChoiceMenu";
+import { GoToTime } from "../components/player/GoToTime";
 import { creditsLength, nextUpCardState } from "../components/player/nextUp";
 import { NotAvailable } from "../components/NotAvailable";
 import { NextUpCard } from "../components/player/NextUpCard";
@@ -103,6 +104,9 @@ function PlayerScreen({ id }: { id: number }) {
   const [ended, setEnded] = useState(false);
   const [creditsDismissed, setCreditsDismissed] = useState(false);
   const [pip, setPip] = useState(false);
+  const [goToTime, setGoToTime] = useState(false);
+  const goToTimeRef = useRef(false);
+  goToTimeRef.current = goToTime;
   const pipRef = useRef(false);
   pipRef.current = pip;
 
@@ -355,6 +359,7 @@ function PlayerScreen({ id }: { id: number }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (goToTimeRef.current) return;
       if (e.target instanceof HTMLInputElement && e.target.type !== "range") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (menuRef.current) {
@@ -367,6 +372,7 @@ function PlayerScreen({ id }: { id: number }) {
         case "ArrowLeft": e.preventDefault(); skip(-10); break;
         case "ArrowRight": e.preventDefault(); skip(10); break;
         case "f": fullscreen(); break;
+        case "g": e.preventDefault(); setGoToTime(true); break;
         case "m": if (video.current) video.current.muted = !video.current.muted; break;
         case "<": chooseSpeed(SPEEDS[Math.max(0, SPEEDS.indexOf(rate) - 1)] ?? 1); break;
         case ">": chooseSpeed(SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(rate) + 1)] ?? 1); break;
@@ -387,6 +393,7 @@ function PlayerScreen({ id }: { id: number }) {
   return (
     <div className={chrome ? "player" : "player player-quiet"} ref={stage} onMouseMove={poke}
       onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest(".dialog-backdrop")) return;
         const swallow = swallowClick.current;
         swallowClick.current = false;
         if (!swallow && e.target === video.current) toggle();
@@ -484,11 +491,13 @@ function PlayerScreen({ id }: { id: number }) {
             onChange={(e) => { seekTo(Number(e.target.value)); setTime(Number(e.target.value)); }} />
         </div>
         <div className="player-times">
-          <span className="tabular">{clock(time)}</span>
-          <span className="shortcuts">Space play / pause · ← → 10 seconds · &lt; &gt; speed · F full screen · Esc close</span>
+          <button type="button" className="player-time-button tabular" aria-label="Go to Time (G)" onClick={() => setGoToTime(true)}>{clock(time)}</button>
+          <span className="shortcuts">Space play / pause · ← → 10 seconds · &lt; &gt; speed · G go to time · F full screen · Esc close</span>
           <span className="tabular">−{clock(remaining)}</span>
         </div>
       </div>
+
+      {goToTime && <GoToTime duration={duration} onGo={(s) => { seekTo(s); setTime(s); setGoToTime(false); poke(); }} onClose={() => { setGoToTime(false); poke(); }} />}
     </div>
   );
 }
