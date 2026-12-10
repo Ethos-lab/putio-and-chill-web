@@ -11,31 +11,61 @@ export class TimeoutError extends Error {
 }
 export interface Requester { fetch: typeof fetch; service: string; timeoutMs: number }
 
-export async function request(r: Requester, url: string, init: RequestInit = {}, signal?: AbortSignal): Promise<Response> {
-  const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), r.timeoutMs);
-  const onAbort = () => timeout.abort();
-  signal?.addEventListener("abort", onAbort, { once: true });
-  if (signal?.aborted) timeout.abort();
-  try {
-    const response = await r.fetch(url, { ...init, signal: timeout.signal, credentials: "omit" });
-    if (!response.ok) throw new HttpError(r.service, response.status);
-    return response;
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    if (timeout.signal.aborted) throw new TimeoutError(r.service);
-    throw new ReachError(r.service);
-  } finally {
+export class ParseError extends Error {
+  constructor(readonly service: string) { super(`${service}'s reply wasn't readable.`); this.name = "ParseError"; }
+}
+
+/** One request whose timeout stays armed until `finish()`, so it can cover reading the body. */
+async function send(r: Requester, url: string, init: RequestInit, signal?: AbortSignal) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), r.timeoutMs);
+  const callers = [signal, init.signal ?? undefined].filter((s): s is AbortSignal => s !== undefined);
+  const onAbort = () => abort.abort();
+  for (const s of callers) s.addEventListener("abort", onAbort, { once: true });
+  if (callers.some((s) => s.aborted)) abort.abort();
+  const finish = () => {
     clearTimeout(timer);
-    signal?.removeEventListener("abort", onAbort);
+    for (const s of callers) s.removeEventListener("abort", onAbort);
+  };
+  /** Maps a failure to our errors: nothing of the URL, headers or body reaches a message. */
+  const fail = (error: unknown): never => {
+    if (error instanceof HttpError || error instanceof ParseError) throw error;
+    if (callers.some((s) => s.aborted)) throw new DOMException("Aborted", "AbortError");
+    if (abort.signal.aborted) throw new TimeoutError(r.service);
+    throw new ReachError(r.service);
+  };
+  try {
+    const response = await r.fetch(url, { ...init, signal: abort.signal, credentials: "omit" });
+    if (!response.ok) throw new HttpError(r.service, response.status);
+    return { response, finish, fail };
+  } catch (error) {
+    finish();
+    return fail(error);
   }
 }
 
+export async function request(r: Requester, url: string, init: RequestInit = {}, signal?: AbortSignal): Promise<Response> {
+  const { response, finish } = await send(r, url, init, signal);
+  finish();
+  return response;
+}
+
 export async function requestJSON<T>(r: Requester, url: string, init: RequestInit = {}, signal?: AbortSignal): Promise<T> {
-  const response = await request(r, url, { ...init, headers: { Accept: "application/json", ...(init.headers as Record<string, string> | undefined) } }, signal);
-  const text = await response.text();
-  return (text ? JSON.parse(text) : {}) as T;
+  const headers = new Headers(init.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  const { response, finish, fail } = await send(r, url, { ...init, headers }, signal);
+  try {
+    const text = await response.text();
+    try {
+      return (text ? JSON.parse(text) : {}) as T;
+    } catch {
+      throw new ParseError(r.service);
+    }
+  } catch (error) {
+    return fail(error);
+  } finally {
+    finish();
+  }
 }
 
 /** fetch's option for Chromium's Local Network Access; ignored elsewhere. */

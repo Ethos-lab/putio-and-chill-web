@@ -29,4 +29,40 @@ describe("requests", () => {
     c.abort();
     expect((await p.catch((x) => x)).name).toBe("AbortError");
   });
+
+  it("an unreadable JSON body is a service-only error that never quotes the body", async () => {
+    const e = (await requestJSON(r(async () => new Response("not json secret-token")), "https://x").catch((x) => x)) as Error;
+    expect(e).toBeInstanceOf(Error);
+    expect(e.message).toContain("Jellyfin");
+    expect(e.message).toContain("wasn't readable");
+    expect(String(e.message)).not.toContain("secret-token");
+    expect(String(e)).not.toContain("secret-token");
+  });
+  it("the timeout covers reading the body", async () => {
+    const stalled: typeof fetch = async (_u, init) => {
+      const body = new ReadableStream({
+        start(c) { init?.signal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError"))); },
+      });
+      return new Response(body);
+    };
+    expect(await requestJSON(r(stalled, 20), "https://x").catch((x) => x)).toBeInstanceOf(TimeoutError);
+  });
+  it("a signal in init is kept and combined with the timeout", async () => {
+    const slow: typeof fetch = (_u, init) => new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    const c = new AbortController();
+    const p = request(r(slow, 1000), "https://x", { signal: c.signal });
+    c.abort();
+    expect((await p.catch((x) => x)).name).toBe("AbortError");
+    expect(await request(r(slow, 10), "https://x", { signal: new AbortController().signal }).catch((x) => x)).toBeInstanceOf(TimeoutError);
+  });
+  it("headers merge from a Headers object or an array, keeping Accept by default", async () => {
+    let seen: Headers | undefined;
+    const spy: typeof fetch = async (_u, init) => { seen = new Headers(init?.headers); return new Response("{}"); };
+    await requestJSON(r(spy), "https://x", { headers: new Headers({ "X-A": "1" }) });
+    expect(seen?.get("x-a")).toBe("1");
+    expect(seen?.get("accept")).toBe("application/json");
+    await requestJSON(r(spy), "https://x", { headers: [["X-B", "2"], ["accept", "text/plain"]] });
+    expect(seen?.get("x-b")).toBe("2");
+    expect(seen?.get("accept")).toBe("text/plain");
+  });
 });
