@@ -23,7 +23,7 @@ import { learnedLength, recordCreditsSample } from "../lib/player/creditsMemory"
 import { CreditsTracker } from "../lib/player/creditsTracker";
 import { browserIntroCache } from "../lib/player/introCache";
 import { IntroTracker } from "../lib/player/introTracker";
-import { nextIntroUI, SKIPPED_NOTICE_MS, theIntroLookup, type IntroUI } from "../lib/player/introUI";
+import { markChaptersKnown, nextIntroUI, SKIPPED_NOTICE_MS, theIntroLookup, type IntroUI } from "../lib/player/introUI";
 import { startLanded } from "../lib/player/startGate";
 import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
@@ -181,7 +181,9 @@ function PlayerScreen({ id }: { id: number }) {
     intro.start({ show: isEpisode ? showID : undefined, season, episode: episodeNumber, duration: entryRef.current?.duration });
     return () => intro.cancel();
   }, [intro, isEpisode, showID, season, episodeNumber]);
-  useEffect(() => { if (chaptersKnown) intro.chaptersKnown(); }, [intro, chaptersKnown, isEpisode, showID, season, episodeNumber]);
+  useEffect(() => {
+    if (chaptersKnown) markChaptersKnown(intro, video.current?.duration ?? NaN, marksRef.current);
+  }, [intro, chaptersKnown, isEpisode, showID, season, episodeNumber]);
   useEffect(() => () => window.clearTimeout(introNotice.current), []);
   const start = duration ? credits.resolve(duration, marks) : undefined;
   const watchedPoint = watchedFrom(start);
@@ -412,12 +414,13 @@ function PlayerScreen({ id }: { id: number }) {
     if (el.paused) void el.play(); else el.pause();
     poke();
   }, [poke]);
-  const seekTo = useCallback((seconds: number) => {
+  const seekTo = useCallback((seconds: number, quiet = false) => {
     const el = video.current;
     if (!el) return;
+    landed.current = true; // the viewer (or an intro skip) moved: the resume gate is open (native reportStartLanded)
     el.currentTime = Math.max(0, Math.min((el.duration || 0) - 1, seconds));
     setResumeNotice(false);
-    poke();
+    if (!quiet) poke();
   }, [poke]);
   const tickIntro = (el: HTMLVideoElement) => {
     intro.resolve(el.duration, marksRef.current);
@@ -425,10 +428,10 @@ function PlayerScreen({ id }: { id: number }) {
     landed.current = true;
     const action = intro.update(el.currentTime, settingsRef.current.skipIntros);
     if (action.type === "autoSkip") {
-      seekTo(action.to);
+      seekTo(action.to, true); // an automatic skip doesn't bring the controls up
       window.clearTimeout(introNotice.current);
       introNotice.current = window.setTimeout(() => setIntroUI((s) => (s === "skipped" ? null : s)), SKIPPED_NOTICE_MS);
-    }
+    } else if (action.type === "offer") window.clearTimeout(introNotice.current);
     setIntroUI((s) => nextIntroUI(s, action));
   };
   const skipIntro = useCallback(() => {
