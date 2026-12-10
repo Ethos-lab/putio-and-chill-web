@@ -1,19 +1,18 @@
 /** MDBList's pages (native MDBListViews): every list for a kind, a chart, and one list. Without a key, or when
  * MDBList refuses or is busy, they say so and offer Try Again. */
-import { Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { useHasMDBList, useMDBChart, useMDBListItems, useMDBLists } from "../api/lists/mdbQueries";
 import { CHARTS, chartCredit, chartTitle, type MDBItem } from "../api/mdblist";
 import type { MediaKind } from "../api/tmdb";
 import { PosterCard } from "../components/Cards";
 import { ChartCard, ListCard } from "../components/MDBRows";
 import { TopBar } from "../components/TopBar";
-import { isMDBChart, listDetail, listHeadingDetail, listsPageSections, rankChange } from "../lib/mdbLists";
+import { isMDBChart, listDetail, listHeadingDetail, listsPageSections } from "../lib/mdbLists";
 import { useKids } from "../state/kids";
-import { RankedCard, useInPutio } from "./Home";
+import { useInPutio } from "./Home";
 import { Heading, KIDS_AUTO_PAGES, MoreButton, Status } from "./ListPage";
 import "../styles/lists.css";
 
-const TOP_10 = "justwatch-streaming-charts";
 const kindOf = (value?: string): MediaKind | undefined => (value === "movie" || value === "tv" ? value : undefined);
 const ref = (t: MDBItem) => ({ tmdbID: t.item.tmdbID, kind: t.item.kind });
 
@@ -23,6 +22,14 @@ function Shell({ children }: { children: React.ReactNode }) {
       <TopBar back />
       <div className="page-body narrow">{children}</div>
     </div>
+  );
+}
+
+function NoKey() {
+  return (
+    <p className="muted lists-problem" role="status">
+      <Link to="/settings?page=services">Connect MDBList in Settings.</Link>
+    </p>
   );
 }
 
@@ -44,15 +51,19 @@ export function MDBListsPage() {
   return (
     <Shell>
       <Heading eyebrow="MDBLIST" title={kind === "tv" ? "TV Lists" : "Movie Lists"} />
-      <section className="lists-section">
-        <h2 className="lists-section-title">Charts</h2>
-        <div className="lists-cards">
-          {CHARTS.map((c) => <ListCard key={c} to={`/mdblist/chart/${kind}/${c}`} name={chartTitle[c]} detail="Chart · updated daily" />)}
-        </div>
-      </section>
-      {!hasKey || (lists.isError && !lists.data)
-        ? <Problem message="Couldn't load MDBList's lists." onRetry={() => void lists.refetch()} />
-        : <Status loading={lists.isPending} failed={false} empty={false} />}
+      {!hasKey ? <NoKey /> : (
+        <>
+          <section className="lists-section">
+            <h2 className="lists-section-title">Charts</h2>
+            <div className="lists-cards">
+              {CHARTS.map((c) => <ListCard key={c} to={`/mdblist/chart/${kind}/${c}`} name={chartTitle[c]} detail="Chart · updated daily" />)}
+            </div>
+          </section>
+          {lists.isError && !lists.data
+            ? <Problem message="Couldn't load MDBList's lists." onRetry={() => void lists.refetch()} />
+            : <Status loading={lists.isPending} failed={false} empty={false} />}
+        </>
+      )}
       {sections.map((s) => (
         <section key={s.title} className="lists-section">
           <h2 className="lists-section-title">{s.title}</h2>
@@ -76,19 +87,17 @@ export function MDBChartPage() {
   const all = query.data ?? [];
   const shown = kids.visible(all, ref);
   const checking = kids.checking(all, ref);
-  const failed = !hasKey || (query.isError && !query.data);
+  const failed = query.isError && !query.data;
   return (
     <Shell>
       <Heading eyebrow="MDBLIST CHART" title={chartTitle[chart]} note={`${kind === "tv" ? "Series" : "Movies"} · ${chartCredit(chart)}`} />
-      {failed
+      {!hasKey ? <NoKey /> : failed
         ? <Problem message="Couldn't load this chart." onRetry={() => void query.refetch()} />
         : <Status loading={query.isPending || (checking && !shown.length)} failed={false} empty={Boolean(query.data) && !shown.length} />}
       <div className="grid lists-grid">
-        {shown.map((t) => (chart === TOP_10 && t.rank !== undefined
-          ? <RankedCard key={`${t.item.kind}-${t.item.tmdbID}`} rank={t.rank} title={t.item.title} item={t.item} inPutio={inPutio(t.item)} change={rankChange(t.change)} />
-          : <ChartCard key={`${t.item.kind}-${t.item.tmdbID}`} t={t} inPutio={inPutio(t.item)} />))}
+        {shown.map((t) => <ChartCard key={`${t.item.kind}-${t.item.tmdbID}`} t={t} inPutio={inPutio(t.item)} showRank />)}
       </div>
-      <p className="lists-credit">{chartCredit(chart)}</p>
+      {hasKey && <p className="lists-credit">{chartCredit(chart)}</p>}
     </Shell>
   );
 }
@@ -108,12 +117,12 @@ export function MDBListPage() {
   const checking = kids.checking(all, ref);
   const complete = Boolean(items.data) && !items.hasNextPage;
   const pages = items.data?.pages.length ?? 0;
-  const failed = !hasKey || (items.isError && !items.data);
+  const failed = items.isError && !items.data;
   return (
     <Shell>
-      <Heading eyebrow="MDBLIST" title={info?.name ?? "MDBList"} note={listHeadingDetail(info, { active: kids.active, complete, shown: shown.length })} />
+      <Heading eyebrow="MDBLIST" title={info?.name ?? "MDBList"} note={listHeadingDetail(info, { active: kids.active, complete: complete && !checking, shown: shown.length })} />
       {info?.summary && <p className="muted lists-summary">{info.summary}</p>}
-      {failed
+      {!hasKey ? <NoKey /> : failed
         ? <Problem message="Couldn't load this list." onRetry={() => void items.refetch()} />
         : <Status loading={items.isPending || (checking && !shown.length)} failed={false} empty={false} />}
       {complete && all.length === 0 && <p className="muted" role="status">Nothing in this list yet.</p>}

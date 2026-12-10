@@ -16,13 +16,14 @@ const ref = (t: MDBItem) => ({ tmdbID: t.item.tmdbID, kind: t.item.kind });
 const TOP_10: MDBChart = "justwatch-streaming-charts";
 
 /** Other charts: a plain poster card with the movement badge (native). */
-export function ChartCard({ t, inPutio }: { t: MDBItem; inPutio: boolean }) {
+export function ChartCard({ t, inPutio, showRank = false }: { t: MDBItem; inPutio: boolean; showRank?: boolean }) {
   const change = rankChange(t.change);
   const label = t.rank !== undefined ? `Number ${t.rank}, ${t.item.title}${change ? `, ${change.label}` : ""}` : t.item.title;
   return (
     <Link to={titlePath(t.item)} className="card" title={t.item.title} aria-label={label}>
       <Poster path={t.item.posterPath} title={t.item.title}>
         {inPutio && <span className="badge-in-putio" role="img" aria-label="In put.io"><CheckIcon size={13} /></span>}
+        {showRank && t.rank !== undefined && <span className="rank-capsule" aria-hidden="true">{t.rank}</span>}
         {change && <span className={`rank-change rank-change-${change.tone}`} aria-hidden="true">{change.text}</span>}
       </Poster>
       <span className="card-caption">{t.item.title}</span>
