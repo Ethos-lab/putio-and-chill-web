@@ -84,14 +84,15 @@ export async function requestText(r: Requester, url: string, init: RequestInit =
   }
 }
 
-/** The body as UTF-8 text, at most `maxBytes` of it, read while the timeout and the caller's abort still run. A
- * `Content-Length` above the cap, or a body that runs past it, is a ParseError, and nothing more is read. */
-export async function requestCappedText(r: Requester, url: string, init: RequestInit, maxBytes: number, signal?: AbortSignal): Promise<string> {
+/** The body's bytes, at most `maxBytes` of them, read while the timeout and the caller's abort still run. A
+ * `Content-Length` above the cap, or a body that runs past it, is a ParseError, and nothing more is read. The caller
+ * decodes (a subtitle file may be in a legacy encoding). */
+export async function requestCappedBytes(r: Requester, url: string, init: RequestInit, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
   const { response, finish, fail } = await send(r, url, init, signal);
   const reader = response.body?.getReader();
   try {
     if (Number(response.headers.get("content-length")) > maxBytes) throw new ParseError(r.service);
-    if (!reader) return "";
+    if (!reader) return new Uint8Array();
     const chunks: Uint8Array[] = [];
     let total = 0;
     for (;;) {
@@ -104,7 +105,7 @@ export async function requestCappedText(r: Requester, url: string, init: Request
     const bytes = new Uint8Array(total);
     let at = 0;
     for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
-    return new TextDecoder().decode(bytes);
+    return bytes;
   } catch (error) {
     reader?.cancel().catch(() => {});
     return fail(error);

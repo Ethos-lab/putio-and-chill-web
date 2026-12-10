@@ -55,3 +55,58 @@ export function sidecarTags(subtitle: string, video: string): SidecarTags | unde
   return language === undefined ? { forced, sdh } : { language, forced, sdh };
 }
 export const sidecarsOf = (video: string, names: string[]) => names.filter((n) => sidecarTags(n, video) !== undefined);
+
+/** The legacy encodings subtitle files are still found in, in native's order (Windows Arabic/Persian, Cyrillic,
+ * Western): the first of the likeliest wins. */
+const LEGACY = ["windows-1256", "windows-1251", "windows-1252"] as const;
+
+const scriptOf = (c: string) =>
+  c < "\x80" || /\p{Script=Latin}/u.test(c) ? "latin"
+    : /\p{Script=Cyrillic}/u.test(c) ? "cyrillic"
+      : /\p{Script_Extensions=Arabic}/u.test(c) ? "arabic" : "other";
+
+/** How much a decoding reads like text. Each word with letters beyond ASCII counts for its length when its letters
+ * are of one script, cased like a word, and (for Latin) not mostly accented letters; else against. Mis-decoded text
+ * mixes scripts ("seًor", "Cafй"), mixes case ("ÑëÀì"), or turns a whole word into accented Latin ("Ïðèâåò"). C1
+ * controls count against. */
+function plausibility(text: string): number {
+  let score = 0;
+  for (const word of text.match(/[\p{L}\p{M}]+/gu) ?? []) {
+    if (/^[\x00-\x7f]+$/.test(word)) continue;
+    const letters = [...word];
+    const scripts = new Set(letters.map(scriptOf));
+    const accented = letters.filter((c) => c >= "\x80" && scriptOf(c) === "latin").length;
+    const mixedCase = /\p{Ll}\p{Lu}/u.test(word);
+    const odd = scripts.size > 1 || scripts.has("other") || mixedCase || (scripts.has("latin") && letters.length >= 2 && accented * 2 > letters.length);
+    score += odd ? -letters.length : letters.length;
+  }
+  return score - 2 * (text.match(/[\u0080-\u009f]/g)?.length ?? 0);
+}
+
+/** windows-1252's 0x80–0x9F (the rest is Latin-1), as WHATWG maps them. Decoded by hand: Node's TextDecoder reads
+ * "windows-1252" as Latin-1. */
+const CP1252_C1 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ";
+function decode1252(bytes: Uint8Array): string {
+  let text = "";
+  for (const b of bytes) text += b >= 0x80 && b < 0xa0 ? CP1252_C1[b - 0x80] : String.fromCharCode(b);
+  return text;
+}
+
+/** A subtitle file's bytes as text, as native's SubtitleText.decode: UTF-8 when they are (a BOM dropped); otherwise
+ * the likeliest of windows-1256, -1251 and -1252; Latin-1 as the last resort (it reads any bytes). */
+export function decodeSubtitleBytes(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch { /* not UTF-8 */ }
+  let best: { text: string; score: number } | undefined;
+  for (const encoding of LEGACY) {
+    let text: string;
+    try { text = encoding === "windows-1252" ? decode1252(bytes) : new TextDecoder(encoding, { fatal: true }).decode(bytes); } catch { continue; }
+    const score = plausibility(text);
+    if (!best || score > best.score) best = { text, score };
+  }
+  if (best) return best.text;
+  let latin1 = "";
+  for (const b of bytes) latin1 += String.fromCharCode(b);
+  return latin1;
+}

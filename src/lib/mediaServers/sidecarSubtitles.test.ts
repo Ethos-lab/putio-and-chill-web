@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sidecarsOf, sidecarTags } from "./sidecarSubtitles";
+import { decodeSubtitleBytes, sidecarsOf, sidecarTags } from "./sidecarSubtitles";
 
 const V = "Sintel (2010).mkv";
 describe("sidecar subtitles", () => {
@@ -20,5 +20,45 @@ describe("sidecar subtitles", () => {
     "%s isn't the video's", (name) => { expect(sidecarTags(name, V)).toBeUndefined(); });
   it("finds them among a folder's names, in order", () => {
     expect(sidecarsOf(V, ["Sintel (2010).mkv", "Sintel (2010).fr.srt", "x.srt", "Sintel (2010).srt"])).toEqual(["Sintel (2010).fr.srt", "Sintel (2010).srt"]);
+  });
+});
+
+/** windows-1252's 0x80–0x9F; the rest is Latin-1 (Node's TextDecoder reads "windows-1252" as Latin-1). */
+const CP1252_C1 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ";
+/** A string's bytes in a single-byte legacy encoding (the decoder's table, inverted). */
+function encode(text: string, encoding: string): Uint8Array {
+  const table = new Map<string, number>();
+  const decoder = new TextDecoder(encoding);
+  for (let b = 0; b < 256; b++) table.set(encoding === "windows-1252" ? (b >= 0x80 && b < 0xa0 ? CP1252_C1[b - 0x80]! : String.fromCharCode(b)) : decoder.decode(new Uint8Array([b])), b);
+  return new Uint8Array([...text].map((c) => { const b = table.get(c); if (b === undefined) throw new Error(`${c} isn't in ${encoding}`); return b; }));
+}
+const utf8Fails = (bytes: Uint8Array) => { try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); return false; } catch { return true; } };
+
+// Native's SubtitleText.decode cases (PlexMinorsTests): UTF-8, else the likeliest of windows-1256, -1251 and -1252,
+// else Latin-1.
+describe("subtitle text", () => {
+  const cue = "1\n00:00:01,000 --> 00:00:03,000\n";
+  it("Persian in windows-1256", () => {
+    const srt = `${cue}سلام، حال شما چطور است؟ اين يك زيرنويس فارسي است.\n`;
+    const bytes = encode(srt, "windows-1256");
+    expect(utf8Fails(bytes)).toBe(true);
+    expect(decodeSubtitleBytes(bytes)).toBe(srt);
+  });
+  it("Russian in windows-1251", () => {
+    const srt = `${cue}Привет, как дела? Это русские субтитры.\n`;
+    expect(decodeSubtitleBytes(encode(srt, "windows-1251"))).toBe(srt);
+  });
+  it("French and Spanish in windows-1252", () => {
+    for (const line of ["Café crème, déjà vu — à bientôt, señor!", "¿Qué tal? Él está aquí, mañana también.", "Ça été très drôle, n'est-ce pas ?"]) {
+      const srt = `${cue}${line}\n`;
+      expect(decodeSubtitleBytes(encode(srt, "windows-1252"))).toBe(srt);
+    }
+  });
+  it("UTF-8, with or without a BOM; empty", () => {
+    const srt = `${cue}سلام ☃ Café\n`;
+    const plain = new TextEncoder().encode(srt);
+    expect(decodeSubtitleBytes(plain)).toBe(srt);
+    expect(decodeSubtitleBytes(new Uint8Array([0xef, 0xbb, 0xbf, ...plain]))).toBe(srt);
+    expect(decodeSubtitleBytes(new Uint8Array())).toBe("");
   });
 });

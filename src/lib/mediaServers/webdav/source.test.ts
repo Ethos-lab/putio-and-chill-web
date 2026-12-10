@@ -198,6 +198,19 @@ describe("WebDAV source", () => {
     await expect(s.subtitleText(entry, "/etc/passwd")).rejects.toThrow();
     expect(await s.subtitles(await entryOf(s, "Flash Gordon S01E01.mp4"))).toEqual([]);
   });
+  it("a sidecar in windows-1251 reads as Cyrillic", async () => {
+    memoryLocalStorage();
+    const russian = "Привет, как дела?";
+    const table = new Map<string, number>();
+    const decoder = new TextDecoder("windows-1251");
+    for (let b = 0; b < 256; b++) table.set(decoder.decode(new Uint8Array([b])), b);
+    const bytes = new Uint8Array([...russian].map((c) => table.get(c)!));
+    const srv = fakeWebDAV();
+    const original = srv.fetch;
+    const s = new WebDAVSource({ server: open, fetch: async (i, init) => (String(i).endsWith(".srt") ? new Response(bytes) : original(i, init)), localNetwork: false });
+    const entry = await entryOf(s, "Sintel (2010).mp4");
+    expect(await s.subtitleText(entry, "/Movies/Sintel (2010)/Sintel (2010).en.srt")).toBe(russian);
+  });
   it("no server position, no reports; chapters read the file with the header", async () => {
     memoryLocalStorage();
     const srv = fakeWebDAV({ username: "alex", password: "pw" });

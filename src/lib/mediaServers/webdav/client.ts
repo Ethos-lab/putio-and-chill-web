@@ -2,7 +2,8 @@
  * to play, and small files (subtitles). A user name and password go only in each request's `Authorization: Basic`
  * header, never in a URL. */
 import type { ChapterAccess } from "../types";
-import { localNetworkInit, ParseError, requestCappedText, requestText, type Requester } from "../http";
+import { localNetworkInit, ParseError, requestCappedBytes, requestText, type Requester } from "../http";
+import { decodeSubtitleBytes } from "../sidecarSubtitles";
 
 export interface DAVEntry {
   /** Decoded, relative to the server address's own path, starting with "/", no trailing "/": "/Movies/Sintel (2010)". */
@@ -194,7 +195,10 @@ export class WebDAVClient {
   private readonly auth: string | undefined;
 
   constructor(private readonly p: { address: string; username?: string; password?: string; fetch: typeof fetch; localNetwork?: boolean }) {
-    const url = new URL(p.address);
+    // A fixed error for an address that isn't an http(s) URL: the platform's message may quote it, user:pass@ and all.
+    let url: URL;
+    try { url = new URL(p.address); } catch { throw new ParseError(SERVICE); }
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.host) throw new ParseError(SERVICE);
     const path = url.pathname.replace(/\/+$/, "");
     this.base = `${url.protocol}//${url.host}${path}`;
     this.basePath = decode(path);
@@ -233,10 +237,15 @@ export class WebDAVClient {
     return this.base + relative.split("/").map(encodeSegment).join("/");
   }
 
-  /** A small file's text (a subtitle next to a video), signed in like a listing. A file over `maxBytes` isn't read:
+  /** A small file's bytes (a subtitle next to a video), signed in like a listing. A file over `maxBytes` isn't read:
    * a bigger `Content-Length` stops it before the body, and a body that runs past the cap stops there. */
-  readText(path: string, maxBytes: number, signal?: AbortSignal): Promise<string> {
-    return requestCappedText(this.requester(READ_TIMEOUT_MS), this.fileURL(path), { ...this.init, headers: this.headers() }, maxBytes, signal);
+  readBytes(path: string, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
+    return requestCappedBytes(this.requester(READ_TIMEOUT_MS), this.fileURL(path), { ...this.init, headers: this.headers() }, maxBytes, signal);
+  }
+
+  /** `readBytes` as subtitle text: UTF-8, else the likeliest legacy encoding, as native's SubtitleText.decode. */
+  async readText(path: string, maxBytes: number, signal?: AbortSignal): Promise<string> {
+    return decodeSubtitleBytes(await this.readBytes(path, maxBytes, signal));
   }
 
   /** The file's URL and a fetch that adds the sign-in to this server's own addresses (other hosts get none), for

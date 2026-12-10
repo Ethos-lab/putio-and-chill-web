@@ -176,6 +176,18 @@ describe("WebDAV", () => {
     const small = new WebDAVClient({ address: "https://n", fetch: async () => new Response("x") });
     expect(await small.readText("/a.srt", 10)).toBe("x");
   });
+  it("a subtitle file in a legacy encoding is decoded as native does", async () => {
+    const c = new WebDAVClient({ address: "https://n", fetch: async () => new Response(new Uint8Array([0x43, 0x61, 0x66, 0xe9, 0x20, 0x63, 0x72, 0xe8, 0x6d, 0x65])) });
+    expect(await c.readText("/a.fr.srt", 100)).toBe("Café crème");
+    expect(await c.readBytes("/a.fr.srt", 100)).toHaveLength(10);
+  });
+  it("an address that isn't a URL is a ParseError that names nothing of it", () => {
+    let error: unknown;
+    try { new WebDAVClient({ address: "alex:SECRET-123@ nas", fetch: async () => new Response("") }); } catch (e) { error = e; }
+    expect(error).toBeInstanceOf(ParseError);
+    expect(String(error)).not.toContain("SECRET");
+    expect(String(error)).not.toContain("nas");
+  });
   it("a file is read signed in", async () => {
     const seen: Request[] = [];
     const c = new WebDAVClient({ address: "http://nas.local:8097", username: "u", password: "p", fetch: async (i, init) => { seen.push(new Request(i as string, init)); return new Response("1\n00:00:01,000 --> 00:00:02,000\nHi\n"); } });

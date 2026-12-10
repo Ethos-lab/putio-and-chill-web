@@ -2,7 +2,7 @@
  * file and folder name. The server keeps no watch state (positions stay in the library) and has no transcode. */
 import type { LibraryEntry } from "../../library";
 import { FOLDER_RULES, isVideoName, skipsFile, skipsFolder } from "../folderRules";
-import { isSubtitleName, sidecarTags } from "../sidecarSubtitles";
+import { decodeSubtitleBytes, isSubtitleName, sidecarTags } from "../sidecarSubtitles";
 import { sourceEntryIDs, webdavItemKey } from "../sourceID";
 import type { WebDAVServer } from "../store";
 import type { ChapterAccess, EntrySource, MediaSource, PlaybackReport, PlayStream, SourceItem, SourceLibrary, SourceProgress, SourceSubtitle } from "../types";
@@ -209,11 +209,12 @@ export class WebDAVSource implements MediaSource {
     });
   }
 
-  /** A sidecar's text, read signed in and capped at 5 MiB, as native. Only the entry's own sidecars are read. */
+  /** A sidecar's text, read signed in and capped at 5 MiB, decoded as native's SubtitleText.decode (UTF-8, else
+   * windows-1256, -1251 or -1252). Only the entry's own sidecars are read. */
   async subtitleText(entry: LibraryEntry, id: string): Promise<string> {
     const ref = this.ref(entry);
     if (!(ref.subtitles ?? []).includes(id)) throw new Error("No such subtitle.");
-    return this.client.readText(id, FOLDER_RULES.maxSubtitleBytes);
+    return decodeSubtitleBytes(await this.client.readBytes(id, FOLDER_RULES.maxSubtitleBytes));
   }
 
   /** The file for chapters, read with Basic. */
