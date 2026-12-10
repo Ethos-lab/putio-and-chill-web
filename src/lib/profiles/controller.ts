@@ -63,7 +63,8 @@ export function needsPicker(input: { profiles: readonly Profile[]; rememberedID?
 }
 
 /** Where the parent PIN stands (native `KidsPinState`). `notRead`: the main profile isn't here yet (nothing can be
- * checked or set); `notSet`: main has no PIN (only Forgot PIN? goes on); `set`: a PIN exists, readable or not. */
+ * checked or set); `notSet`: main has no PIN (no digits pass; one is made in an ordinary profile or another device);
+ * `set`: a PIN exists, readable or not. */
 export type KidsPinState = "notRead" | "notSet" | "set";
 
 /** A PIN typed on the pad. `noPin`: nothing to check it against (`kidsPinState` isn't `set`), never a way through. */
@@ -127,8 +128,6 @@ export class ProfileController {
   /** The parent PIN was entered (or a new one set) in this Kids profile: leaving it, managing profiles, Settings and
    * sign-out are open until `relockKids` or another Kids profile is applied. */
   private kidsPass = false;
-  /** Forgot PIN? with the same put.io account: one new PIN may be set from inside a Kids profile. */
-  private pinResetAllowed = false;
   /** Profiles gone for good (`Profiles.onForget`): never captured into or saved again, so none comes back. */
   private forgotten = new Set<string>();
   private listeners = new Set<() => void>();
@@ -872,15 +871,15 @@ export class ProfileController {
 
   /** Sets (or replaces) the parent PIN in the main profile and saves it; wrong tries start over, and a Kids profile in
    * use is open (the parent just proved who they are). False: not 4 digits, no main profile yet, or inside a Kids
-   * profile without the PIN or `forgotPinConfirmed`. */
+   * profile without the PIN. On the web a forgotten PIN is reset in the iPhone, iPad or Mac app (its Forgot PIN? asks
+   * for the put.io password); the new one arrives with the next read of put.io. */
   async setKidsPin(pin: string): Promise<boolean> {
     const now = this.clock();
-    if (!this.mainProfile() || (this.kidsLocked() && !this.pinResetAllowed)) return false;
+    if (!this.mainProfile() || this.kidsLocked()) return false;
     const record = await makePin(pin, roundMs(now));
     // Read again after the hashing: a read meanwhile may have changed main's copy.
     const main = this.mainProfile();
-    if (!record || !main || this.stopped() || (this.kidsLocked() && !this.pinResetAllowed)) return false;
-    this.pinResetAllowed = false;
+    if (!record || !main || this.stopped() || this.kidsLocked()) return false;
     this.kidsPass = true;
     const next = structuredClone(main);
     next.kidsPin = record;
@@ -947,18 +946,6 @@ export class ProfileController {
     return this.all().some((p) => p.id !== id && isKidsProfile(p));
   }
 
-  /** Wrong tries start over (a lock ends). */
-  clearPinAttempts(): void {
-    saveAttempts({ wrongInARow: 0 });
-  }
-
-  /** Forgot PIN? signed in with the same put.io account: the tries start over, and one new PIN may be set, also from
-   * inside a locked Kids profile (the only way to that there). */
-  forgotPinConfirmed(): void {
-    this.clearPinAttempts();
-    this.pinResetAllowed = true;
-  }
-
   /** A Kids profile is in use (or was, and isn't read yet) and the PIN wasn't entered: it can't be left, profiles can't
    * be added, changed or deleted, and the account can't be signed out of. */
   kidsLocked(): boolean {
@@ -972,7 +959,6 @@ export class ProfileController {
 
   private relock(): void {
     this.kidsPass = false;
-    this.pinResetAllowed = false;
   }
 
   private activeID(): string | undefined {

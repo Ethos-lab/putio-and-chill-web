@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PinCheck } from "../profiles/controller";
 import {
-  afterForgot, canForget, deleteDigit, keysEnabled, lockedText, pinNotice, pinTitle, startPin, tickLock, typeDigit, type PinActions, type PinEntry,
+  canForget, deleteDigit, FORGOT_PIN_HELP, keysEnabled, lockedText, pinNotice, pinTitle, startPin, tickLock, typeDigit, type PinActions,
+  type PinEntry,
 } from "./pinEntry";
 
 function actions(checks: PinCheck[] = [], options: { set?: boolean; problem?: string } = {}) {
@@ -138,37 +139,29 @@ describe("the PIN pad", () => {
     expect(await typeDigit(full, 1, a)).toBe(full);
   });
 
-  it("no PIN set: the keys are off while the current one is asked, and only Forgot PIN? goes on", () => {
+  it("no PIN set: the keys are off while the current one is asked, and the notice points to the apps", () => {
     const e = startPin("check");
     expect(keysEnabled(e, "notSet")).toBe(false);
-    expect(pinNotice(e, "notSet")).toBe("No PIN is set yet. Use Forgot PIN? to sign in to put.io and make one.");
-    expect(canForget(e, "notSet")).toBe(true);
+    expect(pinNotice(e, "notSet")).toBe("No PIN is set yet. Make one in Putio & Chill on an iPhone, iPad or Mac.");
+    expect(canForget(e)).toBe(true);
     // Making one needs no PIN first.
     expect(keysEnabled(startPin("create"), "notSet")).toBe(true);
     expect(pinNotice(startPin("create"), "notSet")).toBeUndefined();
   });
 
-  it("profiles not read yet: Forgot PIN? waits (nowhere to keep a new PIN); digits are checked and never pass", () => {
+  it("Forgot PIN? while the current PIN is asked (also before the profiles are read): it only explains", () => {
     const e = startPin("check");
-    expect(canForget(e, "notRead")).toBe(false);
+    expect(canForget(e)).toBe(true);
     expect(keysEnabled(e, "notRead")).toBe(true);
-    expect(canForget(e, "set")).toBe(true);
-    expect(canForget({ ...e, stage: { kind: "new" } }, "set")).toBe(false);
+    expect(canForget(startPin("check", 40))).toBe(true);
+    expect(canForget({ ...e, stage: { kind: "new" } })).toBe(false);
+    expect(canForget(startPin("create"))).toBe(false);
   });
 
-  it("afterForgot: the same account → a new PIN, no message, the lock gone", () => {
-    const e = { ...startPin("check", 40), digits: "12" };
-    const same = afterForgot(e, "same");
-    expect(same.stage).toEqual({ kind: "new" });
-    expect(same.message).toBeUndefined();
-    expect(same.lockedSeconds).toBeUndefined();
-    expect(same.digits).toBe("");
-    expect(pinTitle(same)).toBe("Create a PIN");
-  });
-
-  it("afterForgot: another account or put.io unreachable says so and stays", () => {
-    const e = startPin("check");
-    expect(afterForgot(e, "different")).toMatchObject({ stage: { kind: "current" }, message: "That's a different put.io account. Sign in with the one this app uses." });
-    expect(afterForgot(e, "couldNotCheck")).toMatchObject({ stage: { kind: "current" }, message: "Couldn't reach put.io. Try again." });
+  it("the Forgot PIN? text sends the parent to the apps, and never to a put.io sign-in here", () => {
+    expect(FORGOT_PIN_HELP).toBe(
+      "To reset the PIN, open Putio & Chill on an iPhone, iPad or Mac, go to Settings → Change PIN and choose Forgot PIN? there. The new PIN works here too once it syncs.",
+    );
+    expect(FORGOT_PIN_HELP).not.toMatch(/put\.io\/link/u);
   });
 });

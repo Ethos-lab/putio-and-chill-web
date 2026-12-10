@@ -3,7 +3,6 @@
  * runs the checks through `PinActions`. The digits typed are only held here until they're checked or set; never
  * logged. */
 import type { KidsPinState, PinCheck } from "../profiles/controller";
-import type { AccountCheck } from "./forgotPin";
 import { PIN_DIGITS } from "./kidsPin";
 
 export type PinPurpose = "check" | "create" | "change";
@@ -29,10 +28,12 @@ export interface PinActions {
 
 export const WRONG_PIN = "Wrong PIN. Try again.";
 export const PINS_DIFFER = "The PINs didn't match. Try again.";
-export const NO_PIN_YET = "No PIN is set yet. Use Forgot PIN? to sign in to put.io and make one.";
+export const NO_PIN_YET = "No PIN is set yet. Make one in Putio & Chill on an iPhone, iPad or Mac.";
 export const PIN_NOT_SAVED = "Couldn't save the PIN. Try again.";
-export const OTHER_ACCOUNT = "That's a different put.io account. Sign in with the one this app uses.";
-export const PUTIO_UNREACHABLE = "Couldn't reach put.io. Try again.";
+/** "Forgot PIN?" on the web only explains: the reset happens in the native app, whose Forgot PIN? asks for the put.io
+ * password. (A browser signed in to put.io would let a child approve a put.io/link code here.) */
+export const FORGOT_PIN_HELP =
+  "To reset the PIN, open Putio & Chill on an iPhone, iPad or Mac, go to Settings → Change PIN and choose Forgot PIN? there. The new PIN works here too once it syncs.";
 
 export const lockedText = (seconds: number): string => `Too many tries. Try again in ${seconds} seconds.`;
 
@@ -51,7 +52,7 @@ export function pinTitle(e: PinEntry): string {
 }
 
 /** The current PIN is asked but none is set (a Kids profile made on another device, or by an older build): no digits
- * are a way through, only "Forgot PIN?". */
+ * are a way through; one made elsewhere arrives with the next read of put.io. */
 export const needsPinFirst = (e: PinEntry, state: KidsPinState): boolean => e.stage.kind === "current" && state === "notSet";
 
 /** What shows under the dots: the wait or what went wrong, then why the keys are off. */
@@ -64,8 +65,8 @@ export function pinNotice(e: PinEntry, state: KidsPinState): string | undefined 
 export const keysEnabled = (e: PinEntry, state: KidsPinState): boolean =>
   e.lockedSeconds === undefined && !e.busy && !e.done && !needsPinFirst(e, state);
 
-/** "Forgot PIN?" while the current PIN is asked (also during a lock), once the main profile is here to keep a new one. */
-export const canForget = (e: PinEntry, state: KidsPinState): boolean => e.stage.kind === "current" && state !== "notRead";
+/** "Forgot PIN?" while the current PIN is asked (also during a lock): it explains where to reset it. */
+export const canForget = (e: PinEntry): boolean => e.stage.kind === "current";
 
 /** The lock's seconds left, as read again each second; undefined: it's over (or there's none). */
 export function tickLock(e: PinEntry, seconds: number | undefined): PinEntry {
@@ -115,21 +116,4 @@ export async function typeDigit(e: PinEntry, digit: number, actions: PinActions)
 export function deleteDigit(e: PinEntry): PinEntry {
   if (e.busy || e.digits === "") return e;
   return { ...e, digits: e.digits.slice(0, -1) };
-}
-
-/** What put.io said about the account "Forgot PIN?" signed in with. The same one: a new PIN, asked twice (the caller
- * has reset the tries, so a lock from before is over). */
-export function afterForgot(e: PinEntry, result: AccountCheck): PinEntry {
-  const base: PinEntry = { ...e, digits: "" };
-  delete base.message;
-  switch (result) {
-    case "same": {
-      delete base.lockedSeconds;
-      return { ...base, stage: { kind: "new" } };
-    }
-    case "different":
-      return { ...base, message: OTHER_ACCOUNT };
-    case "couldNotCheck":
-      return { ...base, message: PUTIO_UNREACHABLE };
-  }
 }

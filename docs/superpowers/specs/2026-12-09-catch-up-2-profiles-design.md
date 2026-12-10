@@ -62,8 +62,9 @@ whole years from the first of the birth month, recomputed each time. The main pr
 profile asks for a 4-digit PIN, twice; it is kept in the main profile's file as
 `kidsPin: {"salt", "hash", "at"}`, PBKDF2-HMAC-SHA256, 100,000 rounds, 16-byte salt, 32-byte hash, base64. The PIN is
 asked to leave a Kids profile, to open Settings and to manage profiles; not to switch into a Kids profile. Five wrong
-in a row lock the pad for 60 s (per device). "Forgot PIN?" signs in to put.io again; the same account may set a new
-PIN. The PIN can be changed in Settings, after the current one.
+in a row lock the pad for 60 s (per device). On native "Forgot PIN?" signs in to put.io again; the same account may set
+a new PIN. On the web it only points to the apps (changed after the final review, see section 4). The PIN can be
+changed in Settings, after the current one.
 
 **What a Kids profile sees.** Titles whose age rating allows the child's age, everywhere: rows, search, title pages
 (a link to another says "Not available in this profile"), people's credits, recommendations, Surprise Me, Continue
@@ -240,10 +241,11 @@ text, plus `savedAt`, `deleted`, `missingOnce`, `photoUnsent`), `pc.profile.acti
 ## 4. Things a browser does differently
 
 - **Forgot PIN**: native iOS opens put.io's sign-in in a private browser session so put.io asks for the password. A
-  web page can't force that. The web uses put.io's code sign-in, as on the sign-in page and on Apple TV: "go to
-  put.io/link and enter this code". The new token is only asked whose account it is, then dropped. Anyone who can
-  approve a code on a put.io account signed in somewhere (the same computer's browser included) can reset the PIN;
-  native accepted the same on Apple TV. A 4-digit PIN is a parental lock, not security against an adult.
+  web page can't force that. The first version used put.io's code sign-in (put.io/link), but the web's own sign-in
+  leaves the parent signed in to put.io in the same browser, so a child could approve the code. Changed after the
+  final review: the web's "Forgot PIN?" only explains that the PIN is reset in the iPhone, iPad or Mac app, and the
+  new PIN arrives with the next read of put.io (forced each time the tab comes back while the pad is open). A
+  household with no app clears the site's data and signs in again (documented, not shown on screen).
 - **Photos**: a file picker (`<input type="file" accept="image/*">`), centre-cropped to 512 × 512 on a canvas and
   saved as JPEG (quality 0.85, again at 0.7 if over 2 MB). Photos are kept in memory only and fetched again each
   page load.
@@ -270,8 +272,8 @@ text, plus `savedAt`, `deleted`, `missingOnce`, `photoUnsent`), `pc.profile.acti
 - A file that can't be read is neither dropped nor overwritten: kept as it is here, not sent.
 - A photo that can't be decoded: "Couldn't open that photo. Try another one."
 - PIN: wrong ("Wrong PIN. Try again."), lock ("Too many tries. Try again in 42 seconds."), no PIN to check against
-  ("No PIN is set yet. Use Forgot PIN? to sign in to put.io and make one."), mismatch when setting, a different
-  account in Forgot PIN, put.io unreachable. Without a readable PIN no digits pass; only Forgot PIN goes on.
+  ("No PIN is set yet. Make one in Putio & Chill on an iPhone, iPad or Mac."), mismatch when setting. Without a
+  readable PIN no digits pass; only a PIN set elsewhere goes on.
 - Rating lookups that fail are retried after 60 s; meanwhile the title stays hidden in a Kids profile.
 - Nothing on screen shows an HTTP code or a raw error; the token is never logged.
 
@@ -320,8 +322,7 @@ profile file are read, merged and written back untouched.
 - Age ratings move from part 4 into this part (Kids needs them); the badge shows for every profile.
 - Byte-compatible means byte-identical to native's plain encoder path; files native wrote while keeping unknown
   fields differ only in key order.
-- Forgot PIN uses put.io's code sign-in (put.io/link), not a password prompt; the weaker proof is accepted as on
-  Apple TV.
+- Forgot PIN on the web points to the iPhone, iPad or Mac app (no reset in the browser); see section 4.
 - Photos are supported (file picker, canvas crop), cached in memory only.
 - The 12 icons are new inline SVGs with native's names and gradients; no poster wall behind Who's watching?.
 - The browser is a "device": it asks Who's watching? the first time per account, then reopens the last profile, a

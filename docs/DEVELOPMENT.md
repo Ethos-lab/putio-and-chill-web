@@ -70,7 +70,7 @@ The app then talks to a pretend put.io in the page (`src/dev/fakePutio.ts`) and 
 still the real one (it is only read).
 
 - **Signed in already**, as the account `alex-fake`. Sign Out and the code sign-in work: a code counts as entered at
-  put.io/link after 6 seconds, which also lets you try Forgot PIN?.
+  put.io/link after 6 seconds.
 - **Profiles**: Alex (the main profile, popcorn), Sam (film) and Mia (a Kids profile, 8 years old, paw print). The
   Kids PIN is `1234`, made with the app's own PBKDF2 code.
 - **Library**: Movies with *Inside Out* and *Heat* (Heat is started in put.io, so Alex's Continue Watching has it)

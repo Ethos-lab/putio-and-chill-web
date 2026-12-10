@@ -90,7 +90,7 @@ same-origin proxy for the few services that don't allow that.
 |---|---|
 | `ageRating.ts`, `certifications.ts` | A title's age rating from TMDB for the browser's region (else the US), and the rating store: kept 30 days (no rating, 7), four lookups at a time, failed ones retried after 60 s |
 | `kidsFilter.ts`, `kidsAccess.ts` | The minimum age per rating and country; what a Kids profile may see (fails closed: unknown, unrated or not looked up is hidden) |
-| `kidsPin.ts`, `pinEntry.ts`, `forgotPin.ts` | The parent PIN (PBKDF2, tries and the 60 s lock), the PIN pad's states, and Forgot PIN? through put.io's code sign-in |
+| `kidsPin.ts`, `pinEntry.ts` | The parent PIN (PBKDF2, tries and the 60 s lock) and the PIN pad's states; Forgot PIN? on the web only points to the apps |
 
 ### `src/state`
 

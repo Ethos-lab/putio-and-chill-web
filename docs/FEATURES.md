@@ -90,13 +90,22 @@ lists what the web version leaves out.
   tries in a row lock the pad for a minute.
 - **Where it's asked**: inside a Kids profile, to open Settings or Who's watching? (the avatar in the top bar), to
   switch to another profile or manage profiles, and to sign out. Staying in the same Kids profile needs no PIN.
-- **Forgot PIN?**: the pad shows a code to enter at put.io/link. Once the account this app uses approves it, a new PIN
-  can be set. Another account gets "That's a different put.io account. Sign in with the one this app uses." When a
-  Kids profile exists but no PIN does (made on another device or by an older version), the pad says "No PIN is set
-  yet. Use Forgot PIN? to sign in to put.io and make one." and no digits get through.
-- **Forgot PIN? on the web**: the code is approved in a browser, so a browser that is already signed in to put.io
-  doesn't ask for the put.io password. (The iPhone, iPad and Mac apps always ask for it.) Sign out of put.io.com in
-  any browser a child uses.
+- **Forgot PIN?**: on the web it only explains: "To reset the PIN, open Putio & Chill on an iPhone, iPad or Mac, go
+  to Settings → Change PIN and choose Forgot PIN? there. The new PIN works here too once it syncs." The app's Forgot
+  PIN? asks for the put.io password, so a child can't use it. While the pad is open after Forgot PIN?, the web reads
+  put.io again each time the tab comes back, so the new PIN works at once. When a Kids profile exists but no PIN does
+  (made on another device or by an older version), the pad says "No PIN is set yet. Make one in Putio & Chill on an
+  iPhone, iPad or Mac." and no digits get through. A parent can also make one on the web from an ordinary profile:
+  changing a Kids profile's birth month or year, or making a profile a Kids profile, asks for one.
+- **Why the web doesn't reset the PIN itself**: a web page can't make put.io ask for the password. The web's own
+  sign-in uses put.io/link in a browser that is usually signed in to put.io already, so a child could approve such a
+  code and set a new PIN. The web points to the apps instead.
+- **A household with no iPhone, iPad or Mac**: clear this site's data in the browser (site settings → clear data),
+  then sign in to put.io again. Who's watching? asks again, and an ordinary profile can be picked. That gets the
+  browser out of the Kids profile; the PIN in put.io stays as it was. To make a new PIN without the apps, delete the
+  Kids profiles from an ordinary profile (deleting the last one resets the PIN) and add them again. The web lock is
+  weaker than the apps' for this reason: anyone who can clear the browser's data and sign in to put.io gets past it.
+  It is a parental lock, not security against someone who knows the put.io password.
 - **Change PIN**: Settings → Profiles, from an ordinary profile, when a PIN is set: the current PIN, then the new one
   twice.
 - **Deleting**: deleting the last Kids profile resets the PIN, and the next Kids profile asks for a new one. Deleting a

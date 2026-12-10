@@ -1,18 +1,15 @@
-/** The PIN pad (native `PinPadView`): four dots, the notice line, digits 0–9, Delete, "Forgot PIN?" (put.io's code
- * sign-in with the account this app uses) and Cancel. Keyboard digits and Backspace type too. `frame`: a full page
- * (the gates) or a dialog (Who's watching?, the editor, Change PIN). */
+/** The PIN pad (native `PinPadView`): four dots, the notice line, digits 0–9, Delete, "Forgot PIN?" and Cancel.
+ * Keyboard digits and Backspace type too. `frame`: a full page (the gates) or a dialog (Who's watching?, the editor,
+ * Change PIN). On the web "Forgot PIN?" only explains: the PIN is reset in the iPhone, iPad or Mac app, and the new one
+ * is read from put.io when this tab comes back. */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { pollDeviceCode, PutioClient, requestDeviceCode } from "../../api/putio";
-import { forgotPinSignIn } from "../../lib/kids/forgotPin";
 import { PIN_DIGITS } from "../../lib/kids/kidsPin";
 import {
-  afterForgot, canForget, deleteDigit, keysEnabled, pinNotice, pinTitle, startPin, tickLock, typeDigit, type PinActions, type PinEntry,
+  canForget, deleteDigit, FORGOT_PIN_HELP, keysEnabled, pinNotice, pinTitle, startPin, tickLock, typeDigit, type PinActions, type PinEntry,
   type PinPurpose,
 } from "../../lib/kids/pinEntry";
 import type { KidsPinState } from "../../lib/profiles/controller";
-import { PUTIO_APP_ID } from "../../lib/putioApp";
 import { useProfiles } from "../../state/profiles";
-import { useSession } from "../../state/session";
 import { Dialog } from "../files/Dialog";
 
 const KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
@@ -20,16 +17,15 @@ const KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 /** `onDone` runs once it's through (checked, or the new PIN set); Cancel only closes it. */
 export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpose; onDone: () => void; onCancel: () => void; frame: "page" | "dialog" }) {
   const { controller } = useProfiles();
-  const { putio } = useSession();
   const [entry, setEntry] = useState<PinEntry>(() => startPin(purpose, controller?.kidsPinLockedSeconds()));
   const current = useRef(entry);
   const show = useCallback((e: PinEntry) => { current.current = e; setEntry(e); }, []);
   /** A digit is being checked or set: further keys wait. */
   const working = useRef(false);
-  /** "Forgot PIN?" under way: the code once put.io gave one. */
-  const [forgot, setForgot] = useState<{ code?: string }>();
-  /** Stops the Forgot PIN? under way (Cancel, or the pad going). */
-  const forgotStop = useRef<AbortController>();
+  /** "Forgot PIN?" pressed: its explanation shows (until closed), and put.io is read whenever the tab comes back, so a
+   * PIN reset on a phone works here at once. */
+  const [forgot, setForgot] = useState(false);
+  const [waitingForReset, setWaitingForReset] = useState(false);
   const live = useRef(true);
   const done = useRef(onDone);
   done.current = onDone;
@@ -39,11 +35,19 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
 
   useEffect(() => {
     live.current = true;
-    return () => {
-      live.current = false;
-      forgotStop.current?.abort();
-    };
+    return () => { live.current = false; };
   }, []);
+
+  useEffect(() => {
+    if (!waitingForReset || !controller) return;
+    const read = () => { if (document.visibilityState !== "hidden") void controller.refresh({ force: true }); };
+    window.addEventListener("focus", read);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      window.removeEventListener("focus", read);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, [waitingForReset, controller]);
 
   // The lock's countdown, read again each second until it's over.
   const locked = entry.lockedSeconds !== undefined;
@@ -64,7 +68,7 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
 
   async function press(digit: number) {
     const before = current.current;
-    if (working.current || forgot || !keysEnabled(before, state)) return;
+    if (working.current || !keysEnabled(before, state)) return;
     working.current = true;
     try {
       // The 4th digit is checked or saved: the dots fill and the keys wait meanwhile.
@@ -79,37 +83,13 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
   }
 
   function erase() {
-    if (working.current || forgot) return;
+    if (working.current) return;
     show(deleteDigit(current.current));
   }
 
-  async function startForgot() {
-    if (forgot || !putio || !controller) return;
-    const stop = new AbortController();
-    forgotStop.current = stop;
-    setForgot({});
-    try {
-      const result = await forgotPinSignIn({
-        request: () => requestDeviceCode(PUTIO_APP_ID),
-        poll: pollDeviceCode,
-        // The new sign-in is only asked whose account it is, then dropped.
-        accountFor: (token) => new PutioClient(token).account(),
-        mine: () => putio.account(),
-        onCode: (code) => { if (live.current && forgotStop.current === stop) setForgot({ code }); },
-        signal: stop.signal,
-      });
-      if (!live.current || stop.signal.aborted) return;
-      // The same account: wrong tries start over (a lock ends), and a new PIN may be set.
-      if (result === "same") controller.forgotPinConfirmed();
-      show(afterForgot(current.current, result));
-    } catch {
-      // Cancelled: the pad stays as it was.
-    } finally {
-      if (live.current && forgotStop.current === stop) {
-        forgotStop.current = undefined;
-        setForgot(undefined);
-      }
-    }
+  function startForgot() {
+    setForgot(true);
+    setWaitingForReset(true);
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -128,7 +108,7 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
 
   const title = pinTitle(entry);
   const notice = pinNotice(entry, state);
-  const keysOn = keysEnabled(entry, state) && !forgot;
+  const keysOn = keysEnabled(entry, state);
   const pad: ReactNode = (
     <div ref={box} className="pin-pad" tabIndex={-1} data-autofocus onKeyDown={onKeyDown}>
       {frame === "page" && <h1 className="pin-title">{title}</h1>}
@@ -146,19 +126,12 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
       </div>
       {forgot ? (
         <div className="pin-forgot" role="status">
-          {forgot.code ? (
-            <p className="small">
-              To set a new PIN, sign in to put.io with the account this app uses: go to{" "}
-              <a href="https://put.io/link" target="_blank" rel="noreferrer">put.io/link</a> and enter <strong className="pin-code">{forgot.code}</strong>.
-            </p>
-          ) : (
-            <span className="profile-spinner pin-spinner" aria-hidden="true" />
-          )}
-          <button type="button" className="pill pill-small" onClick={() => forgotStop.current?.abort()}>Cancel</button>
+          <p className="small">{FORGOT_PIN_HELP}</p>
+          <button type="button" className="pill pill-small" onClick={() => setForgot(false)}>Done</button>
         </div>
       ) : (
-        canForget(entry, state) && putio && (
-          <button type="button" className="pin-forgot-button" disabled={entry.busy} onClick={() => void startForgot()}>Forgot PIN?</button>
+        canForget(entry) && (
+          <button type="button" className="pin-forgot-button" disabled={entry.busy} onClick={startForgot}>Forgot PIN?</button>
         )
       )}
       {frame === "page" && <button type="button" className="pill" disabled={entry.busy} onClick={onCancel}>Cancel</button>}

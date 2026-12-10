@@ -29,7 +29,7 @@ export const FAKE_PROFILE_IDS = {
 /** Where the fake's download links point. `.invalid` never resolves, so nothing leaves the browser. */
 const DOWNLOAD_HOST = "fake-putio.invalid";
 const STATE_KEY = "pc.fakePutio.v1";
-/** A code shown by sign-in and Forgot PIN? counts as entered at put.io/link after this long. */
+/** A code shown by sign-in counts as entered at put.io/link after this long. */
 const CODE_ENTERED_AFTER_MS = 6_000;
 
 type FakeFile = PutioFile & { id: number; parent_id: number };

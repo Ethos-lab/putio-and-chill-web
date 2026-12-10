@@ -68,7 +68,5 @@
 .pin-forgot-button:disabled { opacity: 0.5; cursor: default; }
 .pin-forgot { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 340px; text-align: center; }
 .pin-forgot p { margin: 0; }
-.pin-code { letter-spacing: 0.12em; }
-.pin-spinner { width: 28px; height: 28px; }
 .pin-dialog-actions { justify-content: center; margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .pin-key { transition: none; } }
