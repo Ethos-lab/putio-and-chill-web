@@ -152,9 +152,15 @@ export async function resolveTitles(titles: ListTitle[], concurrency = 6): Promi
 }
 
 export function uniqueItems(list: CatalogItem[]): CatalogItem[] {
+  return uniqueTitles(list, (i) => i);
+}
+
+/** Each title once, the first time it comes (TMDB pages can repeat one when popularity shifts between requests). */
+export function uniqueTitles<T>(list: readonly T[], title: (value: T) => { kind: MediaKind; tmdbID: number }): T[] {
   const seen = new Set<string>();
-  return list.filter((i) => {
-    const key = `${i.kind}-${i.tmdbID}`;
+  return list.filter((value) => {
+    const { kind, tmdbID } = title(value);
+    const key = `${kind}-${tmdbID}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

@@ -25,6 +25,7 @@ import { usePutio } from "../state/session";
 import { useEveryTransfer, useTransfers } from "../state/transfers";
 
 type Filter = "all" | "movie" | "tv" | "other";
+const entryRef = (e: LibraryEntry) => matchRef(e.match);
 
 export function Library() {
   const lib = useLibrary();
@@ -38,7 +39,8 @@ export function Library() {
   // A Kids profile: matched files of titles rated for the child's age only; no Files, transfers, Make Room or Fix
   // Match (Update stays).
   const kids = useKids();
-  const entries = kids.visible(lib.entries, (e) => matchRef(e.match));
+  const entries = kids.visible(lib.entries, entryRef);
+  const checking = kids.checking(lib.entries, entryRef);
   const saved = kids.visibleItems(myList.items);
 
   // One card per movie or show (a show's card opens it); unmatched videos play.
@@ -90,8 +92,10 @@ export function Library() {
               ))}
             </div>
           </div>
-          {!cards.length && !lib.isRefreshing && kids.checking(lib.entries, (e) => matchRef(e.match)) && <p className="muted" role="status">Loading…</p>}
-          {!cards.length && !lib.isRefreshing && !kids.checking(lib.entries, (e) => matchRef(e.match)) && <p className="muted">Nothing here yet. Get something from Home or Search and it shows up here.</p>}
+          {!cards.length && !lib.isRefreshing && checking && <p className="muted" role="status">Loading…</p>}
+          {!cards.length && !lib.isRefreshing && !checking && (
+            <p className="muted">{kids.active ? "Nothing here yet." : "Nothing here yet. Get something from Home or Search and it shows up here."}</p>
+          )}
           <div className="grid">
             {cards.map((g) => {
               const first = g[0];

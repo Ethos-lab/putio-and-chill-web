@@ -88,7 +88,7 @@ describe("CertificationStore", () => {
   it("doesn't retry a failed lookup before 60 s, and tells listeners when the time is up", async () => {
     const { store, clock, log } = harness({ fails: true });
     await store.ensure([up]);
-    expect(store.answer(up)).toEqual({ known: false });
+    expect(store.answer(up)).toEqual({ known: false, unavailable: true });
     await idle(log);
     expect(log.calls).toHaveLength(1);
     clock.now += 59_000;
@@ -123,7 +123,7 @@ describe("CertificationStore", () => {
   it("ensure ends for a failed lookup", async () => {
     const { store } = harness({ fails: true });
     await store.ensure([up]);
-    expect(store.answer(up)).toEqual({ known: false });
+    expect(store.answer(up)).toEqual({ known: false, unavailable: true });
   });
 
   it("answers a noted rating without a lookup", async () => {
@@ -157,7 +157,41 @@ describe("CertificationStore", () => {
   it("without a lookup nothing is looked up and ensure returns at once", async () => {
     const store = new CertificationStore({ kv: null });
     await store.ensure([up]);
+    expect(store.answer(up)).toEqual({ known: false, unavailable: true });
+  });
+
+  it("says a title is unavailable, not on its way, after a failure until the retry asks again", async () => {
+    const { store, clock, log } = harness({ fails: true });
     expect(store.answer(up)).toEqual({ known: false });
+    await idle(log);
+    expect(store.answer(up)).toEqual({ known: false, unavailable: true });
+    clock.now += RETRY_AFTER_MS + 1;
+    expect(store.answer(up)).toEqual({ known: false });
+  });
+
+  it("keeps one retry timer for every failed lookup, firing at each one's retry time", async () => {
+    vi.useFakeTimers();
+    const clock = { now: 0 };
+    const store = new CertificationStore({ lookup: () => Promise.reject(new Error("offline")), now: () => clock.now, kv: null });
+    const tick = async (ms: number) => { clock.now += ms; await vi.advanceTimersByTimeAsync(ms); };
+    store.answer({ tmdbID: 1, kind: "movie" });
+    await tick(0);
+    await tick(10_000);
+    store.answer({ tmdbID: 2, kind: "movie" });
+    await tick(0);
+    await tick(10_000);
+    store.answer({ tmdbID: 3, kind: "movie" });
+    await tick(0);
+    expect(vi.getTimerCount()).toBe(1);
+    const start = store.getVersion();
+    await tick(40_000);
+    expect(store.getVersion()).toBe(start + 1);
+    expect(vi.getTimerCount()).toBe(1);
+    await tick(10_000);
+    expect(store.getVersion()).toBe(start + 2);
+    await tick(10_000);
+    expect(store.getVersion()).toBe(start + 3);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("removing the lookup ends every waiter and drops what's queued", async () => {
@@ -169,7 +203,7 @@ describe("CertificationStore", () => {
     expect(log.calls).toHaveLength(MAX_LOOKUPS);
     store.configure(undefined);
     await waiting;
-    expect(store.answer(refs[5]!)).toEqual({ known: false });
+    expect(store.answer(refs[5]!)).toEqual({ known: false, unavailable: true });
     expect(log.calls).toHaveLength(MAX_LOOKUPS);
   });
 });

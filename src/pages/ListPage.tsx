@@ -3,12 +3,14 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { IMDbPrivateError } from "../api/lists/imdb";
 import { useChart, useIMDbWatchlist, useLatest, useRankedResolved, useResolved, useTmdbListPages } from "../api/lists/queries";
 import { localDay, shortDate, tmdbListSpec } from "../api/lists/tmdbLists";
+import { uniqueTitles } from "../api/lists/titles";
 import { charts } from "../api/lists/trakt";
 import type { CatalogItem, MediaKind } from "../api/tmdb";
 import { Poster, PosterCard, titlePath } from "../components/Cards";
 import { CheckIcon, ChevronRight } from "../components/Icons";
 import { NotAvailable } from "../components/NotAvailable";
 import { TopBar } from "../components/TopBar";
+import { itemRef } from "../lib/kids/kidsAccess";
 import { useSettings } from "../lib/settings";
 import { useMyList } from "../state/hooks";
 import { useKids } from "../state/kids";
@@ -117,18 +119,11 @@ function TmdbList({ id }: { id: string }) {
   const today = localDay(new Date());
   // Coming Soon and Premiering Soon: only what hasn't come out yet.
   const dated = (pages.data?.pages ?? []).flatMap((p) => p.dated).filter((d) => !spec.dated || (d.date ?? "") >= today);
-  // TMDB pages can repeat a title when popularity shifts between requests.
-  const seen = new Set<string>();
-  const unique = dated.filter((d) => {
-    const key = `${d.item.kind}-${d.item.tmdbID}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const unique = uniqueTitles(dated, (d) => d.item);
   const items = unique.map((d) => d.item);
   const dates = spec.dated ? new Map(unique.map((d) => [`${d.item.kind}-${d.item.tmdbID}`, d.date])) : undefined;
   // A Kids profile: "nothing here" and the next page wait for the ratings.
-  const checking = kids.checking(items, itemRefOf);
+  const checking = kids.checking(items, itemRef);
   const shown = kids.visibleItems(items);
   const loaded = pages.data?.pages.length ?? 0;
   return (
@@ -144,7 +139,6 @@ function TmdbList({ id }: { id: string }) {
 }
 
 const STEP = 40;
-const itemRefOf = (item: CatalogItem) => ({ tmdbID: item.tmdbID, kind: item.kind });
 
 /** IMDb Top 250 as a ranked list, like the iPhone app's chart page. */
 function ChartList({ id }: { id: string }) {
@@ -209,7 +203,7 @@ function LatestList({ kind }: { kind: MediaKind }) {
   const items = (resolved.data ?? []).filter((i) => i.kind === kind);
   const total = titles.data?.length ?? 0;
   const kids = useKids();
-  const checking = kids.checking(items, itemRefOf);
+  const checking = kids.checking(items, itemRef);
   const shown = kids.visibleItems(items);
   return (
     <>
@@ -262,7 +256,7 @@ function MyListList() {
   // A Kids profile: only titles rated for the child's age, counted as shown.
   const saved = kids.visibleItems(myList.items);
   const items = saved.filter((i) => filter === "all" || i.kind === filter);
-  const checking = kids.checking(myList.items, itemRefOf);
+  const checking = kids.checking(myList.items, itemRef);
   return (
     <>
       <Heading title="My List" note={checking && !saved.length ? undefined : `${saved.length} ${saved.length === 1 ? "title" : "titles"}`} />

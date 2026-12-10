@@ -4,12 +4,13 @@ import type { RatingAnswer, TitleRef } from "./certifications";
 import { itemRef, kidsAccess, kidsChecking, kidsVisible, matchRef } from "./kidsAccess";
 
 const us = (certification: string): AgeRating => ({ certification, country: "US" });
-/** 1 PG, 2 PG-13, 3 known without a rating, 4 not known yet, 5 NR. */
+/** 1 PG, 2 PG-13, 3 known without a rating, 4 not known yet, 5 NR, 6 can't be looked up (no lookup, or it failed). */
 const known: Record<number, RatingAnswer> = {
   1: { known: true, rating: us("PG") },
   2: { known: true, rating: us("PG-13") },
   3: { known: true },
   5: { known: true, rating: us("NR") },
+  6: { known: false, unavailable: true },
 };
 const answer = (ref: TitleRef): RatingAnswer => known[ref.tmdbID] ?? { known: false };
 const movie = (tmdbID: number): TitleRef => ({ tmdbID, kind: "movie" });
@@ -52,6 +53,15 @@ describe("kidsVisible and kidsChecking", () => {
     expect(kidsChecking([1, 2], () => undefined, 8, answer)).toBe(false);
     expect(kidsChecking([4], (id) => movie(id), undefined, answer)).toBe(false);
     expect(kidsChecking([], (id: number) => movie(id), 8, answer)).toBe(false);
+  });
+});
+
+describe("a rating that can't be looked up", () => {
+  it("is hidden rather than checking, so a list shows its empty text instead of loading forever", () => {
+    expect(kidsAccess(movie(6), 8, answer)).toBe("hidden");
+    expect(kidsVisible([6, 1], (id) => movie(id), 8, answer)).toEqual([1]);
+    expect(kidsChecking([6], (id) => movie(id), 8, answer)).toBe(false);
+    expect(kidsChecking([6, 4], (id) => movie(id), 8, answer)).toBe(true);
   });
 });
 

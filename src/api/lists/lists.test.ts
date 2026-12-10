@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isShowType, parseIMDbRef, parseListPage } from "./imdb";
 import { parseMyMoviz } from "./mymoviz";
-import { combine, decodeEntities, imdbIDIn, splitYear, type ListTitle } from "./titles";
+import { combine, decodeEntities, imdbIDIn, splitYear, uniqueTitles, type ListTitle } from "./titles";
 import { curatedFor, curatedQuery, dayLabel, groupByDay, shortDate, tmdbListSpec, upcomingOnly, yourShows, type UpcomingEpisode } from "./tmdbLists";
 import { parseBoxOffice, parseListItems, revenueText } from "./trakt";
 
@@ -162,5 +162,16 @@ describe("Coming Up", () => {
 
   it("lists put.io shows first, then My List, each once", () => {
     expect(yourShows([3, undefined, 1, 3], [1, 7])).toEqual([3, 1, 7]);
+  });
+});
+
+describe("uniqueTitles", () => {
+  it("keeps each title once, the first time, telling movies and shows apart", () => {
+    const dated = [
+      { item: { kind: "movie" as const, tmdbID: 1 }, date: "a" },
+      { item: { kind: "tv" as const, tmdbID: 1 }, date: "b" },
+      { item: { kind: "movie" as const, tmdbID: 1 }, date: "c" },
+    ];
+    expect(uniqueTitles(dated, (d) => d.item).map((d) => d.date)).toEqual(["a", "b"]);
   });
 });

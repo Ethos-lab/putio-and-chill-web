@@ -8,7 +8,9 @@ import { browserRegion, type AgeRating } from "./ageRating";
 
 /** A movie or show by its TMDB id: what a rating belongs to. */
 export interface TitleRef { tmdbID: number; kind: "movie" | "tv" }
-export type RatingAnswer = { known: true; rating?: AgeRating } | { known: false };
+/** `unavailable`: not known and no answer is on its way (no lookup to ask, or the last one failed and its retry time
+ * hasn't come): a Kids profile counts it as hidden rather than waiting for it. */
+export type RatingAnswer = { known: true; rating?: AgeRating } | { known: false; unavailable?: true };
 type Lookup = (ref: TitleRef) => Promise<AgeRating | undefined>;
 
 export const KNOWN_FOR_MS = 30 * 86_400_000, UNKNOWN_FOR_MS = 7 * 86_400_000, RETRY_AFTER_MS = 60_000, MAX_LOOKUPS = 4;
@@ -55,6 +57,9 @@ export class CertificationStore {
   private listeners = new Set<() => void>();
   private version = 0;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** One timer for every failed lookup's retry time: when (by `now`) each is due, and the timer for the earliest. */
+  private retryDue: number[] = [];
+  private retryTimer: { at: number; timer: ReturnType<typeof setTimeout> } | undefined;
   private lookup: Lookup | undefined;
   private readonly now: () => number;
   private readonly kv: KeyValue | null;
@@ -85,7 +90,7 @@ export class CertificationStore {
     const entry = this.entries.get(refKey(ref));
     if (!entry) {
       this.request(ref);
-      return { known: false };
+      return this.lookup && this.pending.has(refKey(ref)) ? { known: false } : { known: false, unavailable: true };
     }
     if (!this.isFresh(entry)) this.request(ref);
     return entry.rating ? { known: true, rating: entry.rating } : { known: true };
@@ -170,12 +175,28 @@ export class CertificationStore {
     } else {
       this.failedAt.set(key, this.now());
       // Pages that drew the title as unknown ask again once the retry time has passed.
-      setTimeout(() => this.changed(), RETRY_AFTER_MS);
+      this.retryDue.push(this.now() + RETRY_AFTER_MS);
+      this.scheduleRetry();
     }
     const waiting = this.waiters.get(key) ?? [];
     this.waiters.delete(key);
     for (const done of waiting) done();
     this.startLookups();
+  }
+
+  /** One timer, for the earliest retry time: it tells listeners, then waits for the next one due. */
+  private scheduleRetry(): void {
+    if (!this.retryDue.length) return;
+    const at = Math.min(...this.retryDue);
+    if (this.retryTimer && this.retryTimer.at <= at) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer.timer);
+    const timer = setTimeout(() => {
+      this.retryTimer = undefined;
+      this.retryDue = this.retryDue.filter((due) => due > at);
+      this.changed();
+      this.scheduleRetry();
+    }, Math.max(0, at - this.now()));
+    this.retryTimer = { at, timer };
   }
 
   private changed(): void {

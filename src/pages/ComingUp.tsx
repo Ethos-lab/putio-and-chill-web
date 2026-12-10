@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useBoxOffice, useNextEpisodes, useTmdbList } from "../api/lists/queries";
 import { groupByDay, localDay, shortDate, tmdbListID, upcomingOnly, yourShows, type DatedItem } from "../api/lists/tmdbLists";
 import { hasTrakt, revenueText } from "../api/lists/trakt";
-import { image } from "../api/tmdb";
+import { image, type CatalogItem } from "../api/tmdb";
 import { Poster, titlePath } from "../components/Cards";
 import { CheckIcon } from "../components/Icons";
 import { Shelf } from "../components/Shelf";
@@ -55,8 +55,14 @@ function Movies() {
   const cinemas = useTmdbList(tmdbListID.nowPlaying);
   const upcoming = useTmdbList(tmdbListID.upcomingMovies);
   const soon = upcomingOnly(upcoming.data?.dated ?? [], localDay(new Date()));
-  const loading = (hasTrakt && box.isLoading) || cinemas.isLoading || upcoming.isLoading;
-  const nothing = !loading && !box.data?.length && !cinemas.data?.items.length && !soon.length;
+  const shownCinemas = kids.visibleItems(cinemas.data?.items ?? []);
+  const shownSoon = kids.visible(soon, datedRef);
+  // A Kids profile: loading until the ratings are in; nothing shown means nothing rated for the child's age.
+  const checking = kids.checking(box.data ?? [], datedRef) || kids.checking(cinemas.data?.items ?? [], itemRef) || kids.checking(soon, datedRef);
+  const noneShown = !boxOffice.length && !shownCinemas.length && !shownSoon.length;
+  const loading = (hasTrakt && box.isLoading) || cinemas.isLoading || upcoming.isLoading || (checking && noneShown);
+  const nothing = !loading && noneShown;
+  const nothingLoaded = !box.data?.length && !cinemas.data?.items.length && !soon.length;
 
   return (
     <>
@@ -85,7 +91,7 @@ function Movies() {
       <CatalogShelf title="In Cinemas Now" items={cinemas.data?.items} seeAll={`/list/tmdb/${tmdbListID.nowPlaying}`} />
       <DatedShelf title="Coming Soon to Cinemas" items={soon} seeAll={`/list/tmdb/${tmdbListID.upcomingMovies}`} />
       {loading && <p className="muted" role="status">Loading…</p>}
-      {nothing && <p className="muted">Couldn't load what's in cinemas. Try again later.</p>}
+      {nothing && <p className="muted">{nothingLoaded ? "Couldn't load what's in cinemas. Try again later." : "Nothing here yet."}</p>}
     </>
   );
 }
@@ -104,7 +110,9 @@ function Shows() {
   const premieres = useTmdbList(tmdbListID.premieres);
   const returning = useTmdbList(tmdbListID.curated("tv", "returning"));
   const now = new Date();
-  const days = groupByDay(kids.visible(episodes.data ?? [], (e) => itemRef(e.show)), now);
+  const showRef = (e: { show: CatalogItem }) => itemRef(e.show);
+  const days = groupByDay(kids.visible(episodes.data ?? [], showRef), now);
+  const checking = kids.checking(episodes.data ?? [], showRef);
   const premiering = upcomingOnly(premieres.data?.dated ?? [], localDay(now), true);
 
   return (
@@ -114,8 +122,8 @@ function Shows() {
           <h2 id="your-episodes">Your Upcoming Episodes</h2>
           <span className="muted small">Shows in put.io and My List</span>
         </div>
-        {(episodes.isLoading || (!days.length && kids.checking(episodes.data ?? [], (e) => itemRef(e.show)))) && <p className="muted" role="status">Checking your shows…</p>}
-        {!episodes.isLoading && !days.length && !kids.checking(episodes.data ?? [], (e) => itemRef(e.show)) && (
+        {(episodes.isLoading || (!days.length && checking)) && <p className="muted" role="status">Checking your shows…</p>}
+        {!episodes.isLoading && !days.length && !checking && (
           <p className="muted">{ids.length ? "Nothing scheduled in the next 30 days for your shows." : "Add shows to My List or put.io to see their next episodes here."}</p>
         )}
         {days.map((d) => (

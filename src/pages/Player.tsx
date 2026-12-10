@@ -51,12 +51,16 @@ export function Player() {
   const id = Number(fileID);
   const kids = useKids();
   const lib = useLibrary();
-  // A Kids profile plays only a file whose title it may see (never an unmatched one), however it was opened.
-  if (kids.active) {
+  // A Kids profile plays only a file whose title it may see (never an unmatched one), however it was opened. Once a
+  // file is let through it stays so while this screen is open: a library update mid-play doesn't stop it.
+  const allowed = useRef<string>();
+  const pass = `${kids.age}:${id}`;
+  if (kids.active && allowed.current !== pass) {
     const entry = lib.entries.find((e) => e.id === id);
     const access = entry ? kids.access(matchRef(entry.match)) : lib.isRefreshing || !lib.updatedAt ? "checking" : "hidden";
     if (access === "hidden") return <NotAvailable />;
     if (access === "checking") return <div className="player" />;
+    allowed.current = pass;
   }
   return <PlayerScreen key={fileID} id={id} />;
 }
