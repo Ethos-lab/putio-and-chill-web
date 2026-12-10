@@ -15,7 +15,11 @@ export function useIMDbSync(): void {
   const queryClient = useQueryClient();
   useEffect(() => {
     // A Kids profile has no link (part 2 blanks it): nothing from IMDb.
-    if (!link) return;
+    if (!link) {
+      // The old profile's history must not linger in memory: the store (if it was ever loaded) is reconfigured to none.
+      void import("./watchHistory/store").then((m) => m.watchHistory.configure(null)).catch(() => {});
+      return;
+    }
     const run = () => { void import("./watchHistory/sync").then((m) => m.syncIMDb(link, false, queryClient)).catch(() => {}); };
     run();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") run(); }, SYNC_EVERY_MS);

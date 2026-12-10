@@ -28,9 +28,8 @@ export function useWatched(): Watched {
   const libVersion = useSyncExternalStore(library.subscribe, library.getVersion);
   const version = useSyncExternalStore(subscribeHistory, historyVersion);
   const ratings = useSyncExternalStore(subscribeRatings, allRatings);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Recomputed when the library changes (its version is the dependency; the library itself is a singleton).
   const played = useMemo(() => playedTitles(library), [libVersion]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const marks = useMemo(() => seenTitlesNotInLibrary(library), [libVersion]);
 
   useEffect(() => {
@@ -50,6 +49,5 @@ export function useWatched(): Watched {
       stats: watchHistory.stats,
       whenLoaded: (ms: number) => watchHistory.whenLoaded(ms),
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, ratings, played, marks, libVersion]);
+    }, [version, ratings, played, marks, libVersion]);
 }

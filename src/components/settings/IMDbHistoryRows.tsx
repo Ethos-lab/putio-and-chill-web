@@ -20,7 +20,7 @@ export function IMDbHistoryRows({ link }: { link: string }) {
       {w.stats.rated > 0 && <Row label="Rated"><span className="muted">{ratedText(w.stats)}</span></Row>}
       <Row label="Last synced"><span className="muted">{lastSyncedText({ loading: w.loading, loadedAt: w.loadedAt, failed: w.failed }, now)}</span></Row>
       <Row label="Sync Now">
-        <button type="button" className="pill pill-small" disabled={w.loading} onClick={() => void syncNow(link, queryClient)}>Sync Now</button>
+        <button type="button" className="pill pill-small" disabled={w.loading} onClick={() => void syncNow(link, queryClient).catch(() => {})}>Sync Now</button>
       </Row>
     </>
   );
