@@ -17,6 +17,7 @@ lists what the web version leaves out.
 - [Library, Files and Trash](#library-files-and-trash)
 - [Playback](#playback)
 - [Subtitles](#subtitles)
+- [Ratings](#ratings)
 - [Settings](#settings)
 - [Not in the web version](#not-in-the-web-version)
 
@@ -241,29 +242,68 @@ lists what the web version leaves out.
 
 - **Streaming**: put.io's HLS stream through hls.js (or the browser's own player where HLS is native, as in Safari).
 - **Controls**: scrubber, play/pause, ±10 s skip, speed, audio track, subtitles, Picture in Picture, full screen.
-- **Keyboard**: space or K play/pause, ← → skip 10 s, F full screen, M mute, < > speed, Esc closes.
+- **Keyboard**: space or K play/pause, ← → skip 10 s, F full screen, M mute, < > speed, G go to time, S skip intro
+  (while the button shows), Esc closes.
+- **Skip Intro**: a Skip Intro button, bottom right, from where the opening titles start until 2 seconds before they
+  end. It stays visible even when the controls have faded. The times come from the video's own chapters when it has
+  an intro chapter (read from put.io's original file with small Range requests, nothing is downloaded in full), and
+  otherwise from TheIntroDB, for TV episodes. Settings → Playback → **Skip intros automatically** skips them for you
+  once per play and shows "Intro skipped" for 3 seconds. A range that isn't plausible (under 5 s or over 300 s, or
+  past half the video) is ignored.
+- **Go to Time**: press G, or click the elapsed time, and type where to go: `5:30`, `1:05:30`, or a plain number for
+  minutes (`45`). A time past the end goes to the end; anything else says "Type a time like 1:05:30, or 45 for 45
+  minutes."
+- **Controls fade after 3 seconds**, playing or paused. Moving the mouse, a tap on a touch screen, hovering the
+  bottom bar and keyboard focus inside the controls bring them back or hold them, as does an open menu or Go to
+  Time. They stay up at the end of the video and on an error. A tap on the picture shows or hides them without
+  pausing.
+- **Other copies**: switching to another copy of the same movie or episode goes on from where the other copy was
+  left ("Resumed at 3:00 from another version · Start over"). put.io is read for every copy (2 s at most).
 - **Resume** where you left off, synced with put.io so it continues in the native app too.
 - **Next episode**: a Next Episode card near the end with a countdown and Watch Credits; optional auto-play when the
-  next episode is in put.io. The countdown waits while the video is paused.
+  next episode is in put.io. The countdown waits while the video is paused. The card appears where the credits
+  start: a credits chapter when the video has one, else a start learned for that show in this browser (from earlier
+  plays), else an estimate from the video's length.
+- **Watched** means the last 10% (at most the last 10 minutes) has been reached, or a credits chapter that starts
+  at 80% or later.
 - **Errors in plain words**: "put.io couldn't stream this video right now" or "This video can't play in the browser".
 
 ## Subtitles
 
 - One Subtitles menu with **put.io's tracks** and **OpenSubtitles** search (with your API key from Settings),
   matching this exact file first when possible.
-- **Timing**: show earlier or later in 0.5 s steps, remembered per file.
+- **Several languages, in order**: Settings → Subtitles → Subtitle Languages is a list. Subtitles turn on in the
+  first of these that a video has; Add Language, Move up, Move down and Remove change the list, and Off turns
+  automatic subtitles off.
+- **Grouped by language**: the menu lists each language once, with the tracks inside it grouped as In the File,
+  put.io, OpenSubtitles and Other, plus Search OpenSubtitles.
+- **Timing**: steps of −5 s, −1 s, −0.5 s, +0.5 s, +1 s and +5 s, with Reset and an "In sync" label, remembered per
+  file.
 - **Style**: size, background, color and typeface, drawn by the app so it applies to every subtitle; a live preview in
   Settings.
 - **Preferred language** from Settings is turned on automatically; your per-file choice (including Off) is remembered,
   and downloaded subtitles are cached so re-watching never spends another download.
+
+## Ratings
+
+- **How was it?**: when you finish a movie or an episode, a card asks how it was, from 1 to 10, once per title and
+  profile in this browser. Save keeps the rating, Not now skips it, and "You can turn this off in Settings." says
+  where the switch is. A held card waits for the next episode of the same show.
+- **In the profile**: ratings are kept in your profile (shared with the native app through put.io), not only in this
+  browser. Remove rating takes one back.
+- **Rate on IMDb** opens the title's IMDb page in a new tab, as a plain link (not shown in a Kids profile).
+- **Your rating** shows on the title page ("★ 8 Your rating") and on episode rows, and Rate…, Change Rating… in the
+  menus open the same card.
+- **Setting**: Settings → Playback → **Ask for a rating after watching**.
 
 ## Settings
 
 Settings is a hub of pages, as in the native app; the open page is in the address (`?page=…`). In a Kids profile,
 Settings asks for the PIN first.
 
-- **Playback**: auto-play when ready, auto-play next episode, audio language.
-- **Subtitles**: language, style with a preview, OpenSubtitles API key.
+- **Playback**: auto-play when ready, auto-play next episode, audio language, Skip intros automatically, Ask for a
+  rating after watching.
+- **Subtitles**: Subtitle Languages (in order), style with a preview, OpenSubtitles API key.
 - **IMDb**: the profile's IMDb watchlist link ("Each profile connects its own IMDb.").
 - **Profiles**: the profile in use (Switch profile), Manage Profiles, and Change PIN when a PIN is set.
 - **Smart Get**: one-tap Get, quality, max size, the quality Versions shows first, Make Room, and **Keep one
@@ -273,12 +313,12 @@ Settings asks for the PIN first.
 - **Library**: update automatically, how often (never more often than every 5 minutes), Update Now, last updated.
 - **put.io Folders**: Movies and TV folders picked by browsing put.io, season folders, or the defaults.
 - **Connected Services**: what the app uses (TMDB, OpenSubtitles) and whether each is connected.
-- **About**.
+- **About**: version and credits, including "Intro times: TheIntroDB (theintrodb.org), community data, used read-only."
 
 ## Not in the web version
 
 Things a browser can't do, or that only make sense on a device, stay in the
-[native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): offline downloads, Siri, Spotlight, widgets,
-Live Activities, Control Center, Top Shelf, Ask Chill, episode alerts for followed shows, MDBList ratings, Organize
+[native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): AirPlay, the Apple TV app, iPhone Duo,
+offline downloads, Siri, Spotlight, widgets, Live Activities, Control Center, Top Shelf, Ask Chill, episode alerts for followed shows, MDBList ratings, Organize
 library and Clean Up, and settings shared through iCloud Keychain. Here, personal settings travel with the profile
 through put.io, and the rest stay in this browser.

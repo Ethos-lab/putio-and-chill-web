@@ -29,6 +29,7 @@
 | `VITE_FAKE_PUTIO=1 npm run dev` | The same with a pretend put.io, on port 5174 (see [Fake put.io](#fake-putio)) |
 | `npm test` | Vitest: parser, matcher, library index, Smart Get, search-source engine, lists, subtitles, file logic, folder merge, proxy, profiles, Kids |
 | `npm run typecheck` | `tsc -b`, strict |
+| `npm run fake:media` | Makes a 7-minute test video in `.fake-media/` (needs ffmpeg) for the fake put.io's Bluey (see [Fake put.io](#fake-putio)) |
 | `npm run check:names` | Fails if a search site's name or host is in `dist/` or `functions/` (run it after `npm run build`) |
 | `npm run build` | Typecheck, then a static site in `dist/` |
 | `npm run preview` | Serves `dist/` locally (without the proxy; see below) |
@@ -57,6 +58,34 @@ Use the fake put.io for anything that touches profiles, Kids or the PIN. Opening
 account starts the profile code, and that can write to put.io: an account with no profiles gets its first main
 profile made from this browser's history and uploaded, and a picked profile is saved whenever something changes.
 
+### The player checklist
+
+Run `npm run fake:media` once, then `VITE_FAKE_PUTIO=1 npm run dev`, open `http://localhost:5174` and pick Alex. Never
+play a video on a real account: playing saves positions to put.io.
+
+1. **Carry.** Bluey, play the 1080p copy: "Resumed at 3:00 from another version · Start over".
+2. **Chapter intro.** Start over. At 0:20 Skip Intro shows, bottom right, even after the controls fade; it goes at
+   0:48. Pressing it (or S) jumps to 0:50. The Network panel shows no request to api.theintrodb.org.
+3. **Auto skip.** Settings → Playback → Skip intros automatically on. Play `/play/<1080p id>?from=0`: at 0:20 it
+   skips to 0:50 and "Intro skipped" shows for 3 s. With `?from=30` nothing happens until the seek lands, then it
+   skips once.
+4. **Fade.** Paused, the controls fade after 3 s and a mouse move brings them back. Hovering the bottom bar, focus
+   inside the controls and an open subtitles menu each keep them.
+5. **Touch.** In DevTools device mode, a tap on the picture shows or hides the controls and doesn't pause.
+6. **Go to Time.** G opens it; `5:30` goes to 5:30; `abc` shows the hint; `99` goes to 6:59; Esc closes it;
+   clicking the elapsed time opens it.
+7. **Subtitles.** Settings → Subtitles: add French, then English, move English up (the index reads "English + 1
+   more"). Playing Bluey turns English on. The menu lists English (In the File, put.io), French, German and Other,
+   with −5 … +5 s, Reset and "In sync".
+8. **Credits and watched.** Go to Time 6:25 and close: the episode shows as watched.
+9. **Rating.** The title page shows "How was it?" with "Bluey · S1 E1", ten choices and Save disabled until one is
+   picked, Not now and the footer (Rate on IMDb with a TMDB key). Save 8: the row shows "★ 8". Play and close past
+   6:20 again: nothing is asked. ⋯ → Change Rating… opens the card with Cancel and Remove rating. Settings →
+   Playback lists Ask for a rating after watching.
+10. **Errors.** Play Heat: it fails and the controls stay up with the error.
+11. **Console.** No errors apart from Heat's stream failure.
+12. **Kids.** Switch to Mia (PIN 1234), finish Bluey, close: the card shows without Rate on IMDb.
+
 With a real account, only look. Don't pick, add, edit or delete a profile, don't set or change a PIN, and never press
 Get. A TMDB token is needed to see anything at all.
 
@@ -74,7 +103,19 @@ still the real one (it is only read).
 - **Profiles**: Alex (the main profile, popcorn), Sam (film) and Mia (a Kids profile, 8 years old, paw print). The
   Kids PIN is `1234`, made with the app's own PBKDF2 code.
 - **Library**: Movies with *Inside Out* and *Heat* (Heat is started in put.io, so Alex's Continue Watching has it)
-  and TV Series with one *Bluey* episode. Nothing plays: there is no stream behind them.
+  and TV Series with *Bluey* S01E01 in two copies: 1080p and 720p. The 720p copy is started in put.io at 3:00, so
+  playing the 1080p one says "Resumed at 3:00 from another version".
+- **A playable Bluey**: `npm run fake:media` (needs ffmpeg; about 12 MB, git-ignored in `.fake-media/`) makes a
+  7-minute test pattern with a clock and a tone as HLS, served only by the dev server at `/fake-media/`. Without it
+  Bluey fails to play like the other videos.
+- **Synthetic chapters**: Bluey's original file answers Range requests with a small header made on demand: Intro
+  0:20–0:50, Part 1, Part 2 and Credits from 6:20 (to 7:00). Skip Intro, the credits start and the watched point
+  all find these without asking anyone.
+- **Fake subtitle tracks**: Bluey lists five: English and French inside the file, English SDH from OpenSubtitles,
+  German from a folder and an untitled track. Each answers a cue that names its key, so you can tell which is on.
+- **Other fake videos fail on purpose**: *Heat* and *Inside Out* have no stream, so the player shows its error.
+- **TheIntroDB** is still asked for real (read-only and public) when an episode has no intro chapter. Bluey has one,
+  so it never asks.
 - **Get** answers that the fake doesn't download anything, and search sources aren't read.
 - **Its own port** (5174), so its browser storage never mixes with a real sign-in on 5173. On an address that holds a
   real put.io sign-in it refuses to start and says so.

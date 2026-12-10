@@ -71,6 +71,19 @@ same-origin proxy for the few services that don't allow that.
 | `storage.ts` | Typed localStorage wrappers that never throw; the storage keys |
 | `format.ts`, `surprise.ts` | Formatting helpers; Surprise Me moods and thresholds |
 
+### `src/lib/player`
+
+| File | Role |
+|---|---|
+| `timeEntry.ts` | Typed times for Go to Time (`5:30`, `1:05:30`, minutes) and its hint |
+| `controlsFade.ts` | The 3 s fade of the controls, and what holds them |
+| `startGate.ts` | Whether the resume seek has landed (intro skipping waits for it) |
+| `chapters/` | Chapters from put.io's original file by Range reads: `rangeReader.ts` (capped, 206 only), `ebml.ts` and `mkv.ts` (Matroska), `mp4.ts` (`chpl`), `cache.ts` (200 files), `index.ts`; `sampleFiles.ts` builds tiny files for tests and the fake put.io |
+| `markers.ts`, `fold.ts` | The chapter, intro range and marker-source types; name folding shared by intro and credits |
+| `intro.ts`, `introCache.ts`, `introTracker.ts`, `introUI.ts` | The intro range (a chapter, else TheIntroDB through `api/theIntroDB.ts`), its cache, one play's offer and auto skip, and the wiring the player uses |
+| `credits.ts`, `creditsMemory.ts`, `creditsTracker.ts` | Where credits start (chapter, learned per show, estimate), the learned lengths, one play's state and the lesson it teaches |
+| `ratingAsk.ts` | When "How was it?" is asked: reached watched, what a close asks or holds |
+
 ### `src/lib/profiles`
 
 | File | Role |
@@ -100,6 +113,7 @@ same-origin proxy for the few services that don't allow that.
   whether Who's watching? must show, and the triggers that save and read (a timer, the tab hiding or coming back, the
   player closing).
 - `kids.tsx`: `useKids()`, the Kids profile's age (or none), and the filtering of lists through the rating store.
+- `ratingPrompt.ts`: the pending "How was it?", set when a player closes, held across Next Episode.
 - `hooks.tsx`: account, library, transfers, My List, toasts, and the old-folder merge.
 - `continueWatching.ts`: Continue Watching's cards, with Up Next worked out from TMDB's seasons.
 - `oldFolderMerge.ts`: runs the merge once per put.io account, remembering where it stopped.
@@ -109,7 +123,8 @@ same-origin proxy for the few services that don't allow that.
 - `pages/`: one file per route (see `App.tsx`). `Home.tsx` also holds `Browse`, the Movies and TV pages. The player is
   lazy-loaded so hls.js is only fetched when something plays.
 - `components/`: `Hero`, `Shelf` and `Cards` (every row on every page), `GetAndWatch` (the Get & Watch hook and the
-  Versions dialog), `TopBar`, `player/` (subtitle menu and overlay, audio/speed menus, Next Up card),
+  Versions dialog), `TopBar`, `player/` (subtitle menu and overlay, audio/speed menus, Next Up card, Skip Intro, Go to Time),
+  `RatingHost` and `RatingCard` (the "How was it?" card, shown outside the player; the card loads on demand),
   `files/` (dialogs, menus, folder picker, the pure list logic), `settings/` (the pages, controls, subtitle style
   editor, folder picker), `profiles/` (Who's watching?, the avatar and icons, the profile editor, the PIN pad and the
   gate in front of Settings and `/profiles`), `AgeBadge` and `NotAvailable` (a Kids profile's "Not available in this
@@ -176,6 +191,16 @@ fixed service, add a name and base address to `proxyTargets` (and any headers it
 3. `player/useSubtitles.ts` lists put.io's tracks and OpenSubtitles results, restores the file's choice and timing,
    and `SubtitleOverlay` draws the cues in the chosen style.
 
+**A play's intro and credits**
+1. The player opens and reads the file's position for every copy (2 s at most), so a copy left elsewhere is carried.
+2. Chapters are read from put.io's original file by Range requests (a Matroska head and its Chapters element, or
+   MP4 `udta`), capped in bytes and cached.
+3. The intro comes from a chapter, else from TheIntroDB (asked straight from the browser, no referrer and no
+   credentials, cached). The credits start comes from a chapter, else a start learned for the show, else an estimate.
+4. Skip Intro (or the automatic skip), the Next Episode card and the watched point use those times.
+5. On close, the play teaches the show's credits length when it qualifies, then the rating ask is decided
+   (`ratingAsk.ts`) and `RatingHost` shows "How was it?" outside the player.
+
 **Switching profile**
 1. Who's watching? calls the controller's `pick`. Inside a Kids profile, leaving it needs the PIN first; while a
    video plays, the switch waits until the player closes.
@@ -198,6 +223,10 @@ fixed service, add a name and base address to `proxyTargets` (and any headers it
 | The person's title marks, watch log, hidden cards, files known gone, change stamps | localStorage (`pc.titleMarks.v1`, `pc.watchLog.v1`, `pc.hiddenCards.v1`, `pc.goneFiles.v1`, `pc.person.changedAt.v1`) | On change; replaced when a profile is applied |
 | Profiles of each put.io account | localStorage: copies as file text (`pc.profiles.<account>.v1`), the pick (`pc.profile.active.<account>`), held history (`pc.profile.unclaimed.<account>`), main's positions not yet sent (`pc.profile.mainUnsent.<account>`); the profile the browser holds (`pc.profile.applied.v1`); whether put.io's positions are followed (`pc.library.followsShared.v1`) | Saved to put.io every 30 s when changed, when the tab hides or closes and when the player closes (once a minute while playing); read at start, when the tab comes back (once a minute at most) and when Who's watching? opens |
 | Profile photos | Memory | Read from put.io on each page load |
+| Chapters of files | localStorage (`pc.chapters.v1`): 200 files | Kept; cleared at sign-out |
+| Intro times | localStorage (`pc.introTimes.v1`): TheIntroDB answers per episode | 30 days when found, 3 days when none; failures aren't cached |
+| Learned credits lengths | localStorage (`pc.creditsSamples.v1`): the last 6 per show | Learned from closes; kept at sign-out |
+| Ratings and asks | localStorage (`pc.ratings.v1`, the person's ratings, also in the profile; `pc.ratingAsks.v1`, titles already asked, per profile) | Ratings replaced when a profile is applied; ratings and asks cleared at sign-out |
 | Age ratings | localStorage (`pc.certifications.v1`) | Kept 30 days (no rating, 7 days); a failed lookup is retried after 60 s |
 | Wrong PIN tries | localStorage (`pc.kids.pinAttempts.v1`) | Five wrong in a row lock the pad for 60 s |
 | TMDB rows, charts, Coming Up, Latest | TanStack Query (memory) | Per query `staleTime`: trending and lists a day, recommendations an hour, account 30 s |

@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "check:names": "node scripts/check-no-source-names.mjs"
+    "check:names": "node scripts/check-no-source-names.mjs",
+    "fake:media": "node scripts/fake-media.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",

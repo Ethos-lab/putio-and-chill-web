@@ -3,6 +3,8 @@ import { PutioClient, pollDeviceCode, requestDeviceCode } from "../api/putio";
 import { pinMatches } from "../lib/kids/kidsPin";
 import { encodeProfile, kidsAge } from "../lib/profiles/profileFile";
 import { ProfileStore } from "../lib/profiles/profileStore";
+import { mkvChapters } from "../lib/player/chapters/mkv";
+import { rangeReader } from "../lib/player/chapters/rangeReader";
 import { FAKE_ACCOUNT, FAKE_PIN, FAKE_PROFILE_IDS, FAKE_PUTIO_TOKEN, FakePutio, seedProfiles } from "./fakePutio";
 
 const now = Date.UTC(2026, 11, 9, 12);
@@ -91,5 +93,49 @@ describe("FakePutio", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("has a second Bluey copy that continues at 3:00", async () => {
+    const client = new PutioClient(FAKE_PUTIO_TOKEN);
+    const tv = (await client.list(0)).files.find((f) => f.name === "TV Series")!;
+    const show = (await client.list(tv.id)).files.find((f) => f.name === "Bluey")!;
+    const names = (await client.list(show.id)).files.map((f) => f.name);
+    expect(names).toEqual(expect.arrayContaining(["Bluey.S01E01.1080p.WEB.mkv", "Bluey.S01E01.720p.WEB.mkv"]));
+    const copy = (await client.list(show.id)).files.find((f) => f.name.includes("720p"))!;
+    expect(await client.getStartFrom(copy.id)).toBe(180);
+  });
+
+  it("answers Range reads of a Bluey file with synthetic chapters", async () => {
+    const client = new PutioClient(FAKE_PUTIO_TOKEN);
+    const tv = (await client.list(0)).files.find((f) => f.name === "TV Series")!;
+    const show = (await client.list(tv.id)).files.find((f) => f.name === "Bluey")!;
+    const file = (await client.list(show.id)).files.find((f) => f.name.includes("1080p"))!;
+    const { url } = (await (await fetch(`https://api.put.io/v2/files/${file.id}/url`, { headers: { authorization: `token ${FAKE_PUTIO_TOKEN}` } })).json()) as { url: string };
+    const ranged = await fetch(url, { headers: { Range: "bytes=0-15" } });
+    expect(ranged.status).toBe(206);
+    expect(ranged.headers.get("content-range")).toMatch(/^bytes 0-15\//);
+    const head = new Uint8Array(await ranged.arrayBuffer());
+    expect(head).toHaveLength(16);
+    expect([...head.slice(0, 4)]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+    const whole = await fetch(url);
+    expect(whole.status).toBe(200);
+    expect((await whole.arrayBuffer()).byteLength).toBeGreaterThan(70_000);
+    const chapters = await mkvChapters(rangeReader(url, fake.fetchWith(network as unknown as typeof fetch)));
+    expect(chapters.map((c) => [c.name, c.start, c.end])).toEqual([["Intro", 20, 50], ["Part 1", 50, undefined], ["Part 2", 200, undefined], ["Credits", 380, 420]]);
+  });
+
+  it("lists five subtitle tracks for Bluey and none for Heat", async () => {
+    const client = new PutioClient(FAKE_PUTIO_TOKEN);
+    const movies = (await client.list(0)).files.find((f) => f.name === "Movies")!;
+    const heat = (await client.list(movies.id)).files.find((f) => f.name.startsWith("Heat"))!;
+    const tv = (await client.list(0)).files.find((f) => f.name === "TV Series")!;
+    const show = (await client.list(tv.id)).files.find((f) => f.name === "Bluey")!;
+    const bluey = (await client.list(show.id)).files.find((f) => f.name.includes("1080p"))!;
+    const get = async (id: number, path: string) => fetch(`https://api.put.io/v2/files/${id}/${path}`, { headers: { authorization: `token ${FAKE_PUTIO_TOKEN}` } });
+    expect(((await (await get(bluey.id, "subtitles")).json()) as { subtitles: unknown[] }).subtitles).toHaveLength(5);
+    expect(((await (await get(heat.id, "subtitles")).json()) as { subtitles: unknown[] }).subtitles).toEqual([]);
+    const vtt = await (await get(bluey.id, "subtitles/en-mkv?format=webvtt")).text();
+    expect(vtt.startsWith("WEBVTT")).toBe(true);
+    expect(vtt).toContain("[en-mkv]");
   });
 });

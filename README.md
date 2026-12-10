@@ -28,7 +28,8 @@ matched to rich artwork and ratings, smart discovery, one-click "Get & Watch" an
 version of the [native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): the same library, the same
 Get & Watch rules and the same put.io folders, in any modern browser, with nothing to install. Profiles are shared
 with the native app through your put.io, so everyone keeps their own history, lists and settings, and Kids profiles
-show only titles rated for the child's age, behind a parent PIN.
+show only titles rated for the child's age, behind a parent PIN. The player has Skip Intro, Go to Time and asks
+how a movie or episode was when you finish it.
 
 <table>
   <tr>

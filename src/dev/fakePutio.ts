@@ -9,6 +9,7 @@ import { makePin } from "../lib/kids/kidsPin";
 import { defaultPersonalSettings, encodeProfile, newProfile, type Profile } from "../lib/profiles/profileFile";
 import { fromBase64, toBase64 } from "../lib/profiles/profileJSON";
 import { PROFILES_FOLDER } from "../lib/profiles/profilesFolder";
+import { mkvWithChapters } from "../lib/player/chapters/sampleFiles";
 import { keys } from "../lib/storage";
 
 /** Found in this module only: a production build must not contain it (see docs/DEVELOPMENT.md). */
@@ -32,9 +33,20 @@ const STATE_KEY = "pc.fakePutio.v1";
 /** A code shown by sign-in counts as entered at put.io/link after this long. */
 const CODE_ENTERED_AFTER_MS = 6_000;
 
+/** Bluey's first episode has a header made on demand (never stored): chapters for Skip Intro and the credits. */
+const BLUEY_CHAPTERS = [{ name: "Intro", start: 20, end: 50 }, { name: "Part 1", start: 50 }, { name: "Part 2", start: 200 }, { name: "Credits", start: 380, end: 420 }];
+const synthetic = (file: PutioFile) => (file.name.startsWith("Bluey.S01E01") ? mkvWithChapters(BLUEY_CHAPTERS, { viaSeekHead: true, padding: 70_000 }) : undefined);
+const BLUEY_SUBTITLES = [
+  { key: "en-mkv", language: "English", language_code: "eng", name: "English", source: "mkv" },
+  { key: "fr-mkv", language: "French", language_code: "fre", name: "Français", source: "mkv" },
+  { key: "en-sdh", language: "English", language_code: "eng", name: "English SDH", source: "opensubtitles" },
+  { key: "de", language: "German", language_code: "ger", name: "Deutsch", source: "folder" },
+  { key: "x", name: "Track 5" },
+];
+
 type FakeFile = PutioFile & { id: number; parent_id: number };
 interface TrashEntry { file: FakeFile; inside: FakeFile[]; deleted_at: string }
-interface SavedState { version: 1; nextID: number; files: FakeFile[]; trash: TrashEntry[]; bytes: Record<string, string>; startFrom: Record<string, number> }
+interface SavedState { version: 2; nextID: number; files: FakeFile[]; trash: TrashEntry[]; bytes: Record<string, string>; startFrom: Record<string, number> }
 
 /** put.io's dates: UTC without a zone. */
 const putioDate = (ms: number) => new Date(ms).toISOString().slice(0, 19);
@@ -65,6 +77,8 @@ export class FakePutio {
     video("Inside.Out.2015.1080p.BluRay.mkv", movies.id, 95);
     const heat = video("Heat.1995.1080p.BluRay.mkv", movies.id, 170);
     video("Bluey.S01E01.1080p.WEB.mkv", show.id, 7);
+    const bluey720 = video("Bluey.S01E01.720p.WEB.mkv", show.id, 7);
+    fake.startFrom.set(bluey720.id, 180);
     fake.startFrom.set(heat.id, 1_500);
 
     const folder = fake.add({ name: PROFILES_FOLDER, file_type: "FOLDER", parent_id: 0 }, now);
@@ -78,7 +92,7 @@ export class FakePutio {
   static restore(text: string): FakePutio | undefined {
     try {
       const saved = JSON.parse(text) as SavedState;
-      if (saved.version !== 1) return undefined;
+      if (saved.version !== 2) return undefined;
       const fake = new FakePutio();
       fake.nextID = saved.nextID;
       for (const file of saved.files) fake.files.set(file.id, file);
@@ -97,7 +111,7 @@ export class FakePutio {
   serialize(): string {
     const bytes: Record<string, string> = {};
     for (const [id, data] of this.bytes) bytes[id] = toBase64(data);
-    const saved: SavedState = { version: 1, nextID: this.nextID, files: [...this.files.values()], trash: this.trash, bytes, startFrom: Object.fromEntries(this.startFrom) };
+    const saved: SavedState = { version: 2, nextID: this.nextID, files: [...this.files.values()], trash: this.trash, bytes, startFrom: Object.fromEntries(this.startFrom) };
     return JSON.stringify(saved);
   }
 
@@ -111,7 +125,7 @@ export class FakePutio {
   /** put.io's answer to the request. */
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    if (url.hostname === DOWNLOAD_HOST) return this.download(url);
+    if (url.hostname === DOWNLOAD_HOST) return this.download(url, request);
     if (url.pathname.startsWith("/proxy/source/")) return failure(503, "Search sources aren't read with the fake put.io.");
     if (url.hostname === "upload.put.io" && url.pathname === "/v2/files/upload" && request.method === "POST") {
       return this.authorized(request) ? this.upload(request) : failure(401, "Invalid token");
@@ -187,13 +201,17 @@ export class FakePutio {
     const rest = match[2] ?? "";
     const file = this.files.get(id);
     if (!file && !(id === 0 && rest === "")) return failure(404, "File not found");
+    const track = /^subtitles\/(.+)$/.exec(rest);
+    if (method === "GET" && track) {
+      return new Response(`WEBVTT\n\n00:00:01.000 --> 00:06:59.000\n[${decodeURIComponent(track[1]!)}] Fake subtitles\n`, { headers: { "content-type": "text/vtt" } });
+    }
     switch (`${method} ${rest}`) {
       case "GET ": return json({ file: id === 0 ? this.fileOrRoot(0) : this.withExtras(file!) });
       case "GET url": return json({ url: `https://${DOWNLOAD_HOST}/download/${id}` });
       case "GET start-from": return json({ start_from: this.startFrom.get(id) ?? 0 });
       case "POST start-from": this.startFrom.set(id, Number(form.get("time") ?? 0)); this.changed(); return json({ status: "OK" });
       case "POST start-from/delete": this.startFrom.delete(id); this.changed(); return json({ status: "OK" });
-      case "GET subtitles": return json({ subtitles: [] });
+      case "GET subtitles": return json({ subtitles: this.isBlueyEpisode(id) ? BLUEY_SUBTITLES : [] });
       case "GET mp4": return json({ mp4: { status: "COMPLETED" } });
       case "POST mp4": return json({ status: "OK" });
     }
@@ -223,11 +241,26 @@ export class FakePutio {
     return json({ file: this.add({ name, parent_id: parent, file_type: type, content_type: body.type || undefined }, Date.now(), data) });
   }
 
-  private download(url: URL): Response {
+  private download(url: URL, request: Request): Response {
     const match = /^\/download\/(\d+)$/.exec(url.pathname);
-    const data = match ? this.bytes.get(Number(match[1])) : undefined;
+    const file = match ? this.files.get(Number(match[1])) : undefined;
+    const data = file ? this.bytes.get(file.id) ?? synthetic(file) : undefined;
     if (!data) return new Response("Not found", { status: 404 });
-    return new Response(data as Uint8Array<ArrayBuffer>, { headers: { "content-length": String(data.byteLength), "content-type": "application/octet-stream" } });
+    const headers = { "content-type": "application/octet-stream", "accept-ranges": "bytes" };
+    const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
+    if (range) {
+      const start = Number(range[1]);
+      const end = Math.min(range[2] ? Number(range[2]) : data.byteLength - 1, data.byteLength - 1);
+      if (start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${data.byteLength}` } });
+      const part = data.slice(start, end + 1);
+      return new Response(part as Uint8Array<ArrayBuffer>, { status: 206, headers: { ...headers, "content-length": String(part.byteLength), "content-range": `bytes ${start}-${end}/${data.byteLength}` } });
+    }
+    return new Response(data as Uint8Array<ArrayBuffer>, { headers: { ...headers, "content-length": String(data.byteLength) } });
+  }
+
+  /** Whether the file is Bluey's first episode (any copy): the one that has chapters, subtitles and a test stream. */
+  isBlueyEpisode(id: number): boolean {
+    return this.files.get(id)?.name.startsWith("Bluey.S01E01") === true;
   }
 
   /** put.io renames a second file of the same name in a folder: `name (1).ext`. */
@@ -340,8 +373,11 @@ export async function installFakePutio(): Promise<void> {
   fake.onChange = save;
   save();
   window.fetch = fake.fetchWith(window.fetch.bind(window), window.location.origin);
-  // Nothing to stream: the player shows its error rather than asking put.io.
-  PutioClient.prototype.hlsURL = function (fileID: number) { return `https://${DOWNLOAD_HOST}/hls/${fileID}.m3u8`; };
+  // Bluey streams the test pattern from .fake-media/ when it was made; any other video fails in the player on purpose.
+  const hasMedia = await fetch("/fake-media/bluey/index.m3u8", { method: "HEAD" }).then((r) => r.ok && (r.headers.get("content-type") ?? "").includes("mpegurl"), () => false);
+  PutioClient.prototype.hlsURL = function (fileID: number) {
+    return hasMedia && fake.isBlueyEpisode(fileID) ? "/fake-media/bluey/index.m3u8" : `https://${DOWNLOAD_HOST}/hls/${fileID}.m3u8`;
+  };
   if (stored === null) localStorage.setItem(keys.putioToken, FAKE_PUTIO_TOKEN);
-  console.info(`[${FAKE_PUTIO_MARKER}] Fake put.io: nothing reaches api.put.io. Profiles Alex, Sam and Mia (Kids); the Kids PIN is ${FAKE_PIN}.`);
+  console.info(`[${FAKE_PUTIO_MARKER}] Fake put.io: nothing reaches api.put.io. Profiles Alex, Sam and Mia (Kids); the Kids PIN is ${FAKE_PIN}. Bluey plays a test stream when "npm run fake:media" has been run.`);
 }

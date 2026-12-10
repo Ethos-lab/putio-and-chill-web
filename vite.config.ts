@@ -1,3 +1,5 @@
+import { createReadStream, existsSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import { allowsMethod, forwardHeaders, proxyTargets, resolveProxy, subtitleFilePath, subtitleFileResponse, type ProxyTarget } from "./src/api/sources/proxyTargets";
@@ -87,13 +89,30 @@ function proxyGuard(): Plugin {
   };
 }
 
+/** Serves .fake-media/ at /fake-media/ for the fake put.io's test stream (dev only, VITE_FAKE_PUTIO=1). */
+function fakeMedia(): Plugin {
+  const root = resolve(".fake-media");
+  return {
+    name: "fake-media",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/fake-media", (req, res) => {
+        const path = resolve(root, `.${decodeURIComponent((req.url ?? "/").split("?")[0]!)}`);
+        if (!path.startsWith(root + sep) || !existsSync(path)) { res.statusCode = 404; res.end(); return; }
+        res.setHeader("content-type", path.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t");
+        createReadStream(path).pipe(res);
+      });
+    },
+  };
+}
+
 /** `VITE_FAKE_PUTIO=1 npm run dev` (src/dev/fakePutio.ts) runs on its own port, so its browser storage is never the
  * one a real put.io sign-in at 5173 uses. Read as the app reads it (the shell, or a `.env*` file), so the port follows
  * however it's set. */
 export default defineConfig(({ mode }) => {
   const fakePutio = loadEnv(mode, process.cwd(), "VITE_").VITE_FAKE_PUTIO === "1";
   return {
-    plugins: [react(), proxyGuard()],
+    plugins: [react(), proxyGuard(), ...(fakePutio ? [fakeMedia()] : [])],
     server: { port: fakePutio ? 5174 : 5173, strictPort: fakePutio, proxy: devProxy() },
   };
 });
