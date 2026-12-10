@@ -90,4 +90,22 @@ describe("PositionSync and profiles", () => {
     // The first send reads the newest save (600); the queued one, run after the switch, sends nothing.
     expect(calls).toEqual(["set 1 600"]);
   });
+  it("fetchAll reads every id, and one failing id neither stops the others nor rejects", async () => {
+    localStorage.setItem("pc.library.v1", JSON.stringify({ entries: [heat], updatedAt: 1, scope: "standard" }));
+    const calls: number[] = [];
+    const putio = {
+      ...stub(),
+      getStartFrom: async (id: number) => { calls.push(id); if (id === 2) throw new Error("down"); return 700; },
+    };
+    await new PositionSync(new LibraryIndex(), 0).fetchAll(putio, [1, 2, 3, 3], 1000);
+    expect(calls.sort()).toEqual([1, 2, 3]);
+  });
+
+  it("fetchAll makes no put.io calls for another profile", async () => {
+    const index = new LibraryIndex();
+    index.adoptWatchState({ positions: {}, hiddenCards: {}, log: [], seen: {} }, false);
+    const putio = stub();
+    await new PositionSync(index, 0).fetchAll(putio, [1, 2], 1000);
+    expect(putio.calls).toEqual([]);
+  });
 });

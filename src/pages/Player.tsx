@@ -111,6 +111,7 @@ function PlayerScreen({ id }: { id: number }) {
   const menuRef = useRef<Menu | null>(null);
   menuRef.current = menu;
   const [resumedFrom, setResumedFrom] = useState(0);
+  const [resumedFromCopy, setResumedFromCopy] = useState(false);
   const [resumeNotice, setResumeNotice] = useState(false);
   const [audio, setAudio] = useState<{ labels: string[]; index: number }>({ labels: [], index: -1 });
   const [rate, setRate] = useState(1);
@@ -205,13 +206,14 @@ function PlayerScreen({ id }: { id: number }) {
   useEffect(() => {
     if (from !== null) return;
     let live = true;
-    void positionSync.fetch(putio, id, PLAYER_TIMEOUT_MS).catch(() => {}).finally(() => { if (live) setPositionChecked(true); });
+    void positionSync.fetchAll(putio, [id, ...(entry ? lib.otherCopies(entry).map((e) => e.id) : [])], PLAYER_TIMEOUT_MS).finally(() => { if (live) setPositionChecked(true); });
     return () => { live = false; };
     // Once per file, as it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  const resume = from === null && entry ? lib.resumeForTitleOf(entry) : undefined;
   const startAt = from !== null ? Number(from)
-    : entry ? lib.resumeSeconds(entry) : lib.position(id)?.seconds ?? (lib.followsSharedWatchState ? file.data?.start_from ?? 0 : 0);
+    : resume ? resume.seconds : lib.position(id)?.seconds ?? (lib.followsSharedWatchState ? file.data?.start_from ?? 0 : 0);
   const ready = positionChecked && Boolean(entry || file.data);
   useEffect(() => {
     const el = video.current;
@@ -219,6 +221,7 @@ function PlayerScreen({ id }: { id: number }) {
     const src = putio.hlsURL(id);
     const resumeAt = startAt >= 30 ? startAt : 0;
     setResumedFrom(resumeAt);
+    setResumedFromCopy(resumeAt > 0 && resume?.fromCopy !== undefined);
     setResumeNotice(resumeAt > 0);
     lastSaved.current = resumeAt;
     playStartedAt.current = resumeAt;
@@ -605,7 +608,7 @@ function PlayerScreen({ id }: { id: number }) {
       {resumeNotice && resumedFrom > 0 && (
         <button type="button" className="pill pill-small resume-notice" style={{ bottom: chrome ? lift : 24 }}
           onClick={() => { seekTo(0); setResumeNotice(false); }}>
-          Resumed at {clock(resumedFrom)} · Start over
+          Resumed at {clock(resumedFrom)}{resumedFromCopy ? " from another version" : ""} · Start over
         </button>
       )}
 

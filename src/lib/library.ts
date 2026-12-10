@@ -12,7 +12,7 @@ import type { TitleMark, WatchLogEntry, WatchProgressRecord } from "./profiles/p
 import { markWins, parseTitleKey, pruneMarks, titleKey } from "./profiles/titleMarks";
 import { parseReleaseName } from "./releaseName";
 import { keys, readJSON, readString, writeJSON, writeString } from "./storage";
-import { markAfter, mergeOtherDevice, STARTED_SECONDS } from "./watched";
+import { markAfter, mergeOtherDevice, reachedWatched, STARTED_SECONDS } from "./watched";
 
 export interface LibraryMatch {
   tmdbID: number;
@@ -217,6 +217,51 @@ export class LibraryIndex {
 
   /** Where it was left: its position, else (the main profile's) put.io's from the list. */
   resumeSeconds(entry: LibraryEntry): number { return this.positions[entry.id]?.seconds ?? (this.follows ? entry.startFrom ?? 0 : 0); }
+
+  /** The copies of a title in the library: the same movie, or the same episode of a show (none for a show file that
+   * isn't one episode). */
+  copies(match: Pick<LibraryMatch, "tmdbID" | "kind" | "season" | "episode">): LibraryEntry[] {
+    if (match.kind === "tv" && (match.season === undefined || match.episode === undefined)) return [];
+    return this.entries.filter((e) => e.match?.tmdbID === match.tmdbID && e.match.kind === match.kind
+      && (match.kind === "movie" || (e.match.season === match.season && e.match.episode === match.episode)));
+  }
+
+  otherCopies(entry: LibraryEntry): LibraryEntry[] {
+    return entry.match ? this.copies(entry.match).filter((e) => e.id !== entry.id) : [];
+  }
+
+  /** The copy watched most recently, else the furthest; a short peek (under 30 s) doesn't count. */
+  lastWatchedCopy(copies: LibraryEntry[]): LibraryEntry | undefined {
+    let best: { entry: LibraryEntry; order: number; seconds: number } | undefined;
+    for (const copy of copies) {
+      const seconds = this.resumeSeconds(copy);
+      if (!this.hasCopyPosition(copy, seconds)) continue;
+      const order = this.watchOrder(copy.id);
+      if (best && (order !== best.order ? order < best.order : seconds < best.seconds)) continue;
+      best = { entry: copy, order, seconds };
+    }
+    return best?.entry;
+  }
+
+  /** Its own position, unless another copy was watched more recently: then that one's (0 when that copy was watched
+   * to the end, or when this copy is too short for it or it's at this copy's watched point). */
+  resumeForTitleOf(entry: LibraryEntry): { seconds: number; fromCopy?: number } {
+    const own = this.entryOf(entry.id) ?? entry;
+    const ownSeconds = this.resumeSeconds(own);
+    const latest = this.lastWatchedCopy(this.otherCopies(own));
+    if (!latest) return { seconds: ownSeconds };
+    if (this.hasCopyPosition(own, ownSeconds) && this.watchOrder(latest.id) <= this.watchOrder(own.id)) return { seconds: ownSeconds };
+    if (this.isFileWatched(latest.id)) return { seconds: 0 };
+    const carried = this.resumeSeconds(latest);
+    const length = this.durations[own.id] ?? own.duration;
+    if (length !== undefined && length > 0 && (carried >= length || reachedWatched(carried, length))) return { seconds: 0 };
+    return { seconds: carried, fromCopy: latest.id };
+  }
+
+  resumeSecondsForTitleOf(entry: LibraryEntry): number { return this.resumeForTitleOf(entry).seconds; }
+
+  private hasCopyPosition(entry: LibraryEntry, seconds: number): boolean { return seconds >= STARTED_SECONDS || this.isFileWatched(entry.id); }
+  private watchOrder(id: number): number { return this.positions[id]?.watchedAt ?? -Infinity; }
 
   position(fileID: number): Position | undefined { return this.positions[fileID]; }
 

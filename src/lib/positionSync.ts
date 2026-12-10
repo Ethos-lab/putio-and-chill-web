@@ -75,6 +75,11 @@ export class PositionSync {
     this.lib.notePutioPosition(fileID, seconds, readAt);
   }
 
+  /** put.io's positions for several files at once (a title's copies), each within `timeoutMs`; failures skipped. */
+  async fetchAll(putio: StartFromClient, fileIDs: number[], timeoutMs: number): Promise<void> {
+    await Promise.all([...new Set(fileIDs)].map((id) => this.fetch(putio, id, timeoutMs).catch(() => {})));
+  }
+
   private send(putio: StartFromClient, fileID: number): Promise<void> {
     const queued = (this.sending.get(fileID) ?? Promise.resolve()).then(() => this.deliver(putio, fileID));
     this.sending.set(fileID, queued);
