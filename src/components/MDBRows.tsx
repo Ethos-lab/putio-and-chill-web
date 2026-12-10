@@ -15,7 +15,8 @@ const ref = (t: MDBItem) => ({ tmdbID: t.item.tmdbID, kind: t.item.kind });
 
 const TOP_10: MDBChart = "justwatch-streaming-charts";
 
-/** Other charts: a plain poster card with the movement badge (native). */
+/** A chart title's poster card with its movement badge: the chart rows other than the Top 10, and every chart page
+ * (which adds the small rank capsule, `showRank`). */
 export function ChartCard({ t, inPutio, showRank = false }: { t: MDBItem; inPutio: boolean; showRank?: boolean }) {
   const change = rankChange(t.change);
   const label = t.rank !== undefined ? `Number ${t.rank}, ${t.item.title}${change ? `, ${change.label}` : ""}` : t.item.title;

@@ -21,6 +21,21 @@ export function startSync(link: string, queryClient: QueryClient, load: () => Pr
   return load().then((m) => { if (accountEpoch() === epoch) return m.syncIMDb(link, false, queryClient); }).catch(() => {});
 }
 
+interface SyncEnv {
+  setInterval: (run: () => void, ms: number) => unknown;
+  clearInterval: (id: unknown) => void;
+  doc: { visibilityState: string; addEventListener: (type: "visibilitychange", run: () => void) => void; removeEventListener: (type: "visibilitychange", run: () => void) => void };
+}
+
+/** Runs `run` right away, then every 15 minutes while visible and whenever the tab becomes visible; returns the cleanup. */
+export function scheduleSync(run: () => void, env: SyncEnv = { setInterval: (f, ms) => window.setInterval(f, ms), clearInterval: (id) => window.clearInterval(id as number), doc: document }): () => void {
+  run();
+  const timer = env.setInterval(() => { if (env.doc.visibilityState === "visible") run(); }, SYNC_EVERY_MS);
+  const onVisible = () => { if (env.doc.visibilityState === "visible") run(); };
+  env.doc.addEventListener("visibilitychange", onVisible);
+  return () => { env.clearInterval(timer); env.doc.removeEventListener("visibilitychange", onVisible); };
+}
+
 export function useIMDbSync(): void {
   const link = useSettings().imdbWatchlist;
   const queryClient = useQueryClient();
@@ -32,10 +47,6 @@ export function useIMDbSync(): void {
       configureLoadedIMDb(null);
       return;
     }
-    const run = () => { void startSync(link, queryClient); };
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") run(); }, SYNC_EVERY_MS);
-    const onVisible = () => { if (document.visibilityState === "visible") run(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+    return scheduleSync(() => { void startSync(link, queryClient); });
   }, [link, queryClient]);
 }

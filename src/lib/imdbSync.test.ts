@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryLocalStorage } from "./testStorage";
-import { startSync } from "./imdbSync";
+import { SYNC_EVERY_MS, scheduleSync, startSync } from "./imdbSync";
 import { forgetAccount } from "./signOut";
 
 const queryClient = {} as QueryClient;
@@ -24,5 +24,24 @@ describe("startSync", () => {
     arrive();
     await run;
     expect(syncIMDb).not.toHaveBeenCalled();
+  });
+});
+
+describe("scheduleSync", () => {
+  it("runs at once, every 15 minutes while visible, and when the tab becomes visible; cleanup stops it", () => {
+    const run = vi.fn();
+    let tick = () => {}; let onVisible = () => {}; let cleared = false; let removed = false;
+    const doc = { visibilityState: "visible", addEventListener: (_t: "visibilitychange", f: () => void) => { onVisible = f; }, removeEventListener: () => { removed = true; } };
+    const stop = scheduleSync(run, { setInterval: (f, ms) => { expect(ms).toBe(SYNC_EVERY_MS); tick = f; return 1; }, clearInterval: () => { cleared = true; }, doc });
+    expect(run).toHaveBeenCalledTimes(1);
+    tick();
+    expect(run).toHaveBeenCalledTimes(2);
+    onVisible();
+    expect(run).toHaveBeenCalledTimes(3);
+    doc.visibilityState = "hidden";
+    tick(); onVisible();
+    expect(run).toHaveBeenCalledTimes(3);
+    stop();
+    expect(cleared && removed).toBe(true);
   });
 });

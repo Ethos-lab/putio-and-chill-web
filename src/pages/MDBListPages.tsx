@@ -1,5 +1,6 @@
-/** MDBList's pages (native MDBListViews): every list for a kind, a chart, and one list. Without a key, or when
- * MDBList refuses or is busy, they say so and offer Try Again. */
+/** MDBList's pages (native MDBListViews): every list for a kind, a chart, and one list. Without a key they show
+ * "Connect MDBList in Settings."; when MDBList refuses, is busy or can't be reached, they say so and offer Try
+ * Again. */
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useHasMDBList, useMDBChart, useMDBListItems, useMDBLists } from "../api/lists/mdbQueries";
 import { CHARTS, chartCredit, chartTitle, type MDBItem } from "../api/mdblist";
