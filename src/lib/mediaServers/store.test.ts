@@ -71,4 +71,32 @@ describe("media server store", () => {
     disk.set("t.list", "{not json");
     expect(new MediaServerStore(K).value.jellyfin).toEqual([]);
   });
+  it("keeps one device id in memory when storage refuses the write", () => {
+    memoryLocalStorage();
+    globalThis.localStorage.setItem = () => { throw new Error("full"); };
+    const s = new MediaServerStore(K);
+    expect(s.deviceID()).toBe(s.deviceID());
+  });
+  it("WebDAV without a user keeps no password", () => {
+    const s = new MediaServerStore(K);
+    s.addWebDAV({ id: "d1", name: "NAS", address: "https://dav.example.com" }, "PW");
+    expect(s.value.webdav[0]?.hasPassword).toBe(false);
+    expect(s.secret("webdav.d1")).toBeUndefined();
+  });
+  it("updating an unknown WebDAV server writes nothing", () => {
+    const s = new MediaServerStore(K);
+    s.updateWebDAV({ id: "nope", name: "X", address: "https://x.example.com", username: "a" }, "PW");
+    expect(disk.has("t.list")).toBe(false);
+    expect(disk.has("t.secrets")).toBe(false);
+    expect(s.secret("webdav.nope")).toBeUndefined();
+  });
+  it("Plex servers with a repeated id are taken once", () => {
+    const s = new MediaServerStore(K);
+    s.setPlexServers([
+      { serverID: "m1", name: "First", connections: [], accessToken: "T1" },
+      { serverID: "m1", name: "Again", connections: [], accessToken: "T2" },
+    ], 1);
+    expect(s.value.plexServers.map((x) => x.name)).toEqual(["First"]);
+    expect(s.secret("plex.m1")).toBe("T1");
+  });
 });

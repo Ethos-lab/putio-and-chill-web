@@ -45,6 +45,7 @@ function readSecrets(key: string): Record<string, string> {
 export class MediaServerStore {
   private list: MediaServers;
   private secrets: Record<string, string>;
+  private device: string | undefined;
   private listeners = new Set<() => void>();
   constructor(private readonly k: { list: string; secrets: string; device: string } = { list: keys.mediaServers, secrets: keys.mediaServerSecrets, device: keys.deviceID }) {
     this.list = readList(k.list);
@@ -76,8 +77,10 @@ export class MediaServerStore {
   }
 
   deviceID(): string {
+    if (this.device) return this.device;
     let id = readJSON<string | null>(this.k.device, null);
     if (typeof id !== "string") { id = crypto.randomUUID(); writeJSON(this.k.device, id); }
+    this.device = id;
     return id;
   }
   secret(name: SecretName): string | undefined { return this.secrets[name]; }
@@ -106,7 +109,9 @@ export class MediaServerStore {
     const before = new Map(this.list.plexServers.map((s) => [s.serverID, s]));
     let secrets = { ...this.secrets };
     for (const s of this.list.plexServers) delete secrets[`plex.${s.serverID}`];
-    const plexServers = servers.map((s): PlexServerRecord => {
+    const seen = new Set<string>();
+    const unique = servers.filter((s) => !seen.has(s.serverID) && seen.add(s.serverID));
+    const plexServers = unique.map((s): PlexServerRecord => {
       secrets = { ...secrets, [`plex.${s.serverID}`]: s.accessToken };
       const old = before.get(s.serverID);
       const record: PlexServerRecord = { serverID: s.serverID, name: s.name, connections: s.connections, isHidden: old?.isHidden ?? false };
@@ -139,15 +144,16 @@ export class MediaServerStore {
     this.save(rest, secrets);
   }
   addWebDAV(server: Omit<WebDAVServer, "hasPassword">, password: string | undefined): void {
-    const has = Boolean(password);
+    const has = Boolean(password) && Boolean(server.username);
     this.save({ ...this.list, webdav: [...this.list.webdav.filter((s) => s.id !== server.id), { ...server, hasPassword: has }] },
       this.withSecret(`webdav.${server.id}`, has ? password : undefined));
   }
   /** An empty password keeps the saved one, but only for the same user. */
   updateWebDAV(server: Omit<WebDAVServer, "hasPassword">, password: string | undefined): void {
     const old = this.list.webdav.find((s) => s.id === server.id);
-    const keep = !password && old?.hasPassword === true && old.username === server.username;
-    const value = password ? password : keep ? this.secrets[`webdav.${server.id}`] : undefined;
+    if (!old) return;
+    const keep = !password && old.hasPassword && old.username === server.username;
+    const value = password && server.username ? password : keep ? this.secrets[`webdav.${server.id}`] : undefined;
     this.save({ ...this.list, webdav: this.list.webdav.map((s) => (s.id === server.id ? { ...server, hasPassword: value !== undefined } : s)) },
       this.withSecret(`webdav.${server.id}`, value));
   }
