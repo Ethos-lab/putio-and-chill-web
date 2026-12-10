@@ -1,0 +1,84 @@
+/* The welcome flow (pages/Welcome.tsx, spec 2.12): the poster wall with the name and Get started, then "Where are your
+   movies?" with a card per kind of library. Fills the viewport, inside the safe area. */
+.welcome {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: radial-gradient(1200px 600px at 85% -10%, rgba(255, 138, 76, 0.10), transparent 60%), var(--bg);
+}
+
+/* Page 1 */
+.welcome-screen { position: relative; min-height: 100vh; min-height: 100dvh; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
+.welcome-intro {
+  position: relative; z-index: 1; width: min(520px, 100%); display: flex; flex-direction: column; align-items: flex-start; gap: 16px;
+  padding: 24px max(28px, env(safe-area-inset-right)) max(44px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
+  animation: welcome-in 0.5s ease-out;
+}
+.welcome-wordmark { display: flex; align-items: center; gap: 16px; margin: 0; font-size: clamp(40px, 8vw, 68px); font-weight: 200; letter-spacing: 0.04em; line-height: 1.05; }
+.welcome-tagline { margin: 0; font-size: clamp(19px, 2.4vw, 22px); color: rgba(255, 255, 255, 0.8); }
+.welcome-intro .error-text { margin: 0; }
+.welcome-primary { width: 100%; justify-content: center; margin-top: 10px; }
+
+/* The poster wall: columns of posters, each drifting by half its height (its list twice over) and back to the start. */
+.poster-wall { position: absolute; inset: 0; overflow: hidden; }
+.poster-wall-columns {
+  position: absolute; inset: -12% -10%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px;
+  transform: rotate(-8deg); animation: welcome-fade 0.8s ease-in;
+}
+.poster-wall-column { overflow: hidden; }
+.poster-wall-strip { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; animation: wall-drift var(--drift, 110s) linear infinite; }
+.poster-wall-column:nth-child(even) .poster-wall-strip { animation-direction: reverse; }
+.poster-wall-strip img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8%/5.3%; background: var(--surface); }
+.poster-wall-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.4) 0%, rgba(0, 0, 0, 0.78) 50%, rgba(0, 0, 0, 0.97) 100%); }
+@keyframes wall-drift { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+@keyframes welcome-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes welcome-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* Page 2 */
+.welcome-libraries {
+  min-height: 100vh; min-height: 100dvh;
+  padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+.welcome-libraries-inner { width: min(900px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 24px; animation: welcome-in 0.35s ease-out; }
+.welcome-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 8px 4px; border: none; background: none; color: rgba(255, 255, 255, 0.8); font-weight: 600; cursor: pointer; }
+.welcome-back:hover { color: #fff; }
+.welcome-heading { display: flex; flex-direction: column; gap: 8px; }
+.welcome-heading h1 { font-size: clamp(34px, 5vw, 44px); font-weight: 700; line-height: 1.1; }
+.welcome-heading p { margin: 0; }
+.welcome-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.welcome-card {
+  min-height: 150px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 16px;
+  border-radius: 22px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-align: left;
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+}
+button.welcome-card { cursor: pointer; transition: transform 0.15s ease, background 0.15s ease; }
+button.welcome-card:hover { background: var(--surface-strong); transform: translateY(-2px); }
+.welcome-card-added { border: 1.5px solid rgba(74, 222, 128, 0.6); }
+.welcome-card-top { display: flex; align-items: flex-start; justify-content: space-between; }
+.welcome-card-icon { width: 52px; height: 52px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; }
+.welcome-card-icon svg, .welcome-card-mark svg { display: block; }
+.welcome-icon-putio { background: rgba(168, 85, 247, 0.28); }
+.welcome-icon-plex { background: rgba(249, 115, 22, 0.28); }
+.welcome-icon-jellyfin { background: rgba(59, 130, 246, 0.28); }
+.welcome-icon-webdav { background: rgba(20, 184, 166, 0.28); }
+.welcome-icon-folder { background: rgba(6, 182, 212, 0.28); }
+.welcome-card-mark { color: rgba(255, 255, 255, 0.5); }
+.welcome-card-check { color: var(--good); }
+.welcome-card-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.welcome-card-title { font-weight: 600; font-size: 17px; }
+.welcome-card-line, .welcome-card-detail { font-size: 13px; overflow-wrap: anywhere; }
+.welcome-card-line { color: rgba(255, 255, 255, 0.6); }
+.welcome-card-detail { color: var(--good); }
+
+@media (max-width: 599px) {
+  .poster-wall-columns { grid-template-columns: repeat(3, 1fr); }
+  .poster-wall-column:nth-child(n + 4) { display: none; }
+  .welcome-cards { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 600px) {
+  .welcome-libraries { padding-left: max(40px, env(safe-area-inset-left)); padding-right: max(40px, env(safe-area-inset-right)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .poster-wall-strip, .poster-wall-columns, .welcome-intro, .welcome-libraries-inner { animation: none; }
+  button.welcome-card { transition: none; }
+  button.welcome-card:hover { transform: none; }
+}

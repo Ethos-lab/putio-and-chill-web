@@ -13,7 +13,11 @@ import { Person } from "./pages/Person";
 import { Search } from "./pages/Search";
 import { Title } from "./pages/Title";
 import { useIMDbSync } from "./lib/imdbSync";
+import { library } from "./lib/library";
+import { mediaServers } from "./lib/mediaServers/store";
+import { isOnboarded, markOnboarded, migrateOnboarded, needsWelcome, welcomeForced } from "./lib/onboarding";
 import { dismissRevoked, isDismissed, isRevoked, showRevokedPage } from "./lib/putioGate";
+import { keys, readString } from "./lib/storage";
 import { MyListProvider, ToastProvider, useAccount, useOldFolderMerge, usePositionChecks } from "./state/hooks";
 import { ProfilesProvider, useProfiles } from "./state/profiles";
 import { SessionProvider, useSession } from "./state/session";
@@ -36,6 +40,12 @@ const Profiles = lazy(() => import("./pages/Profiles").then((m) => ({ default: m
 // Files and Trash (never in a Kids profile) load when opened.
 const Files = lazy(() => import("./pages/Files").then((m) => ({ default: m.Files })));
 const Trash = lazy(() => import("./pages/Trash").then((m) => ({ default: m.Trash })));
+// The welcome flow (and its poster wall): a new browser's first page only.
+const Welcome = lazy(() => import("./pages/Welcome").then((m) => ({ default: m.Welcome })));
+
+// Before the first render: a browser already in use (a put.io token, a media server, a library, or put.io's sign-out
+// still to tell) is marked as past the welcome flow, so existing users never see it.
+migrateOnboarded({ putioToken: readString(keys.putioToken) !== null, servers: mediaServers.hasAny(), library: library.entries.length > 0, revoked: isRevoked() });
 
 /** put.io's pages (Files, Trash): without put.io, Settings → Media Servers instead. */
 function PutioOnly({ children }: { children: ReactNode }) {
@@ -52,6 +62,9 @@ function Routed() {
   const navigate = useNavigate();
   const account = useAccount();
   const [dismissed, setDismissed] = useState(isDismissed);
+  const [welcome, setWelcome] = useState(() => needsWelcome({
+    onboarded: isOnboarded(), putioToken: Boolean(putio), servers: mediaServers.hasAny(), library: library.entries.length > 0, forced: welcomeForced(),
+  }));
   useOldFolderMerge();
   usePositionChecks({ onFocus: true });
   useIMDbSync();
@@ -64,6 +77,11 @@ function Routed() {
   useEffect(() => {
     if (account.error instanceof PutioError && account.error.status === 401) signOut({ revoked: true });
   }, [account.error, signOut]);
+  // A new browser starts with the welcome flow; either of its last buttons sets the flag and opens Home.
+  if (welcome) {
+    const done = () => { markOnboarded(); setWelcome(false); navigate("/", { replace: true }); };
+    return <Suspense fallback={<div className="welcome" />}><Welcome onDone={done} /></Suspense>;
+  }
   // Without put.io the app is for whoever uses this browser (media servers); only a revoked sign-in asks first.
   if (showRevokedPage({ putio: Boolean(putio), revoked: isRevoked(), dismissed })) {
     return <Suspense fallback={<main className="signin" />}><SignIn onContinue={() => { dismissRevoked(); setDismissed(true); }} /></Suspense>;

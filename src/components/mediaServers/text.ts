@@ -4,6 +4,9 @@ import { FOLDER_TEXT } from "../../lib/mediaServers/folders/text";
 import type { SourceReadStatus } from "../../lib/mediaServers/refresh";
 import type { PlexServerRecord } from "../../lib/mediaServers/store";
 
+/** A build without a TMDB token (VITE_TMDB_TOKEN): the put.io sign-in and the welcome flow say so. */
+export const MISSING_TMDB_TEXT = "Missing TMDB key: add VITE_TMDB_TOKEN to .env.local and restart.";
+
 export const librariesValue = (n: number): string => (n === 1 ? "1 library" : `${n} libraries`);
 /** Native's SourceCounts.label. */
 export const videosValue = (n: number): string => (n === 1 ? "1 video" : `${n} videos`);

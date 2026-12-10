@@ -3,6 +3,7 @@ import { pollDeviceCode, requestDeviceCode } from "../api/putio";
 import { hasTMDB } from "../api/tmdb";
 import { PUTIO_APP_ID } from "../lib/putioApp";
 import { useSession } from "../state/session";
+import { MISSING_TMDB_TEXT } from "./mediaServers/text";
 
 /** put.io sign-in with a short code entered at put.io/link (the same as on Apple TV): nothing to set up. Polls every
  * 3 s; a pasted access token works too. `compact`: a smaller code, for a dialog. Loaded lazily. */
@@ -44,7 +45,7 @@ export function PutioCodeSignIn({ onSignedIn, compact = false }: { onSignedIn?: 
 
   return (
     <div className={compact ? "signin-panel signin-panel-compact" : "signin-panel"}>
-      {!hasTMDB && <p className="error-text small">Missing TMDB key: add VITE_TMDB_TOKEN to .env.local and restart.</p>}
+      {!hasTMDB && <p className="error-text small">{MISSING_TMDB_TEXT}</p>}
       <ol className="signin-steps">
         <li>Open <a href="https://put.io/link" target="_blank" rel="noreferrer">put.io/link</a> (signed in to put.io).</li>
         <li>Enter this code:</li>

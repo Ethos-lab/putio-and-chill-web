@@ -121,4 +121,6 @@ export const keys = {
   mediaServerSecrets: "pc.mediaServerSecrets.v1",
   /** One id per browser, sent to media servers as the device id. */
   deviceID: "pc.deviceID.v1",
+  /** "1" once the welcome flow ended, or an existing user was found at start-up (lib/onboarding.ts). */
+  onboarded: "pc.onboarded.v1",
 } as const;
