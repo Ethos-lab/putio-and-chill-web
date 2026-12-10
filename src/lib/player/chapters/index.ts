@@ -1,6 +1,6 @@
 // index.ts
 import type { ChapterMark } from "../markers";
-import { cachedChapters, chaptersGeneration, storeChapters } from "./cache";
+import { OUT_OF_STEPS_MS, cachedChapters, chaptersGeneration, storeChapters } from "./cache";
 import { mkvChapters } from "./mkv";
 import { mp4Chapters } from "./mp4";
 import { RangeRefused, rangeReader } from "./rangeReader";
@@ -29,7 +29,7 @@ export function toMarks(chapters: FileChapter[], duration?: number): ChapterMark
 
 export async function fileChapters(file: { id: number; name: string; contentType?: string }, originalURL: () => Promise<string>,
   fetchImpl: typeof fetch = fetch, now = Date.now(), signal?: AbortSignal): Promise<FileChapter[]> {
-  const known = cachedChapters(file.id);
+  const known = cachedChapters(file.id, now);
   if (known) return known;
   const container = containerOf(file.name, file.contentType);
   const since = chaptersGeneration();
@@ -40,7 +40,10 @@ export async function fileChapters(file: { id: number; name: string; contentType
       chapters = container === "mkv" ? await mkvChapters(read) : await mp4Chapters(read);
     } catch (error) {
       // What never changes is remembered as none; a network or timeout failure is tried again next time.
-      if (error instanceof OutOfSteps) return []; // not final: a later budget may reach this file, so nothing is stored
+      if (error instanceof OutOfSteps) { // not final, so remembered for a day only (a play shouldn't cost 32 reads each time)
+        storeChapters(file.id, [], now, since, now + OUT_OF_STEPS_MS);
+        return [];
+      }
       if (!(error instanceof BadFile || (error instanceof RangeRefused && error.status === 416))) throw error;
     }
   }

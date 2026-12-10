@@ -1,6 +1,7 @@
 // index.test.ts
 import { beforeEach, describe, expect, it } from "vitest";
 import { memoryLocalStorage } from "../../testStorage";
+import { OUT_OF_STEPS_MS } from "./cache";
 import { CHAPTER_CACHE_FILES, cachedChapters, clearChapters, containerOf, fileChapters, toMarks } from "./index";
 import { mkvWithChapters, mp4WithChapters, servingFetch } from "./sampleFiles";
 
@@ -55,10 +56,32 @@ describe("file chapters", () => {
     await expect(pending).rejects.toThrow();
     expect(cachedChapters(23)).toBeUndefined();
   });
-  it("gives up without caching when the box budget runs out", async () => {
+  it("remembers a file the box budget ran out on as none for a day, then reads it again", async () => {
     const bytes = mp4WithChapters([{ name: "A", start: 0 }], { leadingBoxes: 40 });
-    expect(await fileChapters({ id: 40, name: "x.mp4" }, async () => "u", servingFetch("u", bytes), 1)).toEqual([]);
-    expect(cachedChapters(40)).toBeUndefined();
+    let reads = 0;
+    const inner = servingFetch("u", bytes);
+    const counting = ((input: RequestInfo | URL, init?: RequestInit) => { reads += 1; return inner(input, init); }) as typeof fetch;
+    expect(await fileChapters({ id: 40, name: "x.mp4" }, async () => "u", counting, 1)).toEqual([]);
+    const first = reads;
+    expect(first).toBeGreaterThan(0);
+    expect(cachedChapters(40, 2)).toEqual([]);
+    expect(await fileChapters({ id: 40, name: "x.mp4" }, async () => "u", counting, 1000)).toEqual([]);
+    expect(reads).toBe(first); // answered from the cache
+    expect(cachedChapters(40, 1 + OUT_OF_STEPS_MS)).toBeUndefined();
+    await fileChapters({ id: 40, name: "x.mp4" }, async () => "u", counting, 1 + OUT_OF_STEPS_MS);
+    expect(reads).toBeGreaterThan(first);
+  });
+  it("treats a malformed stored entry as missing and never throws", () => {
+    for (const bad of [{ at: 1, chapters: "x" }, { at: 1, chapters: { length: 3 } }, { at: 1 }, null, 5, "s"]) {
+      localStorage.setItem("pc.chapters.v1", JSON.stringify({ 7: bad }));
+      expect(cachedChapters(7)).toBeUndefined();
+    }
+    localStorage.setItem("pc.chapters.v1", JSON.stringify([1, 2]));
+    expect(cachedChapters(7)).toBeUndefined();
+    localStorage.setItem("pc.chapters.v1", "null");
+    expect(cachedChapters(7)).toBeUndefined();
+    localStorage.setItem("pc.chapters.v1", JSON.stringify({ 7: { at: 1, chapters: [{ name: "A", start: 0 }, { name: 5, start: 1 }, { name: "B", start: "x" }, null, { name: "C", start: 9, end: 20 }] } }));
+    expect(cachedChapters(7)).toEqual([{ name: "A", start: 0 }, { name: "C", start: 9, end: 20 }]);
   });
   it("stores nothing from a read that was under way at sign-out", async () => {
     let release!: () => void;
