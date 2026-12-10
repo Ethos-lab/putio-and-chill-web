@@ -326,6 +326,9 @@ rclone serve webdav /path/to/videos --addr :8080 --user alex --pass secret \
   --allow-origin https://your-site.example
 ```
 
+rclone has `--allow-origin` and it answers the browser's `OPTIONS` check. Whether its CORS headers also cover
+`PROPFIND` and `Range` requests hasn't been tested here.
+
 **nginx** (in the `location` that serves WebDAV)
 
 ```nginx
@@ -333,26 +336,40 @@ add_header Access-Control-Allow-Origin "https://your-site.example" always;
 add_header Access-Control-Allow-Methods "GET, HEAD, PROPFIND, OPTIONS" always;
 add_header Access-Control-Allow-Headers "Authorization, Depth, Content-Type, Range" always;
 add_header Access-Control-Expose-Headers "Content-Range, Content-Length, Accept-Ranges" always;
+add_header Access-Control-Max-Age 86400 always;
 
 if ($request_method = OPTIONS) {
     return 204;
 }
 ```
 
-**Apache** (needs `mod_headers`; for `OPTIONS`, `mod_rewrite`)
+If an upstream behind nginx already adds CORS headers, they are sent twice and the browser refuses them; add them in
+one place only.
+
+**Apache** (needs `mod_headers` and `mod_rewrite`). Put this in the `<Location>` or `<Directory>` that has `Dav On`,
+next to its `AuthType` lines:
 
 ```apache
 Header always set Access-Control-Allow-Origin "https://your-site.example"
 Header always set Access-Control-Allow-Methods "GET, HEAD, PROPFIND, OPTIONS"
 Header always set Access-Control-Allow-Headers "Authorization, Depth, Content-Type, Range"
 Header always set Access-Control-Expose-Headers "Content-Range, Content-Length, Accept-Ranges"
+Header always set Access-Control-Max-Age "86400"
 
 RewriteEngine On
 RewriteCond %{REQUEST_METHOD} OPTIONS
 RewriteRule ^ - [R=204,L]
+
+<LimitExcept OPTIONS>
+    Require valid-user
+</LimitExcept>
 ```
 
-A server that asks for a password for `OPTIONS` too will fail the check; let `OPTIONS` through unauthenticated.
+The `RewriteRule` answers `OPTIONS` itself, because mod_dav would otherwise answer it, without these headers. The
+`LimitExcept` block asks for a sign-in on every other method, so the browser's `OPTIONS` check gets through without
+one.
+
+A server that asks for a password for `OPTIONS` too will fail the check.
 
 ### The welcome flow
 
@@ -360,7 +377,7 @@ A browser that has never been used sees a poster wall and "Get started", then "W
 put.io, Plex, Jellyfin, WebDAV and (in Chrome and Edge) a folder. Add as many as you like. "Start watching" opens Home
 with the libraries, and "Just browse for now" opens it without any. Nothing is asked about Get or search sources.
 
-A browser that already has a put.io sign-in, a media server, a library or saved settings counts as an existing user
+A browser that already has a put.io sign-in, a media server, a library, saved settings or a pending put.io sign-out (revoked) counts as an existing user
 and never sees it. In fake mode, `?welcome` shows it anyway.
 
 ### The Get gate
@@ -377,7 +394,7 @@ Kids profile. Otherwise they are hidden, not greyed out. A title with no copy an
 - How Safari handles media loaded through a service worker is unknown.
 - Plex, and WebDAV servers set up for CORS, haven't been tried against live servers; the tests use fakes.
 - Folders work only in Chromium on a computer.
-- Original-file playback isn't offered for Jellyfin or Plex (see below).
+- Original-file playback isn't offered for Jellyfin or Plex (see [Not in the web version](#not-in-the-web-version)).
 - A WebDAV or folder video plays only if the browser can play its format.
 
 ## Playback

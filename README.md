@@ -28,7 +28,8 @@ matched to rich artwork and ratings, smart discovery, one-click "Get & Watch" an
 version of the [native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): the same library, the same
 Get & Watch rules and the same put.io folders, in any modern browser, with nothing to install. Profiles are shared
 with the native app through your put.io, so everyone keeps their own history, lists and settings, and Kids profiles
-show only titles rated for the child's age, behind a parent PIN. Play from put.io, Plex, Jellyfin, a WebDAV server or a folder on this computer. The player has Skip Intro, Go to Time and asks
+show only titles rated for the child's age, behind a parent PIN.
+Play from put.io, Plex, Jellyfin, a WebDAV server or a folder on this computer. The player has Skip Intro, Go to Time and asks
 how a movie or episode was when you finish it. Surprise Me skips what you've already seen (here or on IMDb), Blast from the Past
 brings back a favorite, and Movies and TV show what's new to stream and MDBList's charts.
 

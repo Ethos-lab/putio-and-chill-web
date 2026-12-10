@@ -156,7 +156,7 @@ source.
   of its files), as native does.
 - **Next Episode** prefers a copy from the same source as the current one, then the best copy of all (decision 13, a
   departure from native).
-- **Existing users** are those with a put.io token, a server, a library, or saved settings (`pc.settings.v1`), so
+- **Existing users** are those with a put.io token, a server, a library, saved settings (`pc.settings.v1`), or a pending put.io sign-out (revoked), so
   they skip the welcome flow.
 
 **The service worker.** A `<video src>` can't send a header, so for a WebDAV server with a password
