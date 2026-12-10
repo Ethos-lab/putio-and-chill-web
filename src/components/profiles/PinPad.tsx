@@ -124,13 +124,13 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
           <DeleteGlyph />
         </button>
       </div>
-      {forgot ? (
+      {forgot && canForget(entry, state) ? (
         <div className="pin-forgot" role="status">
           <p className="small">{FORGOT_PIN_HELP}</p>
           <button type="button" className="pill pill-small" onClick={() => setForgot(false)}>Done</button>
         </div>
       ) : (
-        canForget(entry) && (
+        canForget(entry, state) && (
           <button type="button" className="pin-forgot-button" disabled={entry.busy} onClick={startForgot}>Forgot PIN?</button>
         )
       )}

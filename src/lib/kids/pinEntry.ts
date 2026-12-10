@@ -65,8 +65,10 @@ export function pinNotice(e: PinEntry, state: KidsPinState): string | undefined 
 export const keysEnabled = (e: PinEntry, state: KidsPinState): boolean =>
   e.lockedSeconds === undefined && !e.busy && !e.done && !needsPinFirst(e, state);
 
-/** "Forgot PIN?" while the current PIN is asked (also during a lock): it explains where to reset it. */
-export const canForget = (e: PinEntry): boolean => e.stage.kind === "current";
+/** "Forgot PIN?" while the current PIN is asked (also during a lock): it explains where to reset it. Not when no PIN
+ * is set: the apps show Change PIN (and so Forgot PIN?) only once one exists, so only the "No PIN is set yet" notice
+ * shows. */
+export const canForget = (e: PinEntry, state: KidsPinState): boolean => e.stage.kind === "current" && state !== "notSet";
 
 /** The lock's seconds left, as read again each second; undefined: it's over (or there's none). */
 export function tickLock(e: PinEntry, seconds: number | undefined): PinEntry {

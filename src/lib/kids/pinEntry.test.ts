@@ -143,7 +143,8 @@ describe("the PIN pad", () => {
     const e = startPin("check");
     expect(keysEnabled(e, "notSet")).toBe(false);
     expect(pinNotice(e, "notSet")).toBe("No PIN is set yet. Make one in Putio & Chill on an iPhone, iPad or Mac.");
-    expect(canForget(e)).toBe(true);
+    // With no PIN there is nothing to forget (native shows Change PIN only when one exists).
+    expect(canForget(e, "notSet")).toBe(false);
     // Making one needs no PIN first.
     expect(keysEnabled(startPin("create"), "notSet")).toBe(true);
     expect(pinNotice(startPin("create"), "notSet")).toBeUndefined();
@@ -151,11 +152,12 @@ describe("the PIN pad", () => {
 
   it("Forgot PIN? while the current PIN is asked (also before the profiles are read): it only explains", () => {
     const e = startPin("check");
-    expect(canForget(e)).toBe(true);
+    expect(canForget(e, "set")).toBe(true);
+    expect(canForget(e, "notRead")).toBe(true);
     expect(keysEnabled(e, "notRead")).toBe(true);
-    expect(canForget(startPin("check", 40))).toBe(true);
-    expect(canForget({ ...e, stage: { kind: "new" } })).toBe(false);
-    expect(canForget(startPin("create"))).toBe(false);
+    expect(canForget(startPin("check", 40), "set")).toBe(true);
+    expect(canForget({ ...e, stage: { kind: "new" } }, "set")).toBe(false);
+    expect(canForget(startPin("create"), "set")).toBe(false);
   });
 
   it("the Forgot PIN? text sends the parent to the apps, and never to a put.io sign-in here", () => {
