@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LibraryIndex } from "./library";
 import { PositionSync } from "./positionSync";
 
@@ -99,6 +99,20 @@ describe("PositionSync and profiles", () => {
     };
     await new PositionSync(new LibraryIndex(), 0).fetchAll(putio, [1, 2, 3, 3], 1000);
     expect(calls.sort()).toEqual([1, 2, 3]);
+  });
+
+  it("fetchAll stamps every copy of a batch with one read time: the further-along copy wins", async () => {
+    const other = { ...heat, id: 2, name: "Heat.1995.1080p.mkv" };
+    localStorage.setItem("pc.library.v1", JSON.stringify({ entries: [heat, other], updatedAt: 1, scope: "standard" }));
+    const index = new LibraryIndex();
+    let clock = 1_000_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => (clock += 1)); // every read of the clock is later
+    try {
+      const putio = { ...stub(), getStartFrom: async (id: number) => (id === 1 ? 3000 : 1000) };
+      await new PositionSync(index, 0).fetchAll(putio, [1, 2], 1000);
+    } finally { spy.mockRestore(); }
+    expect(index.position(1)?.watchedAt).toBe(index.position(2)?.watchedAt);
+    expect(index.resumeForTitleOf(heat)).toEqual({ seconds: 3000 });
   });
 
   it("fetchAll makes no put.io calls for another profile", async () => {

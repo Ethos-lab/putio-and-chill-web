@@ -59,25 +59,26 @@ export class PositionSync {
     await this.sendPending(putio);
     if (!due) return;
     const ids = this.lib.positionCandidates();
+    const readAt = Date.now(); // one time for the batch, as native: copies tie, and the further-along one wins
     let next = 0;
     const worker = async () => {
-      while (next < ids.length) await this.fetch(putio, ids[next++], CHECK_TIMEOUT_MS).catch(() => {});
+      while (next < ids.length) await this.fetch(putio, ids[next++], CHECK_TIMEOUT_MS, readAt).catch(() => {});
     };
     await Promise.all(Array.from({ length: CHECK_PARALLEL }, worker));
   }
 
   /** put.io's position for one file, merged in (newest wins). Rejects when it can't be read in time. Another
-   * profile's positions are only ever here: nothing is asked. */
-  async fetch(putio: StartFromClient, fileID: number, timeoutMs: number): Promise<void> {
+   * profile's positions are only ever here: nothing is asked. `readAt` is shared by every file of a batch. */
+  async fetch(putio: StartFromClient, fileID: number, timeoutMs: number, readAt = Date.now()): Promise<void> {
     if (!this.lib.followsSharedWatchState) return;
-    const readAt = Date.now();
     const seconds = await withTimeout(timeoutMs, (signal) => putio.getStartFrom(fileID, signal));
     this.lib.notePutioPosition(fileID, seconds, readAt);
   }
 
   /** put.io's positions for several files at once (a title's copies), each within `timeoutMs`; failures skipped. */
   async fetchAll(putio: StartFromClient, fileIDs: number[], timeoutMs: number): Promise<void> {
-    await Promise.all([...new Set(fileIDs)].map((id) => this.fetch(putio, id, timeoutMs).catch(() => {})));
+    const readAt = Date.now();
+    await Promise.all([...new Set(fileIDs)].map((id) => this.fetch(putio, id, timeoutMs, readAt).catch(() => {})));
   }
 
   private send(putio: StartFromClient, fileID: number): Promise<void> {
