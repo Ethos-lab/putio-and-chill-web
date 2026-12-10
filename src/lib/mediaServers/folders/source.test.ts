@@ -10,7 +10,7 @@ const make = (files = FOLDER_FILES) => { const tree = fakeFolder("Media", files)
 const read = async (source: FolderSource) => (await source.libraryRead(new AbortController().signal));
 const flash = async () => (await read(make().source)).items.find((i) => i.entry.name === "Flash Gordon S01E01.mp4")!.entry;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("walkFolder", () => {
   it("finds the videos and their subtitles, leaving out hidden, skipped and too deep ones", async () => {
@@ -49,6 +49,17 @@ describe("walkFolder", () => {
     const files = { "m/sample-movie.mkv": "x", "m/Movie.mkv": "x" };
     expect((await walkFolder(fakeFolder("Media", files).root)).videos.map((v) => v.path)).toEqual(["m/Movie.mkv"]);
   });
+  it("stops at the time budget (60 s from the start), keeping what it found, incomplete", async () => {
+    let t = 0;
+    const tree = fakeFolder("Media", FOLDER_FILES);
+    const walk = await walkFolder(tree.root, {}, undefined);
+    expect(walk.videos).toHaveLength(2);
+    const timed = await walkFolder(tree.root, { now: () => { const v = t; t += 20_000; return v; } });
+    expect(timed.complete).toBe(false);
+    expect(timed.videos.length).toBeLessThan(2);
+    const slow = await walkFolder(fakeFolder("Media", FOLDER_FILES).root, { budgetMs: 0 });
+    expect(slow).toEqual({ videos: [], complete: false });
+  });
   it("the caller's abort goes through", async () => {
     const abort = new AbortController();
     abort.abort();
@@ -85,7 +96,8 @@ describe("FolderSource", () => {
   it("stream is a blob address that release revokes", async () => {
     const create = vi.fn(() => "blob:abc");
     const revoke = vi.fn();
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
+    vi.spyOn(URL, "createObjectURL").mockImplementation(create);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(revoke);
     const { source } = make();
     const entry = (await read(source)).items[0]!.entry;
     const stream = await source.stream(entry);
@@ -106,6 +118,19 @@ describe("FolderSource", () => {
     const tail = await access.fetch("folder://x", { headers: { Range: "bytes=15-" } });
     expect(await tail.text()).toBe("fghij");
     expect((await access.fetch("folder://x", { headers: { Range: "bytes=15-99" } })).headers.get("Content-Range")).toBe("bytes 15-19/20");
+  });
+  it("a failed range read isn't cached: the next one tries again", async () => {
+    const tree = fakeFolder("Media", FOLDER_FILES);
+    const source = new FolderSource({ record, handle: tree.root });
+    const entry = (await read(source)).items.find((i) => i.entry.name === "Sintel (2010).mp4")!.entry;
+    const access = (await source.rangeRead(entry))!;
+    let failing = true;
+    const handle = tree.root as unknown as { getDirectoryHandle: (n: string) => Promise<FileSystemDirectoryHandle> };
+    const getDir = handle.getDirectoryHandle;
+    handle.getDirectoryHandle = async (n) => { if (failing) throw new Error("transient"); return getDir(n); };
+    await expect(access.fetch("folder://x", { headers: { Range: "bytes=0-1" } })).rejects.toThrow("transient");
+    failing = false;
+    expect(await (await access.fetch("folder://x", { headers: { Range: "bytes=0-1" } })).text()).toBe("01");
   });
   it("subtitles list the sidecars and subtitleText reads them", async () => {
     const { source } = make();

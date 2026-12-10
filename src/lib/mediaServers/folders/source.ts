@@ -16,7 +16,14 @@ export class FolderPermissionError extends Error {
   constructor() { super(FOLDER_TEXT.allow); this.name = "FolderPermissionError"; }
 }
 
-export interface FolderLimits { maxDepth: number; maxFiles: number; maxVisited: number }
+export interface FolderLimits {
+  maxDepth: number; maxFiles: number; maxVisited: number;
+  /** How long the walk may take, from its start (native's `scanBudget`, 60 s): past it, what was found is kept. */
+  budgetMs: number;
+  /** The clock, for tests. */
+  now: () => number;
+}
+export const FOLDER_SCAN_BUDGET_MS = 60_000;
 export interface FolderVideo { path: string; file: () => Promise<File>; size?: number; modified?: number; subtitles: string[] }
 
 /** Native's `LibraryIndex.isSample`: "sample" in the name, under 300 MB. */
@@ -32,20 +39,23 @@ export async function walkFolder(
   limits: Partial<FolderLimits> = {},
   signal?: AbortSignal,
 ): Promise<{ videos: FolderVideo[]; complete: boolean }> {
-  const max = { maxDepth: FOLDER_RULES.maxDepth, maxFiles: FOLDER_RULES.maxFiles, maxVisited: FOLDER_RULES.maxVisited, ...limits };
+  const max = { maxDepth: FOLDER_RULES.maxDepth, maxFiles: FOLDER_RULES.maxFiles, maxVisited: FOLDER_RULES.maxVisited, budgetMs: FOLDER_SCAN_BUDGET_MS, now: Date.now, ...limits };
+  const deadline = max.now() + max.budgetMs;
+  const late = () => max.now() >= deadline;
   const videos: FolderVideo[] = [];
   const queue: { handle: FileSystemDirectoryHandle; prefix: string; depth: number }[] = [{ handle: root, prefix: "", depth: 0 }];
   let visited = 0;
   let stopped = false;
   let passedOver = false;
   for (let next = 0; next < queue.length && !stopped; next++) {
+    if (next > 0 && late()) { stopped = true; break; }
     const { handle, prefix, depth } = queue[next]!;
     const found: { name: string; handle: FileSystemFileHandle }[] = [];
     const names: string[] = [];
     try {
       for await (const [name, child] of handle.entries()) {
         signal?.throwIfAborted();
-        if (visited >= max.maxVisited) { stopped = true; break; }
+        if (visited >= max.maxVisited || late()) { stopped = true; break; }
         visited += 1;
         if (child.kind === "directory") {
           if (depth < max.maxDepth && !skipsFolder(name)) queue.push({ handle: child as FileSystemDirectoryHandle, prefix: `${prefix}${name}/`, depth: depth + 1 });
@@ -62,7 +72,7 @@ export async function walkFolder(
     // A listing cut short by a limit still finishes the videos it saw.
     const subtitleNames = names.filter(isSubtitleName);
     for (const { name, handle: fileHandle } of found) {
-      if (videos.length >= max.maxFiles) { stopped = true; break; }
+      if (videos.length >= max.maxFiles || late()) { stopped = true; break; }
       signal?.throwIfAborted();
       let file: File;
       try { file = await fileHandle.getFile(); } catch { passedOver = true; continue; }
@@ -181,7 +191,10 @@ export class FolderSource implements MediaSource {
     let file: Promise<File> | undefined;
     const fetchRange = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-      const local = await (file ??= this.fileAt(relativePath));
+      const pending = (file ??= this.fileAt(relativePath));
+      // A failed read isn't kept: the next one tries again.
+      pending.catch(() => { if (file === pending) file = undefined; });
+      const local = await pending;
       const match = /^bytes=(\d*)-(\d*)$/.exec(headers.get("Range")?.trim() ?? "");
       if (!match || (match[1] === "" && match[2] === "")) return new Response(local, { status: 200 });
       const last = local.size - 1;
