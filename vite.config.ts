@@ -87,7 +87,11 @@ function proxyGuard(): Plugin {
   };
 }
 
+/** `VITE_FAKE_PUTIO=1 npm run dev` (src/dev/fakePutio.ts) runs on its own port, so its browser storage is never the
+ * one a real put.io sign-in at 5173 uses. */
+const fakePutio = process.env.VITE_FAKE_PUTIO === "1";
+
 export default defineConfig({
   plugins: [react(), proxyGuard()],
-  server: { port: 5173, proxy: devProxy() },
+  server: { port: fakePutio ? 5174 : 5173, strictPort: fakePutio, proxy: devProxy() },
 });
