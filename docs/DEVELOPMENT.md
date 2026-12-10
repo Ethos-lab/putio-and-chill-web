@@ -128,6 +128,52 @@ still the real one (it is only read).
 - **Never in a build**: `main.tsx` loads the module only when `import.meta.env.DEV` is true and the variable is `1`, so
   `npm run build` leaves it out. To check, `grep -r fake-putio-dev-only dist` finds nothing after a build.
 
+### Fake media servers
+
+`VITE_FAKE_PUTIO=1 npm run dev` also pretends to be the media servers (`src/dev/fakeMediaServers.ts`), through the
+same `fetch` hook, so nothing reaches a network. Run `npm run fake:media` first (needs ffmpeg): it writes the Bluey
+HLS test pattern in `.fake-media/bluey/` and `.fake-media/sample.mp4` (7 minutes, 640x360, H.264 and AAC), both
+git-ignored and served at `/fake-media/`. A file already there is kept. Without them the player fails, which checks
+the error text.
+
+| Server | Address | Sign in | What is in it |
+|---|---|---|---|
+| Jellyfin, "Fake Jellyfin" | `https://jellyfin.fake.invalid` | Quick Connect (approved after 6 s) or `alex` / `fake` | Arrival; Bluey S01E02 (Intro 0:15-0:45, Outro from 6:10, an English sidecar) and S01E03 |
+| plex.tv | the code is `FAKE`, claimed after 6 s | the user is `alex-fake` | "Living Room" with a local `https://192-168-1-20.fake-plex.invalid:32400`, a remote and a relay address: Inside Out, and Bluey S01E04 with intro and credits markers |
+| WebDAV | `https://dav.fake.invalid` | `alex` / `fake` | Sintel (2010) with an English `.srt`, and Flash Gordon S01E01 |
+| Folder | Add Folder (Chrome or Edge) | none | "Home Videos": Big Buck Bunny (2008) with an English `.vtt`. After a reload its permission is `prompt` until "Allow access" |
+
+- **`?welcome`**: `http://localhost:5174/?welcome` shows the welcome flow even though the fake is signed in (a
+  production build ignores it).
+- **Video**: Jellyfin's and Plex's HLS point at `/fake-media/bluey/index.m3u8`; WebDAV's file URL and the folder's files
+  are `/fake-media/sample.mp4`.
+- **Reports** to the fake Jellyfin and Plex are recorded in memory and change the items' user data. Another profile
+  sends none.
+- **The media-auth service worker** isn't used here (the fake WebDAV URLs are same-origin); its unit tests cover it.
+- **Real servers**: tests never call one, and never add a real server while checking. Add real ones by hand only.
+
+### The media servers checklist
+
+Run `npm run fake:media`, then `VITE_FAKE_PUTIO=1 npm run dev`, and open `http://localhost:5174`.
+
+1. **Welcome.** `/?welcome`: the wall drifts; Get started; five cards (four in Safari or Firefox, without Folder); add
+   Jellyfin with Quick Connect (code shown, approved after 6 s); the card shows "Fake Jellyfin"; Start watching.
+2. **Jellyfin.** Home shows "New in Your Library" with Arrival and Bluey. Bluey S01E02 from Jellyfin plays the test
+   stream; Skip Intro shows at 0:15 (the server's segment); the Next Episode card shows at 6:10 with no hold delay; the
+   subtitles menu shows the English sidecar under "Fake Jellyfin".
+3. **Plex.** Settings → Media Servers → "Add Plex Account" shows code FAKE, and the account appears after 6 s. The
+   server row reads "Living Room · Local". Hiding it removes Inside Out from Movies, and showing it brings it back.
+4. **WebDAV.** "Add WebDAV Server" with `https://dav.fake.invalid`, alex / fake: Sintel and Flash Gordon appear. A wrong
+   password says "Wrong username or password." `http://example.com` says "Use https:// for servers outside your home
+   network."
+5. **Folder.** In Chrome, "Add Folder" adds "Home Videos". Reload: the row says "Allow access"; press it and Big Buck
+   Bunny comes back. Play it: `sample.mp4` plays, and the English sidecar is offered.
+6. **Sign out of put.io.** The Jellyfin, Plex, WebDAV and folder titles stay, and their positions too. Files and Trash
+   are gone from Library. Get & Watch is gone everywhere. Smart Get is gone from Settings.
+7. **Sign in again** with the fake code: put.io's titles come back next to the servers.
+8. **Profiles.** Switch to Sam. Play Arrival from Jellyfin and close: no report reaches the fake server (its log of
+   reports shows only Alex's).
+
 ## Profile files
 
 Profiles are files in the user's put.io (`Putio & Chill Profiles/<id>.json` and `<id>.jpg`), read and written by the

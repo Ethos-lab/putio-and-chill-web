@@ -16,6 +16,11 @@ lists what the web version leaves out.
 - [IMDb](#imdb)
 - [Blast from the Past](#blast-from-the-past)
 - [Library, Files and Trash](#library-files-and-trash)
+- [Libraries](#libraries)
+  - [WebDAV and CORS](#webdav-and-cors)
+  - [The welcome flow](#the-welcome-flow)
+  - [The Get gate](#the-get-gate)
+  - [Known limits](#known-limits)
 - [Playback](#playback)
 - [Subtitles](#subtitles)
 - [Ratings](#ratings)
@@ -263,6 +268,118 @@ lists what the web version leaves out.
 - **Trash**: deleted files wait in put.io's trash. Restore them, delete them for good, or Empty Trash to free the
   space.
 
+## Libraries
+
+A library is one place your videos live. put.io, Jellyfin, Plex, a WebDAV server and a folder on this computer all
+play in the same app, in one Library, matched to TMDB. Add them in the welcome flow or in Settings → Media Servers.
+
+- **put.io**: the code sign-in. It is optional: with only a Plex or Jellyfin server the app works for one person in
+  this browser, with no profiles, no Files or Trash, and no Get. Settings has "Sign In" for put.io, and signing out
+  keeps your media servers.
+- **Jellyfin**: the server's address, then Quick Connect (a code you approve in Jellyfin) or a username and password.
+  Only the access token is kept. Plays through the server's HLS stream, and reports progress and played back to it.
+  Intro and credits markers come from the server (Jellyfin 10.10 and later).
+- **Plex**: a code at plex.tv/link. The account's servers are listed, each reached over the best address that proves
+  who it is (https, including `plex.direct`, first). Hide a server to keep it out of the Library. Plays through
+  Plex's HLS stream (a relay is capped at 2 Mbps and 720p), reports progress, and reads intro and credits markers.
+- **WebDAV**: an address, and a user name and password if the server wants them. Videos are found by walking the
+  server (6 folders deep, 20 000 videos at most). The server has to allow this site (see below).
+- **Folders**: a folder on this computer, picked once and kept. Chrome and Edge only; after a reload the row says
+  "Allow access" until you press it.
+
+Sidecar subtitles next to a WebDAV or folder video (`Name.en.srt`, `Name.en.vtt`) are offered in the subtitles menu.
+Titles in more than one library play from the one you watched last. A server keeps one watch state, so only the main
+profile's progress is sent to it; another profile reports nothing.
+
+### What each kind needs
+
+The browser talks to your servers itself. Nothing goes through Putio & Chill's servers, and no password or token is
+ever put in a URL.
+
+| Kind | An https address | A plain http address on your network | Needs from the server |
+|---|---|---|---|
+| Jellyfin | Works everywhere | Chrome and Edge, after "Access other devices on your local network" is allowed; also from the dev server | Nothing (Jellyfin allows browsers by default) |
+| Plex | Works everywhere, through each server's `plex.direct` address | The same, for a local address | Nothing (Plex allows browsers) |
+| WebDAV | Works, if the server allows this site | The same as Jellyfin | CORS (below) |
+| Folder | Not applicable | Not applicable | Chrome or Edge on a computer |
+
+An http address is refused from the https site in Safari and Firefox: "This browser can't reach http:// addresses from a
+secure page. Use the server's https:// address." Outside your home network, https is required.
+
+### WebDAV and CORS
+
+Most WebDAV servers don't tell browsers that a page on another site may talk to them, so the browser refuses before
+the server sees a request. The server has to answer this site's requests with these headers:
+
+- `Access-Control-Allow-Origin` set to this site's address (the address you open Putio & Chill at);
+- `Access-Control-Allow-Methods` including `GET`, `HEAD`, `PROPFIND` and `OPTIONS`;
+- `Access-Control-Allow-Headers` including `Authorization`, `Depth`, `Content-Type` and `Range`;
+- an answer to the browser's `OPTIONS` check, without needing a sign-in (204).
+
+Replace `https://your-site.example` below with the address of this site. Adding a server tests this and says what
+failed. These examples are starting points: check them against your own server's setup.
+
+**rclone**
+
+```bash
+rclone serve webdav /path/to/videos --addr :8080 --user alex --pass secret \
+  --allow-origin https://your-site.example
+```
+
+**nginx** (in the `location` that serves WebDAV)
+
+```nginx
+add_header Access-Control-Allow-Origin "https://your-site.example" always;
+add_header Access-Control-Allow-Methods "GET, HEAD, PROPFIND, OPTIONS" always;
+add_header Access-Control-Allow-Headers "Authorization, Depth, Content-Type, Range" always;
+add_header Access-Control-Expose-Headers "Content-Range, Content-Length, Accept-Ranges" always;
+
+if ($request_method = OPTIONS) {
+    return 204;
+}
+```
+
+**Apache** (needs `mod_headers`; for `OPTIONS`, `mod_rewrite`)
+
+```apache
+Header always set Access-Control-Allow-Origin "https://your-site.example"
+Header always set Access-Control-Allow-Methods "GET, HEAD, PROPFIND, OPTIONS"
+Header always set Access-Control-Allow-Headers "Authorization, Depth, Content-Type, Range"
+Header always set Access-Control-Expose-Headers "Content-Range, Content-Length, Accept-Ranges"
+
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} OPTIONS
+RewriteRule ^ - [R=204,L]
+```
+
+A server that asks for a password for `OPTIONS` too will fail the check; let `OPTIONS` through unauthenticated.
+
+### The welcome flow
+
+A browser that has never been used sees a poster wall and "Get started", then "Where are your movies?" with a card for
+put.io, Plex, Jellyfin, WebDAV and (in Chrome and Edge) a folder. Add as many as you like. "Start watching" opens Home
+with the libraries, and "Just browse for now" opens it without any. Nothing is asked about Get or search sources.
+
+A browser that already has a put.io sign-in, a media server, a library or saved settings counts as an existing user
+and never sees it. In fake mode, `?welcome` shows it anyway.
+
+### The Get gate
+
+Get & Watch, Versions, Get season, an episode's Get, Choose a Version and Smart Get show only while they can work:
+put.io is signed in, `search-sources.json` was read from it and at least one source is on, and the profile isn't a
+Kids profile. Otherwise they are hidden, not greyed out. A title with no copy and no Get shows neither Play nor Get.
+
+### Known limits
+
+- Plex's `X-Plex-Token` header on the browser's preflight check hasn't been tried against a live server.
+- Whether Chrome lets the service worker see http WebDAV video requests (a page can't send a password with a plain
+  video address) is unverified.
+- How Safari handles media loaded through a service worker is unknown.
+- Plex, and WebDAV servers set up for CORS, haven't been tried against live servers; the tests use fakes.
+- Folders work only in Chromium on a computer.
+- Original-file playback isn't offered for Jellyfin or Plex (see below).
+- A WebDAV or folder video plays only if the browser can play its format.
+
 ## Playback
 
 - **Streaming**: put.io's HLS stream through hls.js (or the browser's own player where HLS is native, as in Safari).
@@ -335,6 +452,8 @@ Settings asks for the PIN first.
   version**.
 - **Search Sources**: what was read from `search-sources.json` (how many sources and when, or the error), a Reload
   button, and an on/off switch for each source with its last error. Without the file it explains where to put it.
+- **Media Servers**: Jellyfin, Plex, WebDAV and folders (see Libraries): add, sign in again, hide, remove. It is
+  also where put.io's sign-in lives. "Help" links to WebDAV and CORS.
 - **Library**: update automatically, how often (never more often than every 5 minutes), Update Now, last updated.
 - **put.io Folders**: Movies and TV folders picked by browsing put.io, season folders, or the defaults.
 - **Connected Services**: what the app uses (TMDB, OpenSubtitles, MDBList) and whether each is connected.
@@ -347,3 +466,13 @@ Things a browser can't do, or that only make sense on a device, stay in the
 offline downloads, Siri, Spotlight, widgets, Live Activities, Control Center, Top Shelf, Ask Chill, episode alerts for followed shows, MDBList ratings, a built-in MDBList key, iCloud My List, Organize
 library and Clean Up, and settings shared through iCloud Keychain. Here, personal settings travel with the profile
 through put.io, and the rest stay in this browser.
+
+Media servers add a few more:
+
+- **Original-file playback from Jellyfin and Plex.** It would need a token in the video's address. Their HLS streams
+  already copy H.264 when they can.
+- **Formats a browser can't play**, such as MKV outside Chromium, AVI or DTS audio. Plex and Jellyfin convert; plain
+  WebDAV and folder files don't.
+- **Folders outside Chromium.** Safari and Firefox can't keep access to a folder.
+- **A proxy for media servers**, server artwork (posters stay TMDB's), and SMB or NFS shares (except through a folder
+  the operating system mounted and Chromium can pick).

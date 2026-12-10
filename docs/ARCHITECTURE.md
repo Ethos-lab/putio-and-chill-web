@@ -110,6 +110,61 @@ same-origin proxy for the few services that don't allow that.
 | `kidsFilter.ts`, `kidsAccess.ts` | The minimum age per rating and country; what a Kids profile may see (fails closed: unknown, unrated or not looked up is hidden) |
 | `kidsPin.ts`, `pinEntry.ts` | The parent PIN (PBKDF2, tries and the 60 s lock) and the PIN pad's states; Forgot PIN? on the web only points to the apps |
 
+### `src/lib/mediaServers`
+
+Libraries other than put.io (a port of native's `MediaServers/`). The browser talks to each server directly: no proxy,
+and no new proxy target.
+
+| File | Role |
+|---|---|
+| `types.ts` | The model: `MediaSource`, `EntrySource`, `SourceItem`, `SourceLibrary`, `SourceProgress`, `PlayStream`, `MediaAuthRule` (types only) |
+| `sourceID.ts`, `sourceKeys.ts` | The id scheme (below) and the map from web ids to native digits, so profile files keep native's exact numbers |
+| `store.ts`, `storeWrites.ts` | The saved servers and their secrets. `store.ts` is the reads, in the first load; writes go through the lazy `serverWrites(store)` |
+| `serverAddress.ts` | Normalising an address, home-network detection, and `reachOf` (direct, local network or blocked) |
+| `http.ts` | A request with a timeout and abort, and errors that name only the service and the status |
+| `jellyfin/`, `plex/`, `webdav/`, `folders/` | One client and one `MediaSource` per kind; `plex/` also has plex.tv and the connector that picks an address; `folders/` has the handle store and the picker rules |
+| `registry.ts`, `refresh.ts` | One source instance per server, and reading every source at once (each with its own abort; a failed one keeps its last entries) |
+| `librarySources.ts` | The library's media-server writes, through the lazy `library.sources()`: `applySource`, `removeSource`, `noteSourceProgress` |
+| `libraryChoices.ts` | The cards of the welcome flow (a port of `LibraryChoices.make`) |
+| `folderRules.ts`, `sidecarSubtitles.ts` | Which files a walk keeps, and the subtitles next to a video |
+| `mediaAuth.ts` | The page's side of the media-auth service worker |
+
+Also here: `src/lib/getGate.ts` (when Get can work) and `src/lib/onboarding.ts` (who sees the welcome flow) are tiny
+and in the first load; `src/lib/player/playSource.ts`, `sourceReports.ts` and `nextEpisode.ts` play and report from a
+source.
+
+**Storage keys** (never in the profile file; kept across a put.io sign-out):
+
+| Key | What |
+|---|---|
+| `pc.mediaServers.v1` | Jellyfin servers, the Plex account and servers, WebDAV servers, folder records. No secrets |
+| `pc.mediaServerSecrets.v1` | Tokens and passwords, by native's keychain names (`jellyfin.<id>`, `plex.account`, `plex.<id>`, `webdav.<id>`) |
+| `pc.deviceID.v1` | A UUID made once: Jellyfin's `DeviceId`, Plex's client identifier |
+| `pc.sourceKeys.v1` | Web id to native digits (hashes of item keys only) |
+| `pc.onboarded.v1` | `"1"` once the welcome flow was done or an existing user was seen |
+| IndexedDB `pc-folders` | Folder handles by folder id (they can't go in localStorage) |
+
+**The id scheme.** A media-server entry's native id is the first 8 bytes of SHA-256 of its key, with the top bit set
+(near -2^63), which doesn't fit a JavaScript number. The web id is `Number(native >> 11n)`, exact and negative, and
+`pc.sourceKeys.v1` keeps the native digits for the profile file. Keys are `jf:<serverID>:<itemID>`,
+`px:<serverID>:<ratingKey>`, `dav:<id>:<path>` and `dir:<id>:<NFC relative path>`. put.io ids are never negative.
+
+**What was decided on the way**
+
+- **Sign-out** (`library.clear({ keepSources: true })`): media servers and their entries stay, and non-main profile state is
+  reset to main's. `removeSource` drops a server's watch state (positions, marks, lengths, Fix Match and subtitle choices
+  of its files), as native does.
+- **Next Episode** prefers a copy from the same source as the current one, then the best copy of all (decision 13, a
+  departure from native).
+- **Existing users** are those with a put.io token, a server, a library, or saved settings (`pc.settings.v1`), so
+  they skip the welcome flow.
+
+**The service worker.** A `<video src>` can't send a header, so for a WebDAV server with a password
+`public/media-auth-sw.js` (plain JS, no cache, no log) adds `Authorization` to requests under the server's address. The
+page registers it at scope `/` on the first such play and posts the rule (kept 6 h, posted again every 20 s while
+playing); the rule lives in the worker's memory only. Jellyfin and Plex use hls.js and send their tokens as headers on
+every playlist and segment request instead.
+
 ### `src/state`
 
 - `session.tsx`: the put.io token and the search-sources state, sign in and out (the profile in use is saved first). A
@@ -137,6 +192,9 @@ same-origin proxy for the few services that don't allow that.
 - `dev/fakePutio.ts`: a pretend put.io for `VITE_FAKE_PUTIO=1 npm run dev`, loaded only in development (see
   [Development](DEVELOPMENT.md#fake-putio)).
 - `dev/fakeDiscovery.ts`: a pretend IMDb and MDBList for the same fake mode.
+- `dev/fakeMediaServers.ts`: pretend Jellyfin, Plex, plex.tv, WebDAV and a folder (see
+  [Development](DEVELOPMENT.md#fake-media-servers)).
+- `components/mediaServers/` and `pages/Welcome.tsx`: the add dialogs and the welcome flow, all lazy.
 
 ## The proxy
 
@@ -207,6 +265,23 @@ fixed service, add a name and base address to `proxyTargets` (and any headers it
 5. On close, the play teaches the show's credits length when it qualifies, then the rating ask is decided
    (`ratingAsk.ts`) and `RatingHost` shows "How was it?" outside the player.
 
+**A Plex episode plays**
+1. The entry says where it is (`EntrySource` with the server and rating key); `playSource.ts` asks the registry for
+   that Plex source and gets an HLS stream plus the `X-Plex-Token` header, never a token in the URL.
+2. The server's position is read (2 s at most, main profile only) and `library.noteSourceProgress` merges it; part 3's
+   copy rule decides where to resume.
+3. hls.js sends the header on every playlist and segment request. Intro and credits markers come from
+   `metadata?includeMarkers=1`; subtitles from the stream's key.
+4. `sourceReports.ts` sends `timeline` with each 10 s save, `scrobble` once (skipped past 90%), and stops the transcode on
+   close. Another profile sends nothing. Next Episode looks first for a copy on the same server.
+
+**Signing out of put.io with a Jellyfin server**
+1. Sign Out asks "Sign out of put.io? ... Your media servers stay."
+2. `leaveAccount` saves the profile in use, then `forgetAccount` clears the put.io token and its library with
+   `keepSources`: Jellyfin's entries, positions and marks stay, and state of other profiles is reset to main's.
+3. `mediaServers` and their secrets aren't touched; Library hides Files and Trash, and the Get gate closes (no put.io).
+4. Signing in again with a code brings put.io's titles back next to the server's.
+
 **Switching profile**
 1. Who's watching? calls the controller's `pick`. Inside a Kids profile, leaving it needs the PIN first; while a
    video plays, the switch waits until the player closes.
@@ -228,6 +303,7 @@ fixed service, add a name and base address to `proxyTargets` (and any headers it
 | Settings, My List, recent searches, sign-ins | localStorage (`pc.settings.v1`, `pc.mylist.log.v1`, `pc.search.recent.v1`, …) | On change |
 | The person's title marks, watch log, hidden cards, files known gone, change stamps | localStorage (`pc.titleMarks.v1`, `pc.watchLog.v1`, `pc.hiddenCards.v1`, `pc.goneFiles.v1`, `pc.person.changedAt.v1`) | On change; replaced when a profile is applied |
 | Profiles of each put.io account | localStorage: copies as file text (`pc.profiles.<account>.v1`), the pick (`pc.profile.active.<account>`), held history (`pc.profile.unclaimed.<account>`), main's positions not yet sent (`pc.profile.mainUnsent.<account>`); the profile the browser holds (`pc.profile.applied.v1`); whether put.io's positions are followed (`pc.library.followsShared.v1`) | Saved to put.io every 30 s when changed, when the tab hides or closes and when the player closes (once a minute while playing); read at start, when the tab comes back (once a minute at most) and when Who's watching? opens |
+| Media servers, their secrets, folder handles, native ids | localStorage (`pc.mediaServers.v1`, `pc.mediaServerSecrets.v1`, `pc.sourceKeys.v1`), IndexedDB `pc-folders` | On change; kept at put.io sign-out; each server is read again with the library, and Plex's server list daily |
 | Profile photos | Memory | Read from put.io on each page load |
 | Chapters of files | localStorage (`pc.chapters.v1`): 200 files | Kept; cleared at sign-out |
 | Intro times | localStorage (`pc.introTimes.v1`): TheIntroDB answers per episode | 30 days when found, 3 days when none; failures aren't cached |
