@@ -8,6 +8,7 @@ import {
   canForget, deleteDigit, FORGOT_PIN_HELP, keysEnabled, pinNotice, pinTitle, startPin, tickLock, typeDigit, type PinActions, type PinEntry,
   type PinPurpose,
 } from "../../lib/kids/pinEntry";
+import { watchForReset } from "../../lib/kids/forgotWatch";
 import type { KidsPinState } from "../../lib/profiles/controller";
 import { useProfiles } from "../../state/profiles";
 import { Dialog } from "../files/Dialog";
@@ -22,10 +23,11 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
   const show = useCallback((e: PinEntry) => { current.current = e; setEntry(e); }, []);
   /** A digit is being checked or set: further keys wait. */
   const working = useRef(false);
-  /** "Forgot PIN?" pressed: its explanation shows (until closed), and put.io is read whenever the tab comes back, so a
-   * PIN reset on a phone works here at once. */
+  /** "Forgot PIN?" pressed: its explanation shows (until closed), and put.io is read whenever the tab comes back and
+   * every 20 s, so a PIN reset on a phone works here at once. */
   const [forgot, setForgot] = useState(false);
-  const [waitingForReset, setWaitingForReset] = useState(false);
+  const doneButton = useRef<HTMLButtonElement>(null);
+  const forgotWas = useRef(false);
   const live = useRef(true);
   const done = useRef(onDone);
   done.current = onDone;
@@ -38,16 +40,19 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
     return () => { live.current = false; };
   }, []);
 
+  // Only while the explanation shows (not once Done or the pad closes).
+  const explaining = forgot && canForget(entry, state);
   useEffect(() => {
-    if (!waitingForReset || !controller) return;
-    const read = () => { if (document.visibilityState !== "hidden") void controller.refresh({ force: true }); };
-    window.addEventListener("focus", read);
-    document.addEventListener("visibilitychange", read);
-    return () => {
-      window.removeEventListener("focus", read);
-      document.removeEventListener("visibilitychange", read);
-    };
-  }, [waitingForReset, controller]);
+    if (!explaining || !controller) return;
+    return watchForReset(() => { if (document.visibilityState !== "hidden") void controller.refresh({ force: true }); });
+  }, [explaining, controller]);
+
+  // The button pressed is replaced by the explanation (or the link): focus moves on, so digits and Escape keep working.
+  useEffect(() => {
+    if (explaining) doneButton.current?.focus();
+    else if (forgotWas.current) box.current?.focus();
+    forgotWas.current = explaining;
+  }, [explaining]);
 
   // The lock's countdown, read again each second until it's over.
   const locked = entry.lockedSeconds !== undefined;
@@ -89,7 +94,6 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
 
   function startForgot() {
     setForgot(true);
-    setWaitingForReset(true);
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -124,10 +128,10 @@ export function PinPad({ purpose, onDone, onCancel, frame }: { purpose: PinPurpo
           <DeleteGlyph />
         </button>
       </div>
-      {forgot && canForget(entry, state) ? (
+      {explaining ? (
         <div className="pin-forgot" role="status">
           <p className="small">{FORGOT_PIN_HELP}</p>
-          <button type="button" className="pill pill-small" onClick={() => setForgot(false)}>Done</button>
+          <button ref={doneButton} type="button" className="pill pill-small" onClick={() => setForgot(false)}>Done</button>
         </div>
       ) : (
         canForget(entry, state) && (
