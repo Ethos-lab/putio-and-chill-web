@@ -1,4 +1,4 @@
-import { defineConfig, type Connect, type Plugin, type ProxyOptions } from "vite";
+import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import { allowsMethod, forwardHeaders, proxyTargets, resolveProxy, subtitleFilePath, subtitleFileResponse, type ProxyTarget } from "./src/api/sources/proxyTargets";
 import { handleSourceProxy, SOURCE_PROXY_PREFIX } from "./src/api/sources/sourceProxy";
@@ -88,10 +88,12 @@ function proxyGuard(): Plugin {
 }
 
 /** `VITE_FAKE_PUTIO=1 npm run dev` (src/dev/fakePutio.ts) runs on its own port, so its browser storage is never the
- * one a real put.io sign-in at 5173 uses. */
-const fakePutio = process.env.VITE_FAKE_PUTIO === "1";
-
-export default defineConfig({
-  plugins: [react(), proxyGuard()],
-  server: { port: fakePutio ? 5174 : 5173, strictPort: fakePutio, proxy: devProxy() },
+ * one a real put.io sign-in at 5173 uses. Read as the app reads it (the shell, or a `.env*` file), so the port follows
+ * however it's set. */
+export default defineConfig(({ mode }) => {
+  const fakePutio = loadEnv(mode, process.cwd(), "VITE_").VITE_FAKE_PUTIO === "1";
+  return {
+    plugins: [react(), proxyGuard()],
+    server: { port: fakePutio ? 5174 : 5173, strictPort: fakePutio, proxy: devProxy() },
+  };
 });
