@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "./controlsFade";
+import { focusHoldAfterBlur, isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "./controlsFade";
 
 describe("controls fade", () => {
   it("fades with nothing holding them, paused or not", () => {
@@ -30,5 +30,14 @@ describe("keyboard focus", () => {
   });
   it("counts as keyboard focus when the selector is unsupported", () => {
     expect(isKeyboardFocus({ matches: () => { throw new Error("unsupported"); } })).toBe(true);
+  });
+});
+
+describe("focus hold on blur", () => {
+  it("never sets the hold, only keeps or clears it", () => {
+    expect(focusHoldAfterBlur(false, true)).toBe(false);
+    expect(focusHoldAfterBlur(true, true)).toBe(true);
+    expect(focusHoldAfterBlur(true, false)).toBe(false);
+    expect(focusHoldAfterBlur(false, false)).toBe(false);
   });
 });

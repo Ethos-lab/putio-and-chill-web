@@ -9,7 +9,7 @@ export interface FadeHolds {
   error: boolean;
   /** Keyboard focus is on a control (the browser's stand-in for a screen reader). */
   focusInside: boolean;
-  /** A mouse pointer is over the top or bottom bar. */
+  /** A mouse pointer is over the top, center or bottom bar. */
   pointerOverControls: boolean;
 }
 
@@ -42,3 +42,6 @@ export function isKeyboardFocus(el: { matches(selector: string): boolean }): boo
     return true;
   }
 }
+
+/** The focus hold after a blur: it only ever clears (when focus leaves the controls); setting it is up to a keyboard focus. */
+export const focusHoldAfterBlur = (held: boolean, focusStaysInControls: boolean): boolean => held && focusStaysInControls;

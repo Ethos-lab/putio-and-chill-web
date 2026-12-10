@@ -15,7 +15,7 @@ import { SubtitleOverlay, useVideoFrame } from "../components/player/SubtitleOve
 import { audioLabels, bestAudioIndex } from "../components/player/subtitles";
 import { useSubtitles } from "../components/player/useSubtitles";
 import { clock } from "../lib/format";
-import { CONTROLS_FADE_MS, isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "../lib/player/controlsFade";
+import { CONTROLS_FADE_MS, focusHoldAfterBlur, isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "../lib/player/controlsFade";
 import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
@@ -421,7 +421,7 @@ function PlayerScreen({ id }: { id: number }) {
       onPointerDown={(e) => { lastPointer.current = e.pointerType; if (e.pointerType === "mouse") holds.current.focusInside = false; }}
       onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey) poke(); }}
       onFocus={(e) => { if (inControls(e.target) && isKeyboardFocus(e.target as Element)) { holds.current.focusInside = true; poke(); } }}
-      onBlur={(e) => { holds.current.focusInside = inControls(e.relatedTarget); poke(); }}
+      onBlur={(e) => { holds.current.focusInside = focusHoldAfterBlur(holds.current.focusInside, inControls(e.relatedTarget)); poke(); }}
       onClick={(e) => {
         if (e.target instanceof Element && e.target.closest(".dialog-backdrop")) return;
         const swallow = swallowClick.current;
