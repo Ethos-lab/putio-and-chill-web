@@ -6,7 +6,8 @@
 import type { SubtitleStyle } from "../settings";
 import { mergeChanges, mergeRatings, mergeWatchLog, setOwn } from "./logs";
 import type { ProfileIconName } from "./iconNames";
-import { canonicalJSON, fileDate, fromBase64, parseFileDate, toBase64 } from "./profileJSON";
+import { sourceKeys } from "../mediaServers/sourceKeys";
+import { BigID, canonicalJSON, fileDate, fromBase64, parseFileDate, parseJSONKeepingIDs, toBase64 } from "./profileJSON";
 import { mergeMarks } from "./titleMarks";
 
 export const PROFILE_VERSION = 1;
@@ -41,7 +42,8 @@ export interface SubtitleChoiceRecord { subtitleFileID: number; putioKey?: strin
 export interface KidsInfo { birthYear: number; birthMonth: number }
 /** salt and hash as the file has them (base64). */
 export interface KidsPinRecord { salt: string; hash: string; at: number }
-/** Maps keyed by put.io file id in decimal, as in the file. */
+/** Maps keyed by file id in decimal: put.io's as in the file, media-server entries by their web id (the file has
+ * native's digits; lib/mediaServers/sourceKeys.ts). */
 export interface ProfileWatchState { positions: Record<string, WatchProgressRecord>; hiddenCards: Record<string, number>; log: WatchLogEntry[] }
 export interface Profile {
   version: number; id: string; name: string; picture: ProfilePicture; isMain: boolean;
@@ -76,11 +78,19 @@ const fail = (what: string): never => { throw new ProfileFileError(what); };
 const field = (o: Obj, k: string): unknown => (has(o, k) && o[k] !== null ? o[k] : undefined);
 
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
+/** A whole number; a BigID outside an id field reads as the nearest number, as JSON.parse did before. */
+const wholeOf = (v: unknown): number | undefined => (isInt(v) ? v : v instanceof BigID ? Number(v.digits) : undefined);
 
 function str(o: Obj, k: string): string { const v = field(o, k); return typeof v === "string" ? v : fail(`${k} isn't text.`); }
 function optStr(o: Obj, k: string): string | undefined { const v = field(o, k); return v === undefined ? undefined : typeof v === "string" ? v : fail(`${k} isn't text.`); }
-function int(o: Obj, k: string): number { const v = field(o, k); return isInt(v) ? v : fail(`${k} isn't a whole number.`); }
-function optInt(o: Obj, k: string): number | undefined { const v = field(o, k); return v === undefined ? undefined : isInt(v) ? v : fail(`${k} isn't a whole number.`); }
+function int(o: Obj, k: string): number { const v = wholeOf(field(o, k)); return v !== undefined ? v : fail(`${k} isn't a whole number.`); }
+function optInt(o: Obj, k: string): number | undefined { const raw = field(o, k); if (raw === undefined) return undefined; const v = wholeOf(raw); return v !== undefined ? v : fail(`${k} isn't a whole number.`); }
+/** A file id: put.io's as they are, native's media-server ids as the app's web ids. */
+function fileID(o: Obj, k: string): number {
+  const v = field(o, k);
+  const id = isInt(v) && Number.isSafeInteger(v) ? v : v instanceof BigID ? sourceKeys.idOf(v.digits) : undefined;
+  return id !== undefined ? id : fail(`${k} isn't a file id.`);
+}
 function bool(o: Obj, k: string): boolean { const v = field(o, k); return typeof v === "boolean" ? v : fail(`${k} isn't true or false.`); }
 function optBool(o: Obj, k: string): boolean | undefined { const v = field(o, k); return v === undefined ? undefined : typeof v === "boolean" ? v : fail(`${k} isn't true or false.`); }
 function readDate(v: unknown, k: string): number {
@@ -95,15 +105,17 @@ function list<T>(o: Obj, k: string, read: (v: unknown) => T): T[] {
   if (v === undefined) return [];
   return Array.isArray(v) ? v.map(read) : fail(`${k} isn't a list.`);
 }
-/** Maps keyed by put.io file id: every value must read; keys that aren't integers are skipped. */
+/** Maps keyed by file id: put.io's, and native's media-server ids (read as web ids). Every value must read; keys that
+ * aren't whole numbers in Int64 are skipped. */
 function fileIDMap<T>(o: Obj, k: string, read: (v: unknown) => T): Record<string, T> {
   const v = field(o, k);
   const out: Record<string, T> = {};
   if (v === undefined) return out;
   for (const [key, value] of Object.entries(obj(v, k))) {
     const item = read(value);
-    if (!/^[+-]?\d+$/.test(key) || !Number.isSafeInteger(Number(key))) continue;
-    const id = String(Number(key));
+    const n = sourceKeys.idOf(key);
+    if (n === undefined) continue;
+    const id = String(n);
     if (!has(out, id)) setOwn(out, id, item);
   }
   return out;
@@ -131,7 +143,7 @@ function readLogEntry(v: unknown): WatchLogEntry {
   const o = obj(v, "A play");
   const kind = field(o, "kind");
   return compact({
-    fileID: int(o, "fileID"), name: optStr(o, "name"), tmdbID: optInt(o, "tmdbID"),
+    fileID: fileID(o, "fileID"), name: optStr(o, "name"), tmdbID: optInt(o, "tmdbID"),
     kind: kind === undefined ? undefined : only(kind, KINDS, "kind"),
     season: optInt(o, "season"), episode: optInt(o, "episode"), title: optStr(o, "title"), posterPath: optStr(o, "posterPath"),
     seconds: int(o, "seconds"), duration: optInt(o, "duration"), at: date(o, "at"), device: optStr(o, "device"),
@@ -278,7 +290,7 @@ function readEntries<T>(raw: unknown, read: (v: unknown) => T | undefined): Reco
 export function decodeProfile(text: string): Profile {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = parseJSONKeepingIDs(text);
   } catch {
     return fail("A profile file is JSON.");
   }
@@ -306,7 +318,7 @@ export function decodeProfile(text: string): Profile {
     settingsAt: date(o, "settingsAt"),
     watch: {
       positions: fileIDMap(w, "positions", readPosition),
-      hiddenCards: fileIDMap(w, "hiddenCards", (v) => (isInt(v) ? v : fail("A hidden card isn't a whole number."))),
+      hiddenCards: fileIDMap(w, "hiddenCards", (v) => wholeOf(v) ?? fail("A hidden card isn't a whole number.")),
       log: list(w, "log", readLogEntry),
     },
     seen,
@@ -379,9 +391,11 @@ export function encodeProfile(p: Profile): string {
     return out;
   };
   const positions: Obj = {};
-  for (const [k, v] of Object.entries(p.watch.positions)) setOwn(positions, k, dated({ ...v }, "at", "watchedAt", "finishedAt"));
+  for (const [k, v] of Object.entries(p.watch.positions)) setOwn(positions, sourceKeys.fileKey(Number(k)), dated({ ...v }, "at", "watchedAt", "finishedAt"));
+  const hiddenCards: Obj = {};
+  for (const [k, v] of Object.entries(p.watch.hiddenCards)) setOwn(hiddenCards, sourceKeys.fileKey(Number(k)), v);
   const choices: Obj = {};
-  for (const [k, v] of Object.entries(p.subtitleChoices)) setOwn(choices, k, { ...v });
+  for (const [k, v] of Object.entries(p.subtitleChoices)) setOwn(choices, sourceKeys.fileKey(Number(k)), { ...v });
   const out: Obj = {
     version: p.version,
     id: p.id,
@@ -395,8 +409,8 @@ export function encodeProfile(p: Profile): string {
     settingsAt: fileDate(p.settingsAt),
     watch: {
       positions,
-      hiddenCards: { ...p.watch.hiddenCards },
-      log: p.watch.log.map((e) => dated({ ...e }, "at")),
+      hiddenCards,
+      log: p.watch.log.map((e) => dated({ ...e, fileID: e.fileID < 0 ? new BigID(sourceKeys.fileKey(e.fileID)) : e.fileID }, "at")),
     },
     seen: writeEntries(p.seen, (m) => ({ [m.watched ? "watchedAt" : "unwatchedAt"]: fileDate(m.at) }), p.unreadSeen),
     ratings: writeEntries(p.ratings, (r) => ({ v: r.value, at: fileDate(r.at) }), p.unreadRatings),

@@ -5,6 +5,7 @@ import {
   sameContent, type Profile,
 } from "./profileFile";
 import { fileDate } from "./profileJSON";
+import { memoryLocalStorage } from "../testStorage";
 
 const files = import.meta.glob<string>("./fixtures/*.json", { query: "?raw", import: "default", eager: true });
 const fixture = (name: string): string => {
@@ -61,6 +62,26 @@ describe("native files", () => {
     expect(PROFILE_VERSION).toBe(1);
     expect(PROFILE_MAX_BYTES).toBe(5_000_000);
     expect(PROFILE_ICONS).toHaveLength(12);
+  });
+  it("main-media-servers.json reads and writes back byte for byte", () => {
+    memoryLocalStorage();
+    expect(encodeProfile(decodeProfile(fixture("main-media-servers.json")))).toBe(fixture("main-media-servers.json"));
+  });
+  it("native's media-server ids read as web ids", () => {
+    memoryLocalStorage();
+    const p = decodeProfile(fixture("main-media-servers.json"));
+    expect(Object.keys(p.watch.positions).sort()).toEqual(["-1832461007999074", "-2552282430120206", "100"]);
+    expect(p.watch.positions["-1832461007999074"]?.seconds).toBe(615);
+    expect(p.watch.positions["-2552282430120206"]?.finishedAt).toBe(Date.parse("2027-01-16T21:00:00.000Z"));
+    expect(p.watch.hiddenCards["-1832461007999074"]).toBe(1800000000);
+    expect(p.subtitleChoices["-1832461007999074"]?.language).toBe("en");
+    expect(p.watch.log.map((e) => e.fileID)).toEqual([-1832461007999074, -2552282430120206]);
+  });
+  it("a web id the browser never learned is written as itself", () => {
+    memoryLocalStorage();
+    const p = decodeProfile(fixture("main-defaults.json"));
+    p.watch.hiddenCards["-42"] = 1;
+    expect(encodeProfile(p)).toContain('"hiddenCards":{"-42":1}');
   });
 });
 

@@ -111,4 +111,6 @@ export const keys = {
   personChangedAt: "pc.person.changedAt.v1",
   /** Wrong PIN tries on this device (lib/kids/kidsPin.ts). */
   kidsPinAttempts: "pc.kids.pinAttempts.v1",
+  /** web id → native digits of media-server entries; never cleared: hashes only (lib/mediaServers/sourceKeys.ts). */
+  sourceKeys: "pc.sourceKeys.v1",
 } as const;

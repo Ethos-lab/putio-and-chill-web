@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalJSON, fileDate, fromBase64, parseFileDate, toBase64 } from "./profileJSON";
+import { BigID, canonicalJSON, fileDate, fromBase64, parseFileDate, parseJSONKeepingIDs, toBase64 } from "./profileJSON";
 
 const t0 = 1_800_000_000_000;
 
@@ -71,5 +71,24 @@ describe("base64", () => {
     expect(fromBase64("AAECAwQFBgcICQoLDA0ODw")).toBeUndefined();
     expect(fromBase64("AAEC-wQF")).toBeUndefined();
     expect(fromBase64("AA==AA==")).toBeUndefined();
+  });
+});
+
+describe("big ids", () => {
+  it("keeps integer literals outside the safe range exactly", () => {
+    const v = parseJSONKeepingIDs('{"a":-3752880144382101901,"b":12,"c":"-3752880144382101901","d":[9007199254740993,1.5e300]}') as Record<string, unknown>;
+    expect(v.a).toEqual(new BigID("-3752880144382101901"));
+    expect(v.b).toBe(12);
+    expect(v.c).toBe("-3752880144382101901");
+    expect((v.d as unknown[])[0]).toEqual(new BigID("9007199254740993"));
+    expect((v.d as unknown[])[1]).toBe(1.5e300);
+  });
+  it("leaves numbers inside strings and escaped quotes alone", () => {
+    const v = parseJSONKeepingIDs('{"x":"say \\"12345678901234567890\\"","y":-1}') as Record<string, unknown>;
+    expect(v.x).toBe('say "12345678901234567890"');
+    expect(v.y).toBe(-1);
+  });
+  it("writes a BigID as its digits", () => {
+    expect(canonicalJSON({ b: new BigID("-3752880144382101901"), a: 1 })).toBe('{"a":1,"b":-3752880144382101901}');
   });
 });

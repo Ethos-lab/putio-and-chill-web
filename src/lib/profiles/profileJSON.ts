@@ -3,6 +3,44 @@
 
 const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
+/** A whole number JSON holds that a JavaScript number can't (native's media-server ids, near −2⁶³). */
+export class BigID {
+  constructor(readonly digits: string) {}
+}
+
+/** JSON.parse, except integer literals outside the safe range become BigID (their digits exactly). */
+export function parseJSONKeepingIDs(text: string): unknown {
+  const tag = `\u0000big${Math.random().toString(36).slice(2)}:`;
+  let out = "";
+  let i = 0;
+  let changed = false;
+  while (i < text.length) {
+    const c = text[i]!;
+    if (c === '"') {
+      const start = i++;
+      while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+      out += text.slice(start, ++i);
+      continue;
+    }
+    if (c === "-" || (c >= "0" && c <= "9")) {
+      const m = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(text.slice(i, i + 400));
+      if (m) {
+        const token = m[0];
+        if (m[1] === undefined && m[2] === undefined && !Number.isSafeInteger(Number(token))) {
+          out += JSON.stringify(tag + token);
+          changed = true;
+        } else out += token;
+        i += token.length;
+        continue;
+      }
+    }
+    out += c;
+    i++;
+  }
+  if (!changed) return JSON.parse(text);
+  return JSON.parse(out, (_key, value) => (typeof value === "string" && value.startsWith(tag) ? new BigID(value.slice(tag.length)) : value));
+}
+
 /** Keys sorted by UTF-16 code unit at every level, no whitespace, "/" unescaped, undefined values and keys left out. */
 export function canonicalJSON(value: unknown): string {
   if (value === null) return "null";
@@ -15,6 +53,7 @@ export function canonicalJSON(value: unknown): string {
       if (!Number.isFinite(value)) throw new RangeError("JSON has no NaN or Infinity.");
       return JSON.stringify(value);
     case "object": {
+      if (value instanceof BigID) return value.digits;
       if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? "null" : canonicalJSON(v))).join(",")}]`;
       const o = value as Record<string, unknown>;
       const parts: string[] = [];
