@@ -189,6 +189,18 @@ describe("the server's position", () => {
     const p = playSourceFor(jfEntry, -10, { source: fakeSource({ position: async () => { throw new Error("down"); } }), isMain: () => true });
     expect(await p.position(new AbortController().signal)).toBeUndefined();
   });
+  it("an abort before the read: undefined at once, and the server isn't asked", async () => {
+    let asked = false;
+    const source = fakeSource({ position: () => { asked = true; return new Promise(() => {}); } });
+    const caller = new AbortController();
+    caller.abort();
+    let done = false;
+    const read = playSourceFor(jfEntry, -10, { source, isMain: () => true }).position(caller.signal).then((v) => { done = true; return v; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    expect(await read).toBeUndefined();
+    expect(asked).toBe(false);
+  });
   it("the caller's abort reaches the server's read", async () => {
     let seen: AbortSignal | undefined;
     const source = fakeSource({ position: (_e: unknown, signal: AbortSignal) => { seen = signal; return new Promise(() => {}); } });
@@ -224,6 +236,27 @@ describe("streams", () => {
     (stream as { release: () => void }).release();
     (stream as { release: () => void }).release();
     expect(calls).toEqual(["hold https://dav.example.com/", "repost", "stop", "release"]);
+  });
+  it("a repost after the release does nothing", async () => {
+    const calls: string[] = [];
+    auth.hold = async () => ({ stop: () => calls.push("stop"), repost: async () => { calls.push("repost"); } });
+    const p = playSourceFor(davEntry, -12, { source: davSource({ type: "file", url: "https://dav.example.com/x.mp4", auth: rule }), isMain: () => true });
+    const stream = (await p.stream()) as { release: () => void; repost: () => Promise<void> };
+    stream.release();
+    await stream.repost();
+    expect(calls).toEqual(["stop"]);
+  });
+  it("closed while the server was asked for the stream: an AbortError, never a message", async () => {
+    let fail!: () => void;
+    const source = fakeSource({ stream: () => new Promise((_, reject) => { fail = () => reject(new Error("Couldn't reach the server.")); }) });
+    const closing = new AbortController();
+    const opened = playSourceFor(jfEntry, -10, { source, isMain: () => true }).stream(closing.signal).catch((x: unknown) => x);
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    closing.abort();
+    fail();
+    const e = await opened;
+    expect(e).not.toBeInstanceOf(PlayError);
+    expect((e as Error).name).toBe("AbortError");
   });
   it("WebDAV without a password plays the file as it is", async () => {
     const stream = { type: "file" as const, url: "https://dav.example.com/x.mp4" };

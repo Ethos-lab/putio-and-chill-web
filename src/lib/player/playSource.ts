@@ -43,7 +43,11 @@ const abortError = () => new DOMException("The player closed.", "AbortError");
 /** What a source hears of one play (native's PlaybackSession, for a source other than put.io): started once, progress
  * with each save, played once, stopped once and nothing after. Whatever comes first says started first, as native.
  * Another profile than the main one reports nothing: the server keeps the main profile's watch state. A report never
- * throws or rejects. */
+ * throws or rejects.
+ *
+ * Native's watched-point rules are the caller's (the player knows the watched point; this class doesn't): a save that
+ * reaches the watched point sends `watched()` and no `saved()` (no "progress" there), and closing at or past it, or
+ * after a short rewatch of a watched video, calls `closed(0)` so the server keeps it watched. */
 export class PlayReporter {
   private started = false;
   private played = false;
@@ -137,6 +141,8 @@ async function openStream(source: MediaSource, entry: LibraryEntry, signal: Abor
   try {
     stream = await source.stream(entry);
   } catch (error) {
+    // The player closed meanwhile: nothing to show, whatever went wrong.
+    if (signal?.aborted) throw abortError();
     if (error instanceof Error && (error.name === "AbortError" || error.name === "FolderPermissionError")) throw error;
     throw new PlayError(couldNotStreamText(source.displayName));
   }
@@ -165,15 +171,17 @@ async function openStream(source: MediaSource, entry: LibraryEntry, signal: Abor
   };
   // Closed while the hold was being taken: stop it now, so no repost runs with nobody to stop it.
   if (signal?.aborted) { release(); throw abortError(); }
-  return { type: "file", url, release, repost: hold.repost };
+  // After the release the rule is cleared: a late repost (a media error on the way out) must not post it again.
+  const repost = async () => { if (!released) await hold.repost(); };
+  return { type: "file", url, release, repost };
 }
 
 /** The server's position, or undefined after PLAYER_TIMEOUT_MS (the read is cancelled then) or on any failure. */
 function timedPosition(source: MediaSource, entry: LibraryEntry, signal: AbortSignal): Promise<SourceProgress | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined);
   const controller = new AbortController();
   const onAbort = () => controller.abort();
-  if (signal.aborted) controller.abort();
-  else signal.addEventListener("abort", onAbort, { once: true });
+  signal.addEventListener("abort", onAbort, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => { controller.abort(); resolve(undefined); }, PLAYER_TIMEOUT_MS);
