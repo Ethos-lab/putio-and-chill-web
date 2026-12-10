@@ -4,6 +4,20 @@
  * again, so its stale person in memory never lands over the other tab's. */
 let frozen = false;
 
+/** What this tab last wrote under each key (null: removed), for lib/otherTabs.ts to tell its own changes from another
+ * tab's. */
+const written = new Map<string, string | null>();
+
+/** What this tab last wrote under `key`; undefined: it never has. */
+export function lastWritten(key: string): string | null | undefined {
+  return written.get(key);
+}
+
+/** Starts counting this tab's writes afresh (the values in storage now are the baseline). */
+export function forgetWritten(): void {
+  written.clear();
+}
+
 /** Stops (or with false allows again) every write from this tab. */
 export function freezeStorage(on = true): void {
   frozen = on;
@@ -40,6 +54,7 @@ export function writeString(key: string, value: string | null): boolean {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
+    written.set(key, value);
     return true;
   } catch {
     // The app still works, it just forgets on reload.

@@ -56,3 +56,75 @@ describe("watchOtherTabs", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 });
+
+describe("watchOtherTabs: a tab brought back", () => {
+  const pageshow = (persisted: boolean) => Object.assign(new Event("pageshow"), { persisted });
+  const setup = (visibility: DocumentVisibilityState = "visible") => {
+    const store = memoryLocalStorage({ [APPLIED_KEY]: "{\"id\":\"main\"}", [keys.putioToken]: "t1" });
+    const target = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: visibility });
+    const stop = vi.fn();
+    const reload = vi.fn();
+    const unwatch = watchOtherTabs({ stop, reload, target, doc });
+    return { store, target, doc, stop, reload, unwatch };
+  };
+
+  it("restored from the back/forward cache after another tab changed the profile or the sign-in: it loads again", () => {
+    const a = setup();
+    a.store.set(APPLIED_KEY, "{\"id\":\"sara\"}");
+    a.target.dispatchEvent(pageshow(true));
+    expect(a.stop).toHaveBeenCalledTimes(1);
+    expect(a.reload).toHaveBeenCalledTimes(1);
+    a.target.dispatchEvent(pageshow(true));
+    expect(a.reload).toHaveBeenCalledTimes(1);
+    const b = setup();
+    b.store.delete(keys.putioToken);
+    b.target.dispatchEvent(pageshow(true));
+    expect(b.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("a normal page show, or nothing changed, does nothing", () => {
+    const a = setup();
+    a.store.set(APPLIED_KEY, "{\"id\":\"sara\"}");
+    a.target.dispatchEvent(pageshow(false));
+    expect(a.reload).not.toHaveBeenCalled();
+    const b = setup();
+    b.target.dispatchEvent(pageshow(true));
+    b.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(b.reload).not.toHaveBeenCalled();
+  });
+
+  it("showing again after another tab changed who the browser is: it loads again; hidden does nothing", () => {
+    const a = setup();
+    a.store.set(keys.putioToken, "t2");
+    a.doc.visibilityState = "hidden";
+    a.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(a.reload).not.toHaveBeenCalled();
+    a.doc.visibilityState = "visible";
+    a.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(a.reload).toHaveBeenCalledTimes(1);
+    expect(a.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("this tab's own change of the profile or sign-in isn't another tab's", () => {
+    const a = setup();
+    writeString(APPLIED_KEY, "{\"id\":\"mia\"}");
+    writeString(keys.putioToken, "t2");
+    a.doc.dispatchEvent(new Event("visibilitychange"));
+    a.target.dispatchEvent(pageshow(true));
+    expect(a.reload).not.toHaveBeenCalled();
+    // Then another tab changes it.
+    a.store.set(APPLIED_KEY, "{\"id\":\"sara\"}");
+    a.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(a.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops listening when asked", () => {
+    const a = setup();
+    a.unwatch();
+    a.store.set(APPLIED_KEY, "x");
+    a.target.dispatchEvent(pageshow(true));
+    a.doc.dispatchEvent(new Event("visibilitychange"));
+    expect(a.reload).not.toHaveBeenCalled();
+  });
+});
