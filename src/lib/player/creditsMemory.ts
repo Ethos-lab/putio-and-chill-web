@@ -1,5 +1,5 @@
 /** Per show, how long before the end the credits start, learned in this browser (native CreditsMemory). */
-import { keys, readJSON, writeJSON } from "../storage";
+import { keys, readJSON, writeJSON, writeString } from "../storage";
 import { MAXIMUM_LEARNED } from "./credits";
 
 const KEEP = 6, MINIMUM_LENGTH = 10, MAXIMUM_LENGTH = 150, MAXIMUM_SHARE = 0.05;
@@ -32,4 +32,9 @@ export function recordCreditsSample(showTMDBID: number, position: number, durati
   const all = load();
   all[showTMDBID] = [...(all[showTMDBID] ?? []), length].slice(-KEEP);
   writeJSON(keys.creditsSamples, all);
+}
+
+/** Sign-out: the keys are the shows watched, so they go with the account. */
+export function clearCreditsSamples(): void {
+  writeString(keys.creditsSamples, null);
 }

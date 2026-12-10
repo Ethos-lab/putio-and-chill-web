@@ -1,4 +1,4 @@
-import { keys, readJSON, writeJSON } from "../storage";
+import { keys, readJSON, writeJSON, writeString } from "../storage";
 
 export type IntroCacheEntry = { start: number; end: number } | "none";
 export interface IntroCacheStore { fresh(key: string, now: number): IntroCacheEntry | undefined; store(entry: IntroCacheEntry, key: string, now: number): void }
@@ -48,4 +48,9 @@ export const browserIntroCache = introCache();
 export function memoryIntroCache(): IntroCacheStore {
   let data: StoredIntroTimes = {};
   return introCache({ read: () => data, write: (v) => { data = v; } });
+}
+
+/** Sign-out: the keys are the episodes played, so they go with the account. */
+export function clearIntroTimes(): void {
+  writeString(keys.introTimes, null);
 }

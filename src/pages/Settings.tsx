@@ -89,13 +89,14 @@ function Hub() {
   );
 }
 
-/** The hub's line for Search Sources: how many are on, or that there are none. */
+/** The hub's line for Subtitles: the first language, and how many more. */
 function subtitleLanguagesValue(list: readonly string[]): string {
   if (list.length === 0) return "Off";
   const first = languageName(list[0]) ?? list[0];
   return list.length === 1 ? first : `${first} + ${list.length - 1} more`;
 }
 
+/** The hub's line for Search Sources: how many are on, or that there are none. */
 function sourcesValue(status: SourcesStatus, isOn: (id: string) => boolean): string | undefined {
   if (status.state === "loaded") return status.file.sources.length ? `${status.file.sources.filter((r) => isOn(r.id)).length} on` : "None";
   if (status.state === "none") return "None";

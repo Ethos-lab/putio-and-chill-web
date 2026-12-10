@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { lastSourceError, searchReleases } from "../api/sources";
 import { SourceError, type SourceProvider } from "../api/sources/types";
 import { cachedChapters, fileChapters } from "./player/chapters";
+import { learnedLength, recordCreditsSample } from "./player/creditsMemory";
+import { introCache, introKey } from "./player/introCache";
 import { myListChanges, toggleMyList } from "./myList";
 import { markAsked, rate } from "./ratings";
 import { noteSearch, recentSearches } from "./recentSearches";
@@ -44,6 +46,19 @@ describe("forgetAccount (sign-out)", () => {
     forgetAccount();
     expect(localStorage.getItem("pc.ratings.v1")).toBeNull();
     expect(localStorage.getItem("pc.ratingAsks.v1")).toBeNull();
+  });
+
+  it("forgets the intro times and the learned credits lengths (a viewing history)", () => {
+    introCache().store({ start: 10, end: 60 }, introKey(1396, 1, 2), Date.now());
+    recordCreditsSample(1396, 2900, 3000);
+    recordCreditsSample(1396, 2905, 3000);
+    expect(learnedLength(1396)).toBeDefined();
+    expect(introCache().fresh(introKey(1396, 1, 2), Date.now())).toEqual({ start: 10, end: 60 });
+    forgetAccount();
+    expect(learnedLength(1396)).toBeUndefined();
+    expect(introCache().fresh(introKey(1396, 1, 2), Date.now())).toBeUndefined();
+    expect(localStorage.getItem("pc.introTimes.v1")).toBeNull();
+    expect(localStorage.getItem("pc.creditsSamples.v1")).toBeNull();
   });
 
   it("forgets the person: My List and recent searches too", () => {
