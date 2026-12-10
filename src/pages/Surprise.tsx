@@ -7,7 +7,7 @@ import { playPath, titlePath } from "../components/Cards";
 import { CheckIcon, DiceIcon, EyeIcon, InfoIcon, PlayIcon, PlusIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
 import { runtime } from "../lib/format";
-import { choose, initialSurprise, itemKey, moodByID, moods, refilter, roll, seenItKey, type SurpriseMode, type SurpriseState } from "../lib/surprise";
+import { choose, initialSurprise, itemKey, moodByID, moods, afterRefilter, roll, seenItKey, type SurpriseMode, type SurpriseState } from "../lib/surprise";
 import { library } from "../lib/library";
 import { FIRST_ROLL_WAIT_MS, readWatched, useWatched } from "../lib/watchHistory/useWatched";
 import { problemText, watchHistory } from "../lib/watchHistory/store";
@@ -32,7 +32,7 @@ export function Surprise({ mode = "surprise" }: { mode?: SurpriseMode }) {
   const mood = moodByID(params.get("mood"));
   const queryClient = useQueryClient();
   const [state, setState] = useState<SurpriseState>(initialSurprise);
-  const [status, setStatus] = useState<"rolling" | "ready" | "error">("rolling");
+  const [status, setStatus] = useState<"rolling" | "ready">("rolling");
   const [shuffles, setShuffles] = useState(0);
   const latest = useRef(state);
   latest.current = state;
@@ -82,8 +82,11 @@ export function Surprise({ mode = "surprise" }: { mode?: SurpriseMode }) {
 
   // Seen it, the IMDb history arriving, a new rating: what's seen goes (native `refilter`). Never on Blast.
   useEffect(() => {
-    if (status === "ready") setState((s) => refilter(s, history.seen));
-  }, [history.seen, status]);
+    if (status !== "ready") return;
+    const next = afterRefilter(latest.current, history.seen);
+    if (next === "reroll") void shuffle();
+    else if (next !== latest.current) setState(next);
+  }, [history.seen, status, shuffle]);
 
   const seenIt = (item: CatalogItem) => library.markTitleSeen(seenItKey(item), Date.now());
 
@@ -151,13 +154,7 @@ export function Surprise({ mode = "surprise" }: { mode?: SurpriseMode }) {
         <div className="surprise-spacer" />
 
         <div className="surprise-pick" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-          {status === "error" ? (
-            <div className="surprise-message">
-              <h1 className="surprise-message-title">Couldn't get a pick</h1>
-              <p className="muted">TMDB didn't answer. Check your connection and try again.</p>
-              <div className="actions"><button type="button" className="pill pill-primary" onClick={() => void shuffle()}>Try Again</button></div>
-            </div>
-          ) : state.empty && !rolling ? (
+          {state.empty && !rolling ? (
             <div className="surprise-message">
               <h1 className="surprise-message-title">Nothing matched that mood</h1>
               <p className="muted">Try another mood or switch between movies and series.</p>
@@ -169,7 +166,7 @@ export function Surprise({ mode = "surprise" }: { mode?: SurpriseMode }) {
           )}
         </div>
 
-        {alternatives.length > 0 && status !== "error" && (
+        {alternatives.length > 0 && (
           <section className="surprise-alts" aria-labelledby="alts-heading">
             <h2 id="alts-heading" className="surprise-alts-title">Not feeling it?</h2>
             <div className="surprise-alts-row">
@@ -189,12 +186,10 @@ export function Surprise({ mode = "surprise" }: { mode?: SurpriseMode }) {
             </div>
           </section>
         )}
-        {status !== "error" && (
-          <button type="button" className="surprise-dice surprise-dice-corner" aria-label="Shuffle" aria-busy={rolling} aria-keyshortcuts="Space" onClick={() => void shuffle()}>
-            <span className="surprise-dice-face" style={{ transform: `rotate(${shuffles * 360}deg)` }}><DiceIcon size={26} /></span>
-            <span className="surprise-dice-label" aria-hidden="true">Shuffle</span>
-          </button>
-        )}
+        <button type="button" className="surprise-dice surprise-dice-corner" aria-label="Shuffle" aria-busy={rolling} aria-keyshortcuts="Space" onClick={() => void shuffle()}>
+          <span className="surprise-dice-face" style={{ transform: `rotate(${shuffles * 360}deg)` }}><DiceIcon size={26} /></span>
+          <span className="surprise-dice-label" aria-hidden="true">Shuffle</span>
+        </button>
         <p className="visually-hidden" aria-live="polite">{pick && !rolling ? `Tonight's pick: ${pick.title}` : ""}</p>
       </section>
     </div>

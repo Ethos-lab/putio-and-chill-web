@@ -163,6 +163,13 @@ export function refilter(state: SurpriseState, seen: ReadonlySet<string>): Surpr
   return { ...state, pick, alternatives: [...alternatives, ...topUp], reserve: reserve.filter((i) => !used.has(itemKey(i))), recent, empty: false };
 }
 
+/** The page's use of `refilter`: "reroll" when it took the last shown pick away (native rolls again then), else the
+ * new state. */
+export function afterRefilter(prev: SurpriseState, seen: ReadonlySet<string>): SurpriseState | "reroll" {
+  const next = refilter(prev, seen);
+  return prev.pick && !next.pick ? "reroll" : next;
+}
+
 /** Blast from the Past: a favorite from what was watched to the end, for the mood and kind. */
 export async function rollBlast(state: SurpriseState, watched: WatchedTitle[], mood: Mood, kind: MediaKind, now: number,
   random: Random = defaultRandom, admit?: (items: CatalogItem[]) => Promise<CatalogItem[]>): Promise<SurpriseState> {

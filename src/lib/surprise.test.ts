@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogItem } from "../api/tmdb";
-import { blastNote, choose, discoverQuery, initialSurprise, itemKey, moodByID, present, refilter, roll, rollBlast, seenItKey, surpriseSeen, type DiscoverPage } from "./surprise";
+import { afterRefilter, blastNote, choose, discoverQuery, initialSurprise, itemKey, moodByID, present, refilter, roll, rollBlast, seenItKey, surpriseSeen, type DiscoverPage } from "./surprise";
 import type { WatchedTitle } from "./watchHistory/watched";
 
 const movie = (id: number, backdrop = true): CatalogItem => ({ tmdbID: id, kind: "movie", title: `M${id}`, backdropPath: backdrop ? `/${id}.jpg` : null });
@@ -301,5 +301,20 @@ describe("seenItKey", () => {
   it("is the whole show for a series, the movie for a film", () => {
     expect(seenItKey({ kind: "tv", tmdbID: 1396 })).toBe("t:1396");
     expect(seenItKey({ kind: "movie", tmdbID: 949 })).toBe("m:949");
+  });
+});
+
+describe("afterRefilter", () => {
+  const shown = { ...initialSurprise, pick: movie(1), alternatives: [movie(2)], reserve: [] };
+  it("rerolls when the last shown pick goes", () => {
+    expect(afterRefilter({ ...shown, alternatives: [] }, new Set(["movie-1"]))).toBe("reroll");
+  });
+  it("gives the next state when something is left", () => {
+    const next = afterRefilter(shown, new Set(["movie-1"]));
+    expect(next).not.toBe("reroll");
+    expect(next !== "reroll" && next.pick?.tmdbID).toBe(2);
+  });
+  it("does not reroll with no pick to begin with", () => {
+    expect(afterRefilter(initialSurprise, new Set(["movie-1"]))).toBe(initialSurprise);
   });
 });
