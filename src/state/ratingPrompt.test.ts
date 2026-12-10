@@ -54,4 +54,11 @@ describe("the rating prompt", () => {
     vi.runAllTimers();
     expect(currentRatingPrompt()?.title.key).toBe("e:1:1:1");
   });
+  it("a release respects the age limit too", () => {
+    playerClosed(10, { finished: ep(1), show: 1, nextStarting: true, now: 0 });
+    vi.runAllTimers();
+    playerClosed(11, { show: undefined, nextStarting: false, openedAt: 1_800_000, now: 1_800_010 });
+    vi.runAllTimers();
+    expect(currentRatingPrompt()).toBeUndefined();
+  });
 });

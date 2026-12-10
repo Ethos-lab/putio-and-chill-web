@@ -27,6 +27,8 @@ import type { PersonWatch } from "../library";
 /** The save check while the app is open. */
 export const SAVE_EVERY_MS = 30_000;
 /** At most one save this often while a video plays. */
+/** A save waits this long at most for the one before it (a put.io call that hangs mustn't stop every later save). */
+export const SAVE_WAIT_MS = 15_000;
 export const PLAYING_SAVE_MS = 60_000;
 /** Reads when the tab comes back, at most this often (Who's watching? reads whenever it opens). */
 export const REFRESH_EVERY_MS = 60_000;
@@ -670,8 +672,10 @@ export class ProfileController {
     // One save at a time, in order: asked for while one runs, it runs once afterwards with the newest state (not
     // throttled when any of the asks wasn't).
     this.saveNextThrottled = (this.saveNext === undefined || this.saveNextThrottled) && options.throttled === true;
-    this.saveNext ??= this.saveRun.catch(() => {}).then(() => {
+    this.saveNext ??= waitAtMost(this.saveRun, SAVE_WAIT_MS).then(() => {
       this.saveNext = undefined;
+      // Gave up on a run still going: it no longer holds the queue.
+      this.saveRun = undefined;
       return this.saveIfChanged({ throttled: this.saveNextThrottled });
     });
     return this.saveNext;

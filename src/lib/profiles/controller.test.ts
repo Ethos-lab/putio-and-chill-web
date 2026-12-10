@@ -4,7 +4,7 @@ import { defaultSettings, withoutPerson } from "../settings";
 import { rate, ratingFor } from "../ratings";
 import { memoryLocalStorage } from "../testStorage";
 import {
-  APPLIED_KEY, HISTORY_PROBLEM, LEAVE_SEND_MS, mainUnsentKey, needsPicker, PIN_NEEDED, PLAYING_SAVE_MS, ProfileController, profilesAccount, unclaimedKey,
+  APPLIED_KEY, HISTORY_PROBLEM, LEAVE_SEND_MS, mainUnsentKey, needsPicker, PIN_NEEDED, PLAYING_SAVE_MS, ProfileController, SAVE_WAIT_MS, profilesAccount, unclaimedKey,
 } from "./controller";
 import { memoryKeyValue } from "./keyValue";
 import { savedTitles } from "./logs";
@@ -667,6 +667,50 @@ describe("saving and reading", () => {
     await Promise.all([first, second, third]);
     expect(putio.uploads).toHaveLength(2);
     expect(putio.named("Sara")?.recentSearches).toEqual(["two"]);
+  });
+
+  it("a stalled upload holds the next save for 15 s at most", async () => {
+    const { controller, person, putio, clock } = await asSara();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      putio.uploadGate = new Promise<void>(() => {});
+      person.state.recentSearches = ["one"];
+      person.state.changedAt = { ...person.state.changedAt, searches: clock.now + 1 };
+      void controller.saveIfChanged();
+      await vi.advanceTimersByTimeAsync(10);
+      putio.uploadGate = undefined;
+      clock.now += 10;
+      person.state.recentSearches = ["two"];
+      person.state.changedAt = { ...person.state.changedAt, searches: clock.now };
+      const second = controller.saveIfChanged();
+      await vi.advanceTimersByTimeAsync(SAVE_WAIT_MS - 100);
+      expect(putio.uploads).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      await second;
+      expect(putio.uploads).toHaveLength(1);
+      expect(putio.named("Sara")?.recentSearches).toEqual(["two"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a run that fails still lets the queued save go", async () => {
+    const { controller, person, putio, clock } = await asSara();
+    const real = (controller as unknown as { persistIfChanged: (o: object) => Promise<void> }).persistIfChanged.bind(controller);
+    let calls = 0;
+    vi.spyOn(controller as unknown as { persistIfChanged: () => Promise<void> }, "persistIfChanged").mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) { await new Promise((r) => setTimeout(r, 5)); throw new Error("boom"); }
+      return real({});
+    });
+    person.state.recentSearches = ["one"];
+    person.state.changedAt = { ...person.state.changedAt, searches: clock.now + 1 };
+    const first = controller.saveIfChanged();
+    const second = controller.saveIfChanged();
+    await expect(first).rejects.toThrow("boom");
+    await second;
+    expect(calls).toBe(2);
+    expect(putio.named("Sara")?.recentSearches).toEqual(["one"]);
   });
 
   it("without changes uploads nothing; while a video plays, at most once a minute", async () => {

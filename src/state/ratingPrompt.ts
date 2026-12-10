@@ -1,7 +1,7 @@
 /** The pending "How was it?": set when a player closes (decided a tick later, so StrictMode's test unmount is
  * undone by the remount), held across Next Episode, shown by RatingHost outside the player. */
 import { useSyncExternalStore } from "react";
-import { heldFor, onClose, type Held, type RatingTitle } from "../lib/player/ratingAsk";
+import { HOLD_MAX_MS, heldFor, onClose, type Held, type RatingTitle } from "../lib/player/ratingAsk";
 import { ratingFor, subscribeRatings } from "../lib/ratings";
 
 export interface RatingPrompt { title: RatingTitle; editing: boolean; approved: boolean }
@@ -25,7 +25,7 @@ export function playerClosed(fileID: number, p: { finished?: RatingTitle; show?:
     const now = p.now ?? Date.now();
     // The hold is measured when this player opened (native RatingHold.take). A player with no show (its entry never
     // came) releases the held title: it is asked about then, not lost.
-    const kept = p.show === undefined ? held?.title : heldFor(held, p.show, p.openedAt ?? now);
+    const kept = p.show === undefined ? (held && (p.openedAt ?? now) - held.at < HOLD_MAX_MS ? held.title : undefined) : heldFor(held, p.show, p.openedAt ?? now);
     held = undefined;
     const { ask, hold } = onClose(p.finished, kept, p.nextStarting);
     if (hold) held = { title: hold, show: p.show, at: now };
