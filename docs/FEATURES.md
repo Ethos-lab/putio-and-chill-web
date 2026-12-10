@@ -68,7 +68,8 @@ lists what the web version leaves out.
 - **put.io out of reach**: the app keeps working on the copies in this browser and tries again later. The editor says
   "Couldn't reach put.io to save profiles." or "Couldn't read profiles from put.io."
 - **Sign Out** saves the profile in use first (for up to 5 seconds), then this browser forgets the account's profiles
-  and history. The profiles stay in put.io.
+  and history. The profiles stay in put.io. Intro times, learned credits lengths and chapters read from files are
+  forgotten too, since they list the episodes and shows played.
 
 ## Kids profiles
 
@@ -255,8 +256,8 @@ lists what the web version leaves out.
   minutes."
 - **Controls fade after 3 seconds**, playing or paused. Moving the mouse, a tap on a touch screen, hovering the
   bottom bar and keyboard focus inside the controls bring them back or hold them, as does an open menu or Go to
-  Time. They stay up at the end of the video and on an error. A tap on the picture shows or hides them without
-  pausing.
+  Time. They stay up at the end of the video and on an error. A touch or pen tap on the picture shows or hides them
+  without pausing; a mouse click on it plays or pauses.
 - **Other copies**: switching to another copy of the same movie or episode goes on from where the other copy was
   left ("Resumed at 3:00 from another version · Start over"). put.io is read for every copy (2 s at most).
 - **Resume** where you left off, synced with put.io so it continues in the native app too.
@@ -264,8 +265,8 @@ lists what the web version leaves out.
   next episode is in put.io. The countdown waits while the video is paused. The card appears where the credits
   start: a credits chapter when the video has one, else a start learned for that show in this browser (from earlier
   plays), else an estimate from the video's length.
-- **Watched** means the last 10% (at most the last 10 minutes) has been reached, or a credits chapter that starts
-  at 80% or later.
+- **Watched** means the last 10% (at most the last 10 minutes) has been reached, or a credits start (a credits chapter
+  or a start learned for the show) that is at 80% or later.
 - **Errors in plain words**: "put.io couldn't stream this video right now" or "This video can't play in the browser".
 
 ## Subtitles
@@ -275,8 +276,8 @@ lists what the web version leaves out.
 - **Several languages, in order**: Settings → Subtitles → Subtitle Languages is a list. Subtitles turn on in the
   first of these that a video has; Add Language, Move up, Move down and Remove change the list, and Off turns
   automatic subtitles off.
-- **Grouped by language**: the menu lists each language once, with the tracks inside it grouped as In the File,
-  put.io, OpenSubtitles and Other, plus Search OpenSubtitles.
+- **Grouped by language**: the menu lists each language once, and each track says where it comes from (In the File
+  or put.io). Tracks with no known language go under Other. Search OpenSubtitles is at the end.
 - **Timing**: steps of −5 s, −1 s, −0.5 s, +0.5 s, +1 s and +5 s, with Reset and an "In sync" label, remembered per
   file.
 - **Style**: size, background, color and typeface, drawn by the app so it applies to every subtitle; a live preview in
