@@ -24,8 +24,11 @@ export function WatchedBar({ fraction }: { fraction: number }) {
 /** A poster, or the title on a quiet tile when TMDB has no artwork. */
 export function Poster({ path, title, children }: { path?: string | null; title: string; children?: React.ReactNode }) {
   const base = image(path, "w342");
-  const [phase, setPhase] = useState<PosterPhase>("first");
-  useEffect(() => { setPhase("first"); }, [base]);
+  // The phase belongs to one image: a new base starts over in the same render, with no fallback frame between.
+  const [state, setState] = useState<{ base?: string; phase: PosterPhase }>({ base, phase: "first" });
+  const phase = state.base === base ? state.phase : "first";
+  const setPhase = (next: PosterPhase | ((p: PosterPhase) => PosterPhase)) =>
+    setState((s) => ({ base, phase: typeof next === "function" ? next(s.base === base ? s.phase : "first") : next }));
   useEffect(() => {
     if (phase !== "waiting") return;
     const timer = window.setTimeout(() => setPhase("retry"), POSTER_RETRY_MS);

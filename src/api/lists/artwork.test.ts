@@ -48,4 +48,43 @@ describe("refreshWatchlistArtwork", () => {
     expect(await refreshWatchlistArtwork([t("tt1"), t("tt2")], d)).toBe(1);
     expect(replaced).toEqual(["tt2"]);
   });
+
+  it("counts a title with no year as recent", async () => {
+    const noYear = { ...item(1, 0, "/a.jpg"), year: undefined } as CatalogItem;
+    const { d, asked } = deps({ tt1: noYear });
+    await refreshWatchlistArtwork([t("tt1")], d);
+    expect(asked).toEqual(["tt1"]);
+  });
+
+  it("replaces nothing when TMDB has nothing", async () => {
+    const { d, replaced } = deps({ tt1: item(1, 2026) });
+    d.lookUp = async () => null;
+    expect(await refreshWatchlistArtwork([t("tt1")], d)).toBe(0);
+    expect(replaced).toEqual([]);
+  });
+
+  it("does not note a run inside the week", async () => {
+    const { d, ran } = deps({ tt1: item(1, 2026) }, { lastRun: now - 1000 });
+    await refreshWatchlistArtwork([t("tt1")], d);
+    expect(ran()).toBeUndefined();
+  });
+
+  it("looks up four at a time", async () => {
+    const known: Record<string, CatalogItem> = {};
+    const titles = Array.from({ length: 10 }, (_, i) => { known[`tt${i}`] = item(i, 2026); return t(`tt${i}`); });
+    const { d } = deps(known);
+    let active = 0;
+    let peak = 0;
+    d.lookUp = async () => { active++; peak = Math.max(peak, active); await new Promise((r) => setTimeout(r, 5)); active--; return item(1, 2026, "/n.jpg"); };
+    await refreshWatchlistArtwork(titles, d);
+    expect(peak).toBe(4);
+  });
+
+  it("a run already going is shared", async () => {
+    const { d, asked } = deps({ tt1: item(1, 2026) });
+    const first = refreshWatchlistArtwork([t("tt1")], d);
+    const second = refreshWatchlistArtwork([t("tt1")], d);
+    expect(await first).toBe(await second);
+    expect(asked).toEqual(["tt1"]);
+  });
 });

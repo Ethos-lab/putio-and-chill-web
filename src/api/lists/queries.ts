@@ -4,7 +4,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { readJSON, writeJSON } from "../../lib/storage";
 import type { CatalogItem, MediaKind } from "../tmdb";
-import { refreshWatchlistArtwork } from "./artwork";
 import { imdbListTitles, imdbRefKey, parseIMDbRef } from "./imdb";
 import { myMovizLatest } from "./mymoviz";
 import { combine, knownMatch, mapLimited, mergeKey, resolveTitle, resolveTitles, uniqueItems, type ListTitle } from "./titles";
@@ -92,7 +91,7 @@ export function useIMDbWatchlist(link: string | null | undefined, enabled = true
   return useQuery({
     queryKey: ["imdb-list", refKey],
     queryFn: () => imdbListTitles(ref!).then((t) => {
-      void refreshWatchlistArtwork(t);
+      void import("./artwork").then((m) => m.refreshWatchlistArtwork(t)).catch(() => {});
       return save(storageKey, t);
     }),
     enabled: enabled && Boolean(ref),

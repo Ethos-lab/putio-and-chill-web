@@ -26,15 +26,22 @@ export const appArtworkDeps: ArtworkDeps = {
   ran: (at) => writeJSON(keys.imdbArtworkAt, at),
 };
 
-/** Matches replaced. */
-export async function refreshWatchlistArtwork(titles: ListTitle[], deps: ArtworkDeps = appArtworkDeps): Promise<number> {
+let running: Promise<number> | undefined;
+
+/** Matches replaced. A run already going is the one returned, so a refetch doesn't double the TMDB load. */
+export function refreshWatchlistArtwork(titles: ListTitle[], deps: ArtworkDeps = appArtworkDeps): Promise<number> {
+  running ??= run(titles, deps).finally(() => { running = undefined; });
+  return running;
+}
+
+async function run(titles: ListTitle[], deps: ArtworkDeps): Promise<number> {
   const now = deps.now();
   const last = deps.lastRun();
   if (last !== undefined && now - last < ARTWORK_EVERY_MS) return 0;
   const year = new Date(now).getUTCFullYear();
   const due = titles.filter((t) => {
     const known = deps.known(t);
-    return Boolean(known) && ((known!.year ?? 0) >= year - 1 || !known!.posterPath);
+    return Boolean(known) && ((known!.year ?? year) >= year - 1 || !known!.posterPath);
   });
   let replaced = 0;
   let next = 0;
