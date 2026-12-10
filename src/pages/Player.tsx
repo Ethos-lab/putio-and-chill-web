@@ -10,6 +10,7 @@ import { GoToTime } from "../components/player/GoToTime";
 import { nextUpCardState } from "../components/player/nextUp";
 import { NotAvailable } from "../components/NotAvailable";
 import { NextUpCard } from "../components/player/NextUpCard";
+import { SkipIntro } from "../components/player/SkipIntro";
 import { SubtitleMenu } from "../components/player/SubtitleMenu";
 import { SubtitleOverlay, useVideoFrame } from "../components/player/SubtitleOverlay";
 import { audioLabels, bestAudioIndex } from "../components/player/subtitles";
@@ -20,6 +21,10 @@ import { fileChapters, toMarks, type FileChapter } from "../lib/player/chapters"
 import { watchedFrom } from "../lib/player/credits";
 import { learnedLength, recordCreditsSample } from "../lib/player/creditsMemory";
 import { CreditsTracker } from "../lib/player/creditsTracker";
+import { browserIntroCache } from "../lib/player/introCache";
+import { IntroTracker } from "../lib/player/introTracker";
+import { nextIntroUI, SKIPPED_NOTICE_MS, theIntroLookup, type IntroUI } from "../lib/player/introUI";
+import { startLanded } from "../lib/player/startGate";
 import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
@@ -133,7 +138,7 @@ function PlayerScreen({ id }: { id: number }) {
 
   // The file's chapters are read as the player opens and never delay it; the marks follow the running time.
   const [fileMarks, setFileMarks] = useState<FileChapter[]>([]);
-  const [, setChaptersKnown] = useState(false); // Intro skipping (task 5) waits for it.
+  const [chaptersKnown, setChaptersKnown] = useState(false); // TheIntroDB is asked once this is true.
   const fileName = entry?.name ?? file.data?.name;
   useEffect(() => {
     if (!fileName) return;
@@ -144,6 +149,8 @@ function PlayerScreen({ id }: { id: number }) {
       .finally(() => { if (live) setChaptersKnown(true); });
     return () => { live = false; };
   }, [id, fileName, putio]);
+  // No file name to read chapters from (the file can't be found): nothing will be read, so they are known.
+  useEffect(() => { if (!fileName && file.isError) setChaptersKnown(true); }, [fileName, file.isError]);
   const marks = useMemo(() => toMarks(fileMarks, duration || entry?.duration), [fileMarks, duration, entry?.duration]);
   const marksRef = useRef(marks);
   marksRef.current = marks;
@@ -160,6 +167,22 @@ function PlayerScreen({ id }: { id: number }) {
     credits.start({ isEpisode, learned: isEpisode && showID !== undefined ? learnedLength(showID) : undefined });
     return () => credits.cancel();
   }, [credits, isEpisode, showID]);
+  // The intro: chapters, then TheIntroDB. Started again with the credits (a late entry), its chapters known again after.
+  const [intro] = useState(() => new IntroTracker({ lookup: theIntroLookup(), cache: browserIntroCache }));
+  const season = match?.season, episodeNumber = match?.episode;
+  const [introUI, setIntroUI] = useState<IntroUI>(null);
+  const introUIRef = useRef(introUI);
+  introUIRef.current = introUI;
+  const introNotice = useRef<number>();
+  /** Where the resume seek goes: nothing is offered or skipped before the play gets there. */
+  const resumeTarget = useRef<number>();
+  const landed = useRef(false);
+  useEffect(() => {
+    intro.start({ show: isEpisode ? showID : undefined, season, episode: episodeNumber, duration: entryRef.current?.duration });
+    return () => intro.cancel();
+  }, [intro, isEpisode, showID, season, episodeNumber]);
+  useEffect(() => { if (chaptersKnown) intro.chaptersKnown(); }, [intro, chaptersKnown, isEpisode, showID, season, episodeNumber]);
+  useEffect(() => () => window.clearTimeout(introNotice.current), []);
   const start = duration ? credits.resolve(duration, marks) : undefined;
   const watchedPoint = watchedFrom(start);
   const watchedPointRef = useRef<number>();
@@ -197,6 +220,7 @@ function PlayerScreen({ id }: { id: number }) {
     setResumeNotice(resumeAt > 0);
     lastSaved.current = resumeAt;
     playStartedAt.current = resumeAt;
+    resumeTarget.current = resumeAt || undefined;
     let hls: Hls | undefined;
     let cleanupNative = () => {};
     const seekAndPlay = () => {
@@ -395,6 +419,26 @@ function PlayerScreen({ id }: { id: number }) {
     setResumeNotice(false);
     poke();
   }, [poke]);
+  const tickIntro = (el: HTMLVideoElement) => {
+    intro.resolve(el.duration, marksRef.current);
+    if (!landed.current && !startLanded(el.currentTime, resumeTarget.current)) return;
+    landed.current = true;
+    const action = intro.update(el.currentTime, settingsRef.current.skipIntros);
+    if (action.type === "autoSkip") {
+      seekTo(action.to);
+      window.clearTimeout(introNotice.current);
+      introNotice.current = window.setTimeout(() => setIntroUI((s) => (s === "skipped" ? null : s)), SKIPPED_NOTICE_MS);
+    }
+    setIntroUI((s) => nextIntroUI(s, action));
+  };
+  const skipIntro = useCallback(() => {
+    const r = intro.range;
+    if (!r) return;
+    intro.skipped();
+    seekTo(r.end);
+    setIntroUI(null);
+    poke();
+  }, [intro, seekTo, poke]);
   const skip = useCallback((seconds: number) => {
     if (video.current) seekTo(video.current.currentTime + seconds);
   }, [seekTo]);
@@ -448,6 +492,7 @@ function PlayerScreen({ id }: { id: number }) {
         case "ArrowRight": e.preventDefault(); skip(10); break;
         case "f": fullscreen(); break;
         case "g": e.preventDefault(); setGoToTime(true); break;
+        case "s": if (introUIRef.current === "offer") { e.preventDefault(); skipIntro(); } break;
         case "m": if (video.current) video.current.muted = !video.current.muted; break;
         case "<": chooseSpeed(SPEEDS[Math.max(0, SPEEDS.indexOf(rate) - 1)] ?? 1); break;
         case ">": chooseSpeed(SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(rate) + 1)] ?? 1); break;
@@ -456,7 +501,7 @@ function PlayerScreen({ id }: { id: number }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, skip, fullscreen, close, closeMenu, chooseSpeed, rate]);
+  }, [toggle, skip, fullscreen, close, closeMenu, chooseSpeed, rate, skipIntro]);
 
   // Next Episode: shows when the credits start, counts down and plays (Settings → auto-play), hides on a seek back.
   const remaining = duration ? duration - time : 0;
@@ -488,7 +533,7 @@ function PlayerScreen({ id }: { id: number }) {
         playsInline
         onPlay={() => { setPlaying(true); setEnded(false); poke(); }}
         onPause={() => { setPlaying(false); poke(); save(true); }}
-        onTimeUpdate={(e) => { setTime(e.currentTarget.currentTime); save(); }}
+        onTimeUpdate={(e) => { setTime(e.currentTarget.currentTime); save(); tickIntro(e.currentTarget); }}
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
         onProgress={(e) => { const b = e.currentTarget.buffered; if (b.length) setBuffered(b.end(b.length - 1)); }}
         onRateChange={(e) => setRate(e.currentTarget.playbackRate)}
@@ -566,6 +611,8 @@ function PlayerScreen({ id }: { id: number }) {
           onPlay={playNext} onWatchCredits={() => { setCreditsDismissed(true); credits.watchCreditsChosen(); }} />
       )}
 
+      {introUI && !error && <SkipIntro state={introUI} bottom={chrome ? lift + 16 : 24} onSkip={skipIntro} />}
+
       <div className="player-bottom" ref={bottomBar} {...holdPointer}>
         <div className="scrubber">
           <div className="scrubber-track" />
@@ -577,7 +624,7 @@ function PlayerScreen({ id }: { id: number }) {
         </div>
         <div className="player-times">
           <button type="button" className="player-time-button tabular" aria-label="Go to Time (G)" onClick={() => setGoToTime(true)}>{clock(time)}</button>
-          <span className="shortcuts">Space play / pause · ← → 10 seconds · &lt; &gt; speed · G go to time · F full screen · Esc close</span>
+          <span className="shortcuts">Space play / pause · ← → 10 seconds · &lt; &gt; speed · G go to time · F full screen · Esc close{introUI === "offer" ? " · S skip intro" : ""}</span>
           <span className="tabular">−{clock(remaining)}</span>
         </div>
       </div>

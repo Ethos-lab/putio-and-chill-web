@@ -55,6 +55,18 @@ describe("personal settings", () => {
     });
   });
 
+  it("skipIntros from the profile applies to the browser", () => {
+    const profile = { ...sara(), settings: { ...sara().settings, skipIntros: true } };
+    expect(applied(profile, defaultSettings).settings.skipIntros).toBe(true);
+    expect(withPersonal(defaultSettings, profile.settings, null).skipIntros).toBe(true);
+  });
+
+  it("turning skipIntros on here is written into the profile", () => {
+    const profile = main();
+    const out = capture(state({ settings: { ...defaultSettings, skipIntros: true }, changedAt: { settings: profile.settingsAt + 5000 } }), profile, profile.settingsAt + 60_000);
+    expect(out.settings.skipIntros).toBe(true);
+  });
+
   it("withPersonal sets the profile's values and link, leaving the house's settings", () => {
     const house: AppSettings = { ...defaultSettings, makeRoom: false, openSubtitlesKey: "key", audioLanguage: "it", imdbWatchlist: "old" };
     const out = withPersonal(house, { ...defaultPersonalSettings, subtitleLanguages: ["fr", "en"], smartGet: { maxSizeGB: 5 } }, null);

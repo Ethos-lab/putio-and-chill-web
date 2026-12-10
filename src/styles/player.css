@@ -45,6 +45,10 @@
 .icon-button[data-on="true"] { background: rgba(255, 255, 255, 0.3); border-color: rgba(255, 255, 255, 0.5); }
 .icon-button.speed-button { min-width: 56px; padding: 0 12px; width: auto; font-size: 14px; font-weight: 600; }
 
+/* Skip Intro (and "Intro skipped"): shown even over faded controls. */
+.skip-intro { position: absolute; right: 24px; z-index: 3; transition: bottom 0.2s ease; }
+.player-quiet .skip-intro { opacity: 1; pointer-events: auto; }
+
 /* "Resumed at 14:28 · Start over": shown for a few seconds after playback starts, whatever the controls do. */
 .resume-notice { position: absolute; left: var(--gutter); z-index: 3; transition: bottom 0.25s ease, opacity 0.3s ease; animation: resume-in 0.3s ease; }
 @keyframes resume-in { from { opacity: 0; transform: translateY(8px); } }
@@ -67,5 +71,5 @@
   .player-panel { max-height: 64vh; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .subtitle-overlay, .resume-notice, .next-up { transition: none; animation: none; }
+  .subtitle-overlay, .resume-notice, .skip-intro, .next-up { transition: none; animation: none; }
 }

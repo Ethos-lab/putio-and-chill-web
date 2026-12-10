@@ -56,6 +56,7 @@ export function personalFrom(settings: AppSettings, base: PersonalSettings): Per
   if (settings.defaultResolution === null) delete out.defaultResolution;
   else out.defaultResolution = settings.defaultResolution;
   out.oneTapGet = settings.oneTapGet;
+  out.skipIntros = settings.skipIntros;
   out.smartGet = {};
   if (settings.smartGet.resolution !== null) out.smartGet.resolution = settings.smartGet.resolution;
   if (settings.smartGet.maxSizeGB !== null) out.smartGet.maxSizeGB = settings.smartGet.maxSizeGB;
@@ -74,6 +75,7 @@ export function withPersonal(settings: AppSettings, personal: PersonalSettings, 
     autoPlayCountdown: personal.autoPlayCountdown,
     defaultResolution: personal.defaultResolution ?? null,
     oneTapGet: personal.oneTapGet,
+    skipIntros: personal.skipIntros,
     smartGet: { resolution: personal.smartGet.resolution ?? null, maxSizeGB: personal.smartGet.maxSizeGB ?? null },
     imdbWatchlist: imdbLink,
   };
@@ -83,7 +85,7 @@ export function withPersonal(settings: AppSettings, personal: PersonalSettings, 
 function samePersonal(a: PersonalSettings, b: PersonalSettings): boolean {
   const s = (p: PersonalSettings) => [
     p.audioLanguage, p.subtitleLanguages, p.subtitleStyle.size, p.subtitleStyle.background, p.subtitleStyle.color, p.subtitleStyle.typeface,
-    p.autoPlayNextEpisode, p.autoPlayCountdown, p.defaultResolution, p.oneTapGet, p.smartGet.resolution, p.smartGet.maxSizeGB,
+    p.autoPlayNextEpisode, p.autoPlayCountdown, p.defaultResolution, p.oneTapGet, p.skipIntros, p.smartGet.resolution, p.smartGet.maxSizeGB,
   ];
   return JSON.stringify(s(a)) === JSON.stringify(s(b));
 }

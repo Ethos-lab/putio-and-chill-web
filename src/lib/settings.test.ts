@@ -41,7 +41,13 @@ describe("settings", () => {
 describe("personal settings", () => {
   it("lists the personal keys", async () => {
     const { PERSONAL_KEYS } = await import("./settings");
-    expect([...PERSONAL_KEYS].sort()).toEqual(["audioLanguage", "autoPlayCountdown", "autoPlayNextEpisode", "defaultResolution", "oneTapGet", "smartGet", "subtitleLanguage", "subtitleLanguages", "subtitleStyle"]);
+    expect([...PERSONAL_KEYS].sort()).toEqual(["audioLanguage", "autoPlayCountdown", "autoPlayNextEpisode", "defaultResolution", "oneTapGet", "skipIntros", "smartGet", "subtitleLanguage", "subtitleLanguages", "subtitleStyle"]);
+  });
+
+  it("skipIntros is off by default", async () => {
+    storage({});
+    const { loadSettings } = await import("./settings");
+    expect(loadSettings().skipIntros).toBe(false);
   });
 
   it("an older save's one subtitle language becomes the list", async () => {
