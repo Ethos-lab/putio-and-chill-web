@@ -3,7 +3,7 @@ import type { PutioSubtitle } from "../../api/putio";
 import { creditsLength, nextUpCardState } from "./nextUp";
 import {
   allChoices, audioLabels, bestAudioIndex, bestTrack, bestTrackFor, searchInOrder, spokenStep, stepTitle, subtitleGroups, TIMING_STEPS, timingLabel, cachedSubtitle, cacheSubtitle, decodeCueText, groupTracks, normalizeLanguage,
-  parseSubtitles, parseTime, replaceChoices, savedChoice, saveChoice, srtToVtt, toWebVTT, trackTags,
+  parseSubtitles, parseTime, replaceChoices, savedChoice, saveChoice, srtToVtt, toWebVTT, trackLanguageCode, trackTags,
 } from "./subtitles";
 
 beforeEach(() => {
@@ -200,5 +200,28 @@ describe("OpenSubtitles in order", () => {
   });
   it("none anywhere", async () => {
     expect(await searchInOrder([], async () => [1])).toEqual({ results: [] });
+  });
+});
+
+describe("trackLanguageCode", () => {
+  const track = (language_code?: string, language?: string) => ({ key: "k", name: "x.srt", language_code, language, source: "folder" }) as unknown as PutioSubtitle;
+  it("reduces regional and three-letter codes to the base language", () => {
+    expect(trackLanguageCode(track("pt-BR"))).toBe("pt");
+    expect(trackLanguageCode(track("pt_br"))).toBe("pt");
+    expect(trackLanguageCode(track("zh"))).toBe("zh");
+    expect(trackLanguageCode(track("zh-TW"))).toBe("zh");
+    expect(trackLanguageCode(track("eng"))).toBe("en");
+  });
+  it("finds the code of a track that has only a language name", () => {
+    expect(trackLanguageCode(track(undefined, "English"))).toBe("en");
+    expect(trackLanguageCode(track("", "  german "))).toBe("de");
+    expect(trackLanguageCode(track(undefined, "Portuguese (Brazil)"))).toBe("pt");
+    expect(trackLanguageCode(track(undefined, "Portuguese"))).toBe("pt");
+    expect(trackLanguageCode(track(undefined, "Chinese (Simplified)"))).toBe("zh");
+    expect(trackLanguageCode(track(undefined, "Chinese (Traditional)"))).toBe("zh");
+  });
+  it("is undefined when there is no code and no known name", () => {
+    expect(trackLanguageCode(track(undefined, "Klingon"))).toBeUndefined();
+    expect(trackLanguageCode(track())).toBeUndefined();
   });
 });
