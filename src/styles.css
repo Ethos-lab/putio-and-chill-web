@@ -33,6 +33,9 @@ img { display: block; }
 h1, h2 { margin: 0; }
 h2 { font-size: 21px; font-weight: 600; }
 :focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 10px; }
+/* Focus moved there by the app (a page title, a dialog, the PIN pad: tabIndex -1, never reached with Tab) shows no ring;
+   the controls Tab reaches keep theirs. */
+[tabindex="-1"]:focus-visible { outline: none; }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .muted { color: var(--muted); }
