@@ -1,6 +1,7 @@
 // mp4.test.ts
 import { describe, expect, it } from "vitest";
 import { mp4Chapters } from "./mp4";
+import { OutOfSteps } from "./types";
 import { rangeReader } from "./rangeReader";
 import { mp4WithChapters, servingFetch } from "./sampleFiles";
 import { realChapters, realFaststartMp4Head, realMp4 } from "./realFiles";
@@ -31,10 +32,17 @@ describe("MP4 chapters (Nero chpl)", () => {
   });
   it("gives up after 32 header reads", async () => {
     const fetch = servingFetch(URL, mp4WithChapters(marks, { leadingBoxes: 40 }));
-    expect(await mp4Chapters(rangeReader(URL, fetch))).toEqual([]);
+    await expect(mp4Chapters(rangeReader(URL, fetch))).rejects.toBeInstanceOf(OutOfSteps);
     expect(fetch.requests.length).toBeLessThanOrEqual(32);
     const few = servingFetch(URL, mp4WithChapters(marks, { leadingBoxes: 10 }));
     expect(await mp4Chapters(rangeReader(URL, few))).toHaveLength(3);
+  });
+  it("finds a udta on the 32nd header read, with chpl as its second box", async () => {
+    // ftyp, 26 free boxes, mdat, moov, mvhd, trak, udta: the 32nd read. A 'free' box comes before chpl.
+    const bytes = mp4WithChapters(marks, { leadingBoxes: 26, udtaPadding: 10 });
+    expect(await mp4Chapters(rangeReader(URL, servingFetch(URL, bytes)))).toHaveLength(3);
+    const one = mp4WithChapters(marks, { leadingBoxes: 27, udtaPadding: 10 });
+    await expect(mp4Chapters(rangeReader(URL, servingFetch(URL, one)))).rejects.toBeInstanceOf(OutOfSteps);
   });
   it("won't read a udta over 1 MiB", async () => {
     const fetch = servingFetch(URL, mp4WithChapters(marks, { udtaPadding: 1_048_576 + 100 }));
@@ -64,6 +72,6 @@ describe("MP4 chapters (Nero chpl)", () => {
   it("limits the walk through a udta of many small boxes", async () => {
     const free = cat(be32(8), t("free"));
     const body = cat(...Array.from({ length: 5000 }, () => free));
-    await expect(mp4Chapters(rangeReader(URL, servingFetch(URL, withUdtaBody(body))))).resolves.toEqual([]);
+    await expect(mp4Chapters(rangeReader(URL, servingFetch(URL, withUdtaBody(body))))).rejects.toBeInstanceOf(OutOfSteps);
   });
 });

@@ -89,4 +89,12 @@ describe("rangeReader", () => {
     const fetchImpl = (async () => new Response("", { status: 416 })) as typeof fetch;
     await expect(rangeReader("u", fetchImpl)(99, 4)).rejects.toMatchObject({ status: 416 });
   });
+  it("stops a stalled read when the caller aborts mid-read", async () => {
+    const body = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }, { highWaterMark: 0 });
+    const controller = new AbortController();
+    const fetchImpl = (async () => new Response(body, { status: 206 })) as typeof fetch;
+    const pending = rangeReader("u", fetchImpl, 8000, controller.signal)(0, 4);
+    setTimeout(() => controller.abort(), 10);
+    await expect(pending).rejects.toThrow();
+  });
 });

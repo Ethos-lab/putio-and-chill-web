@@ -4,7 +4,7 @@ import { cachedChapters, chaptersGeneration, storeChapters } from "./cache";
 import { mkvChapters } from "./mkv";
 import { mp4Chapters } from "./mp4";
 import { RangeRefused, rangeReader } from "./rangeReader";
-import { BadFile, type FileChapter } from "./types";
+import { BadFile, OutOfSteps, type FileChapter } from "./types";
 
 export type { FileChapter };
 export type Container = "mkv" | "mp4";
@@ -40,6 +40,7 @@ export async function fileChapters(file: { id: number; name: string; contentType
       chapters = container === "mkv" ? await mkvChapters(read) : await mp4Chapters(read);
     } catch (error) {
       // What never changes is remembered as none; a network or timeout failure is tried again next time.
+      if (error instanceof OutOfSteps) return []; // not final: a later budget may reach this file, so nothing is stored
       if (!(error instanceof BadFile || (error instanceof RangeRefused && error.status === 416))) throw error;
     }
   }

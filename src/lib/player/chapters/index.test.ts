@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { memoryLocalStorage } from "../../testStorage";
 import { CHAPTER_CACHE_FILES, cachedChapters, clearChapters, containerOf, fileChapters, toMarks } from "./index";
-import { mkvWithChapters, servingFetch } from "./sampleFiles";
+import { mkvWithChapters, mp4WithChapters, servingFetch } from "./sampleFiles";
 
 beforeEach(() => { memoryLocalStorage(); });
 
@@ -54,6 +54,11 @@ describe("file chapters", () => {
     setTimeout(() => controller.abort(), 10);
     await expect(pending).rejects.toThrow();
     expect(cachedChapters(23)).toBeUndefined();
+  });
+  it("gives up without caching when the box budget runs out", async () => {
+    const bytes = mp4WithChapters([{ name: "A", start: 0 }], { leadingBoxes: 40 });
+    expect(await fileChapters({ id: 40, name: "x.mp4" }, async () => "u", servingFetch("u", bytes), 1)).toEqual([]);
+    expect(cachedChapters(40)).toBeUndefined();
   });
   it("stores nothing from a read that was under way at sign-out", async () => {
     let release!: () => void;
