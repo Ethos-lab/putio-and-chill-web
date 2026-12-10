@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { driftSeconds, posterColumns, WALL_COLUMNS } from "./PosterWall";
+import { driftDelaySeconds, driftSeconds, posterColumns, WALL_COLUMNS } from "./PosterWall";
 
 describe("the poster wall", () => {
   const paths = Array.from({ length: 20 }, (_, i) => `/p${i}.jpg`);
@@ -25,5 +25,11 @@ describe("the poster wall", () => {
     const seconds = Array.from({ length: WALL_COLUMNS }, (_, i) => driftSeconds(i));
     expect(seconds.every((s) => s >= 90 && s <= 140)).toBe(true);
     expect(new Set(seconds).size).toBe(WALL_COLUMNS);
+  });
+  it("columns start at different points of their loop, as native staggers them (a negative delay)", () => {
+    const delays = Array.from({ length: WALL_COLUMNS }, (_, i) => driftDelaySeconds(i));
+    expect(delays[0]).toBe(0);
+    delays.forEach((d, i) => { expect(d).toBeLessThanOrEqual(0); expect(-d).toBeLessThan(driftSeconds(i)); });
+    expect(new Set(delays).size).toBe(WALL_COLUMNS);
   });
 });

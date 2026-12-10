@@ -24,6 +24,8 @@ export function posterColumns(paths: string[], columns: number): string[][] {
 
 /** One full loop of a column: 90–140 s, different for each. */
 export const driftSeconds = (column: number): number => 90 + ((column * 23) % 51);
+/** Where in its loop a column starts (native offsets each by `column × 97` pt): a negative delay, a share of its loop. */
+export const driftDelaySeconds = (column: number): number => 0 - Math.round(driftSeconds(column) * ((column * 0.37) % 1));
 
 export function PosterWall() {
   const trending = useQuery({ queryKey: ["welcome", "trending"], queryFn: () => tmdb.trending("all"), staleTime: 3_600_000, enabled: hasTMDB });
@@ -35,7 +37,7 @@ export function PosterWall() {
         <div className="poster-wall-columns">
           {columns.map((column, i) => (
             <div key={i} className="poster-wall-column">
-              <div className="poster-wall-strip" style={{ "--drift": `${driftSeconds(i)}s` } as CSSProperties}>
+              <div className="poster-wall-strip" style={{ "--drift": `${driftSeconds(i)}s`, "--drift-delay": `${driftDelaySeconds(i)}s` } as CSSProperties}>
                 {column.map((path, j) => (
                   // w185 on phones; a wide screen's posters are larger, so the sharper size there.
                   <img key={j} src={image(path, "w185")} srcSet={`${image(path, "w185")} 185w, ${image(path, "w342")} 342w`} sizes="(max-width: 599px) 34vw, 21vw" alt="" decoding="async" />

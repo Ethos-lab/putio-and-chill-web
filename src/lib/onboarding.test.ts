@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isOnboarded, markOnboarded, migrateOnboarded, needsWelcome, welcomeForced } from "./onboarding";
+import { isOnboarded, markOnboarded, migrateOnboarded, needsWelcome, pathAfterWelcome, welcomeForced } from "./onboarding";
 import { keys } from "./storage";
 import { memoryLocalStorage } from "./testStorage";
 
@@ -53,6 +53,49 @@ describe("existing users never see the welcome flow", () => {
     markOnboarded();
     expect(keys.onboarded).toBe("pc.onboarded.v1");
     expect(store.get("pc.onboarded.v1")).toBe("1");
+  });
+});
+
+describe("settings and a revoked sign-in count too (review fix 1)", () => {
+  beforeEach(() => { memoryLocalStorage(); });
+  it("saved settings (left by a put.io sign-out) mark the browser at start-up", () => {
+    migrateOnboarded({ putioToken: false, servers: false, library: false, settings: true });
+    expect(isOnboarded()).toBe(true);
+  });
+  it("settings or a revoked sign-in skip the flow even when the flag couldn't be written", () => {
+    expect(needsWelcome({ ...none, settings: true })).toBe(false);
+    expect(needsWelcome({ ...none, revoked: true })).toBe(false);
+  });
+  it("the two agree: whatever marks a browser at start-up also skips the flow", () => {
+    const signals = [{ putioToken: true }, { servers: true }, { library: true }, { settings: true }, { revoked: true }];
+    for (const s of signals) {
+      memoryLocalStorage();
+      migrateOnboarded({ putioToken: false, servers: false, library: false, ...s });
+      expect(isOnboarded(), JSON.stringify(s)).toBe(true);
+      expect(needsWelcome({ ...none, ...s }), JSON.stringify(s)).toBe(false);
+    }
+  });
+  it("?welcome still forces it in fake mode", () => {
+    expect(needsWelcome({ ...none, settings: true, revoked: true, forced: true })).toBe(true);
+  });
+});
+
+describe("where the flow ends", () => {
+  it("the page the browser opened on, with its query", () => {
+    expect(pathAfterWelcome("/title/movie/123", "")).toBe("/title/movie/123");
+    expect(pathAfterWelcome("/search", "?q=heat")).toBe("/search?q=heat");
+  });
+  it("Home for the start page", () => {
+    expect(pathAfterWelcome("/", "")).toBe("/");
+  });
+  it("without fake mode's ?welcome, which would show the flow again", () => {
+    expect(pathAfterWelcome("/", "?welcome")).toBe("/");
+    expect(pathAfterWelcome("/settings", "?welcome&page=media-servers")).toBe("/settings?page=media-servers");
+    expect(pathAfterWelcome("/settings", "?page=media-servers&welcome=1")).toBe("/settings?page=media-servers");
+  });
+  it("only paths on this site", () => {
+    expect(pathAfterWelcome("//evil.example/x", "")).toBe("/");
+    expect(pathAfterWelcome("", "")).toBe("/");
   });
 });
 

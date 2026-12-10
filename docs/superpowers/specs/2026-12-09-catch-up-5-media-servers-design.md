@@ -1055,6 +1055,12 @@ Native's test vectors for `SourceID.stable`, computed with native's algorithm:
 18. **No server artwork.** TMDB's posters, as everywhere else.
 19. **The welcome flow shows only to new browsers.** A put.io token, a media server or a library at start-up sets
     `pc.onboarded.v1`. `?welcome` shows it in fake mode.
+    - **Added at the Task 17 review (the coordinator's decision: "existing users never see it" governs).** Saved
+      settings (`pc.settings.v1` exists; checked, not parsed) and a revoked put.io sign-in (`pc.putio.revoked`) count
+      too, in the start-up mark and in the check that shows the flow. So someone who signed out of put.io on purpose
+      (their settings stay) never sees the flow either.
+    - The flow ends on the page the browser opened on (a shared link), with its query but without `welcome`; Home when
+      it opened on `/`.
 20. **No TMDB token field** in the welcome flow. The web's token is build-time (`VITE_TMDB_TOKEN`), so it shows the
     sign-in page's message instead.
 21. **The welcome flow's Folder card is left out** where folders aren't supported, as native leaves it out on Apple

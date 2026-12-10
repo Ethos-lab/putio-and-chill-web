@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHOICE_TEXT, choicesInput, libraryChoices } from "./libraryChoices";
+import { addedAnnouncement, CHOICE_TEXT, choicesInput, libraryChoices } from "./libraryChoices";
 import type { MediaServers } from "./store";
 
 describe("library choices", () => {
@@ -53,5 +53,29 @@ describe("the cards' input from this browser", () => {
   it("Plex servers alone (no account) don't make the card added", () => {
     const input = choicesInput({ ...list, plexAccount: undefined }, { signedIn: false }, true);
     expect(input.plex).toBeUndefined();
+  });
+});
+
+describe("the announcement when a card is added", () => {
+  const none = libraryChoices({ jellyfin: [], webdav: [], folders: [], includeFolders: true });
+  it("names the card just added and what it now says", () => {
+    const after = libraryChoices({ jellyfin: ["Home"], webdav: [], folders: [], includeFolders: true });
+    expect(addedAnnouncement(none, after)).toBe("Jellyfin, Home");
+  });
+  it("put.io while its name loads, then nothing more when the name arrives", () => {
+    const loading = libraryChoices({ putio: "", jellyfin: [], webdav: [], folders: [], includeFolders: true });
+    expect(addedAnnouncement(none, loading)).toBe("put.io, Connected");
+    const named = libraryChoices({ putio: "Alex", jellyfin: [], webdav: [], folders: [], includeFolders: true });
+    expect(addedAnnouncement(loading, named)).toBeUndefined();
+  });
+  it("a second server of a kind already added: the new count", () => {
+    const one = libraryChoices({ jellyfin: [], webdav: ["NAS"], folders: [], includeFolders: true });
+    const two = libraryChoices({ jellyfin: [], webdav: ["NAS", "Pi"], folders: [], includeFolders: true });
+    expect(addedAnnouncement(one, two)).toBe("WebDAV, 2 servers");
+  });
+  it("nothing changed, or something went: nothing to say", () => {
+    expect(addedAnnouncement(none, none)).toBeUndefined();
+    const one = libraryChoices({ jellyfin: ["Home"], webdav: [], folders: [], includeFolders: true });
+    expect(addedAnnouncement(one, none)).toBeUndefined();
   });
 });

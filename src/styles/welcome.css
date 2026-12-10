@@ -22,10 +22,10 @@
 .poster-wall { position: absolute; inset: 0; overflow: hidden; }
 .poster-wall-columns {
   position: absolute; inset: -12% -10%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px;
-  transform: rotate(-8deg); animation: welcome-fade 0.8s ease-in;
+  transform: rotate(-8deg) scale(1.15); animation: welcome-fade 0.8s ease-in;
 }
 .poster-wall-column { overflow: hidden; }
-.poster-wall-strip { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; animation: wall-drift var(--drift, 110s) linear infinite; }
+.poster-wall-strip { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; animation: wall-drift var(--drift, 110s) linear var(--drift-delay, 0s) infinite; }
 .poster-wall-column:nth-child(even) .poster-wall-strip { animation-direction: reverse; }
 .poster-wall-strip img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8%/5.3%; background: var(--surface); }
 .poster-wall-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.4) 0%, rgba(0, 0, 0, 0.78) 50%, rgba(0, 0, 0, 0.97) 100%); }

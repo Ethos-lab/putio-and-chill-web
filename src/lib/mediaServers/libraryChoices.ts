@@ -38,6 +38,20 @@ export function choicesInput(list: MediaServers, putio: { signedIn: boolean; nam
   };
 }
 
+/** What a screen reader hears when a card was just added, or says more (a second server): "{title}, {detail}". Undefined
+ * when nothing was added (put.io's name arriving after "Connected" isn't news). */
+export function addedAnnouncement(before: LibraryChoice[], after: LibraryChoice[]): string | undefined {
+  const was = new Map(before.map((c) => [c.kind, c]));
+  const added = after.find((c) => {
+    const old = was.get(c.kind);
+    if (!c.isAdded) return false;
+    if (!old?.isAdded) return true;
+    // One account each: only the many-kinds say more when one more is added.
+    return c.kind !== "putio" && c.kind !== "plex" && c.detail !== old.detail;
+  });
+  return added ? `${CHOICE_TEXT[added.kind].title}, ${added.detail ?? ""}` : undefined;
+}
+
 /** The welcome flow's other words (spec 2.14, verbatim). */
 export const WELCOME_TEXT = {
   wordmark: "Putio & Chill",

@@ -10,7 +10,7 @@ import { PutioSignInDialog } from "../components/mediaServers/PutioSignInDialog"
 import { MISSING_TMDB_TEXT } from "../components/mediaServers/text";
 import { PosterWall } from "../components/PosterWall";
 import { folderAccessSupported } from "../lib/mediaServers/folders/access";
-import { CHOICE_TEXT, choicesInput, libraryChoices, WELCOME_TEXT as T, type LibraryChoice, type LibraryKind } from "../lib/mediaServers/libraryChoices";
+import { addedAnnouncement, CHOICE_TEXT, choicesInput, libraryChoices, WELCOME_TEXT as T, type LibraryChoice, type LibraryKind } from "../lib/mediaServers/libraryChoices";
 import { useMediaServers } from "../lib/mediaServers/store";
 import { useAccount, useToast } from "../state/hooks";
 import { useSession } from "../state/session";
@@ -25,9 +25,13 @@ type Opened = "putio" | "plex" | "jellyfin" | "webdav";
 /** `onDone`: the flow ended (either bottom button); the app takes over. */
 export function Welcome({ onDone }: { onDone: () => void }) {
   const [page, setPage] = useState<1 | 2>(1);
+  // Back from the cards: focus goes to Get started (the button that left page 1), not lost with the Back button.
+  const [cameBack, setCameBack] = useState(false);
   return (
     <main className="welcome">
-      {page === 1 ? <WelcomeScreen next={() => setPage(2)} /> : <LibraryPicker back={() => setPage(1)} finish={onDone} />}
+      {page === 1
+        ? <WelcomeScreen next={() => setPage(2)} focusStart={cameBack} />
+        : <LibraryPicker back={() => { setCameBack(true); setPage(1); }} finish={onDone} />}
     </main>
   );
 }
@@ -39,7 +43,9 @@ function useFocusOnShow<T extends HTMLElement>() {
   return ref;
 }
 
-function WelcomeScreen({ next }: { next: () => void }) {
+function WelcomeScreen({ next, focusStart }: { next: () => void; focusStart: boolean }) {
+  const start = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (focusStart) start.current?.focus(); }, [focusStart]);
   return (
     <section className="welcome-screen">
       <PosterWall />
@@ -47,7 +53,7 @@ function WelcomeScreen({ next }: { next: () => void }) {
         <h1 className="welcome-wordmark"><Logo size={56} />{T.wordmark}</h1>
         <p className="welcome-tagline">{T.tagline}</p>
         {!hasTMDB && <p className="error-text small">{MISSING_TMDB_TEXT}</p>}
-        <button type="button" className="pill pill-primary welcome-primary" onClick={next}>{T.getStarted}</button>
+        <button ref={start} type="button" className="pill pill-primary welcome-primary" onClick={next}>{T.getStarted}</button>
       </div>
     </section>
   );
@@ -62,6 +68,7 @@ function LibraryPicker({ back, finish }: { back: () => void; finish: () => void 
   const heading = useFocusOnShow<HTMLHeadingElement>();
   const choices = libraryChoices(choicesInput(list, { signedIn: Boolean(putio), name: account?.username }, folderAccessSupported()));
   const anyAdded = choices.some((c) => c.isAdded);
+  const announcement = useAddedAnnouncement(choices);
   const close = () => setOpened(undefined);
 
   /** The picker opens from this click (the browser needs it): addFolder is in this chunk, so nothing waits first. */
@@ -95,6 +102,7 @@ function LibraryPicker({ back, finish }: { back: () => void; finish: () => void 
           ))}
         </div>
         <button type="button" className="pill pill-primary welcome-primary" onClick={finish}>{anyAdded ? T.startWatching : T.justBrowse}</button>
+        <p className="visually-hidden" aria-live="polite">{announcement}</p>
       </div>
 
       {opened === "putio" && <PutioSignInDialog onClose={close} />}
@@ -105,6 +113,18 @@ function LibraryPicker({ back, finish }: { back: () => void; finish: () => void 
       </Suspense>
     </section>
   );
+}
+
+/** The card just added, said once ("Jellyfin, Home"): what the cards were when the page showed isn't news. */
+function useAddedAnnouncement(choices: LibraryChoice[]): string {
+  const previous = useRef(choices);
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    const news = addedAnnouncement(previous.current, choices);
+    previous.current = choices;
+    if (news) setSaid(news);
+  }, [choices]);
+  return said;
 }
 
 /** A card: a generic symbol (never a company's logo), the name, and what it is, or who or how many once added. */
