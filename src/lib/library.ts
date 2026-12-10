@@ -297,6 +297,13 @@ export class LibraryIndex {
     return Object.prototype.hasOwnProperty.call(this.marks, key) ? this.marks[key] : undefined;
   }
 
+  /** "Seen it" (Surprise Me): the movie (`m:<id>`) or the whole show (`t:<id>`) marked watched at `at`. Saved and
+   * synced with the profile like any mark. Other keys are ignored. */
+  markTitleSeen(key: string, at = Date.now()): void {
+    if (!/^(m|t):\d+$/.test(key)) return;
+    this.batch(() => this.noteMark(key, { watched: true, at }));
+  }
+
   /** A watched mark for the movie or episode (whether or not the library has a file of it). */
   hasWatchedMark(t: { tmdbID: number; kind: string; season?: number; episode?: number }): boolean {
     const key = titleKey(t);

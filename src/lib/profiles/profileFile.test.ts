@@ -17,7 +17,7 @@ const raw = (name: string) => JSON.parse(fixture(name)) as Record<string, any>;
 const decodeObject = (o: unknown) => decodeProfile(JSON.stringify(o));
 
 describe("native files", () => {
-  for (const name of ["main-defaults.json", "sara.json", "kid.json", "main-pin.json", "main-pin-cleared.json"]) {
+  for (const name of ["main-defaults.json", "sara.json", "kid.json", "main-pin.json", "main-pin-cleared.json", "sara-seen-show.json"]) {
     it(`${name} reads and writes back byte for byte`, () => {
       expect(encodeProfile(decodeProfile(fixture(name)))).toBe(fixture(name));
     });

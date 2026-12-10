@@ -223,6 +223,12 @@ describe("capture", () => {
     expect(out.ratings).toEqual(profile.ratings);
     expect(out.kids).toEqual(kid().kids);
   });
+
+  it("carries a Seen it mark (t:) like any other", () => {
+    const out = capture(state({ watch: { positions: {}, hiddenCards: {}, log: [], seen: { "t:12": { watched: true, at: t0 } } } }), sara(), t0 + 1000);
+    expect(out.seen["t:12"]).toEqual({ watched: true, at: t0 });
+    expect(out.seen["m:949"]).toEqual(sara().seen["m:949"]);
+  });
 });
 
 describe("applied", () => {

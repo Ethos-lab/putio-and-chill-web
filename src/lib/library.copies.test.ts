@@ -94,3 +94,12 @@ describe("switching version partway through", () => {
     expect(lib.resumeSecondsForTitleOf(entry(lib, 2))).toBe(3000);
   });
 });
+
+describe("Recently Added", () => {
+  it("shows each title once, whatever copies there are", async () => {
+    const lib = await library();
+    const keys = lib.recentlyAdded().map((e) => `${e.match?.kind}-${e.match?.tmdbID}`);
+    expect(keys.filter((k) => k === "movie-693134")).toHaveLength(1);
+    expect(keys.filter((k) => k === "tv-95396")).toHaveLength(1);
+  });
+});

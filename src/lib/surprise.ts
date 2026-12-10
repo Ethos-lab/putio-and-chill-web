@@ -214,3 +214,6 @@ export function surpriseSeen(watched: WatchedTitle[], marks: Readonly<Record<str
   for (const [key, rating] of Object.entries(ratings)) if (rating.value !== null) add(key);
   return seen;
 }
+
+/** The mark "Seen it" writes: the whole show for a series (native's `t:` key), the movie for a film. */
+export const seenItKey = (item: Pick<CatalogItem, "kind" | "tmdbID">) => (item.kind === "tv" ? `t:${item.tmdbID}` : `m:${item.tmdbID}`);

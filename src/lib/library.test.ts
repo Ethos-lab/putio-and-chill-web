@@ -3,6 +3,7 @@ import { PutioError, type PutioClient, type PutioFile } from "../api/putio";
 import { describeVideo, LibraryIndex, type LibraryEntry } from "./library";
 import { includesTopLevelFolder, libraryScope, standardScope } from "./libraryScope";
 import { PositionSync } from "./positionSync";
+import { memoryLocalStorage } from "./testStorage";
 import type { WatchLogEntry } from "./profiles/profileFile";
 
 beforeEach(() => {
@@ -850,5 +851,26 @@ describe("seen per title, other devices' plays, files gone, and only main follow
     const index = withLibrary([heat(2), heat(3)]);
     expect([...index.marksWithoutPosition()]).toEqual([2]);
     expect(index.exportWatchState().positions["2"]).toMatchObject({ source: "device", finishedAt: T });
+  });
+});
+
+describe("Seen it", () => {
+  const t0 = 1_800_000_000_000;
+  it("marks a movie or a whole show watched, kept and exported for the profile", () => {
+    memoryLocalStorage();
+    const lib = new LibraryIndex();
+    lib.markTitleSeen("t:95396", t0);
+    lib.markTitleSeen("m:949", t0 + 1);
+    expect(lib.titleMarks()).toMatchObject({ "t:95396": { watched: true, at: t0 }, "m:949": { watched: true, at: t0 + 1 } });
+    expect(lib.exportWatchState().seen["t:95396"]).toEqual({ watched: true, at: t0 });
+    expect(JSON.parse(localStorage.getItem("pc.titleMarks.v1")!)["t:95396"]).toEqual({ watched: true, at: t0 });
+  });
+
+  it("ignores anything but a movie or a show", () => {
+    memoryLocalStorage();
+    const lib = new LibraryIndex();
+    lib.markTitleSeen("e:1396:1:2", t0);
+    lib.markTitleSeen("nonsense", t0);
+    expect(Object.keys(lib.titleMarks())).toEqual([]);
   });
 });

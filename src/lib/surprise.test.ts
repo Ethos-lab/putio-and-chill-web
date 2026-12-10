@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogItem } from "../api/tmdb";
-import { blastNote, choose, discoverQuery, initialSurprise, itemKey, moodByID, present, refilter, roll, rollBlast, surpriseSeen, type DiscoverPage } from "./surprise";
+import { blastNote, choose, discoverQuery, initialSurprise, itemKey, moodByID, present, refilter, roll, rollBlast, seenItKey, surpriseSeen, type DiscoverPage } from "./surprise";
 import type { WatchedTitle } from "./watchHistory/watched";
 
 const movie = (id: number, backdrop = true): CatalogItem => ({ tmdbID: id, kind: "movie", title: `M${id}`, backdropPath: backdrop ? `/${id}.jpg` : null });
@@ -294,5 +294,12 @@ describe("surpriseSeen", () => {
       "m:2": { watched: true, at: 1 }, "m:3": { watched: false, at: 2 }, "e:1396:1:2": { watched: true, at: 3 }, "t:95396": { watched: true, at: 4 },
     }, { "m:4": { value: 7, at: 5 }, "m:5": { value: null, at: 6 }, "e:100:1:1": { value: 9, at: 7 } });
     expect([...seenSet].sort()).toEqual(["movie-1", "movie-2", "movie-4", "tv-100", "tv-1396", "tv-95396"]);
+  });
+});
+
+describe("seenItKey", () => {
+  it("is the whole show for a series, the movie for a film", () => {
+    expect(seenItKey({ kind: "tv", tmdbID: 1396 })).toBe("t:1396");
+    expect(seenItKey({ kind: "movie", tmdbID: 949 })).toBe("m:949");
   });
 });
