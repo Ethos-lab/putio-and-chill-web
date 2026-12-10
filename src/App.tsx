@@ -27,6 +27,9 @@ const Settings = lazy(() => import("./pages/Settings").then((m) => ({ default: m
 const WhoIsWatching = lazy(() => import("./components/profiles/WhoIsWatching").then((m) => ({ default: m.WhoIsWatching })));
 const Browse = lazy(() => import("./pages/Browse").then((m) => ({ default: m.Browse })));
 const Surprise = lazy(() => import("./pages/Surprise").then((m) => ({ default: m.Surprise })));
+const MDBListsPage = lazy(() => import("./pages/MDBListPages").then((m) => ({ default: m.MDBListsPage })));
+const MDBChartPage = lazy(() => import("./pages/MDBListPages").then((m) => ({ default: m.MDBChartPage })));
+const MDBListPage = lazy(() => import("./pages/MDBListPages").then((m) => ({ default: m.MDBListPage })));
 const Profiles = lazy(() => import("./pages/Profiles").then((m) => ({ default: m.Profiles })));
 // Files and Trash (never in a Kids profile) load when opened.
 const Files = lazy(() => import("./pages/Files").then((m) => ({ default: m.Files })));
@@ -82,6 +85,9 @@ function Routed() {
       <Route path="/surprise" element={<Suspense fallback={<div className="page" />}><Surprise key="surprise" mode="surprise" /></Suspense>} />
       <Route path="/blast" element={<Suspense fallback={<div className="page" />}><Surprise key="blast" mode="blast" /></Suspense>} />
       <Route path="/trash" element={<Suspense fallback={<div className="page" />}><Trash /></Suspense>} />
+      <Route path="/mdblist/:kind" element={<Suspense fallback={<div className="page" />}><MDBListsPage /></Suspense>} />
+      <Route path="/mdblist/chart/:kind/:chart" element={<Suspense fallback={<div className="page" />}><MDBChartPage /></Suspense>} />
+      <Route path="/mdblist/list/:id" element={<Suspense fallback={<div className="page" />}><MDBListPage /></Suspense>} />
       <Route path="/list/:source/:id" element={<ListPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

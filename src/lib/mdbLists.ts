@@ -1,6 +1,6 @@
 /** Which MDBList charts and lists show where (native's MDBLists). Lists about rips never show: this follows the App
  * Store build, by the list's name and its summary. */
-import type { MDBChart, MDBList } from "../api/mdblist";
+import { CHARTS, type MDBChart, type MDBList } from "../api/mdblist";
 import type { MediaKind } from "../api/tmdb";
 
 export const ROW_CHARTS: readonly MDBChart[] = ["justwatch-streaming-charts", "trending", "anticipated"];
@@ -32,4 +32,20 @@ export function rowLists(kind: MediaKind, popular: MDBList[], curated: MDBList[]
 export function listDetail(l: Pick<MDBList, "owner" | "count">): string {
   const titles = `${l.count} title${l.count === 1 ? "" : "s"}`;
   return l.owner ? `by ${l.owner} · ${titles}` : titles;
+}
+
+export const isMDBChart = (value: string | undefined): value is MDBChart => CHARTS.includes(value as MDBChart);
+
+export function listsPageSections(kind: MediaKind, popular: MDBList[], curated: MDBList[]): { title: "Popular Lists" | "Curated"; lists: MDBList[] }[] {
+  return ([["Popular Lists", listsFor(kind, popular)], ["Curated", listsFor(kind, curated)]] as const)
+    .filter(([, lists]) => lists.length > 0)
+    .map(([title, lists]) => ({ title, lists }));
+}
+
+export function listHeadingDetail(list: Pick<MDBList, "owner" | "count"> | undefined, kids: { active: boolean; complete: boolean; shown: number }): string | undefined {
+  if (!list) return undefined;
+  if (!kids.active) return listDetail(list);
+  // A Kids profile sees fewer than the list holds: its own count, once every page is in.
+  if (kids.complete) return listDetail({ owner: list.owner, count: kids.shown });
+  return list.owner ? `by ${list.owner}` : undefined;
 }

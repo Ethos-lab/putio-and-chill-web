@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MDBList } from "../api/mdblist";
-import { isAboutRips, listDetail, listsFor, PAGE_CHARTS, rankChange, ROW_CHARTS, rowLists } from "./mdbLists";
+import { isAboutRips, isMDBChart, listDetail, listHeadingDetail, listsFor, listsPageSections, PAGE_CHARTS, rankChange, ROW_CHARTS, rowLists } from "./mdbLists";
 
 describe("MDBList rules", () => {
   it("rows and pages show native's charts", () => {
@@ -51,5 +51,30 @@ describe("rows", () => {
   it("describes a list", () => {
     expect(listDetail({ owner: "giladg2", count: 60 })).toBe("by giladg2 · 60 titles");
     expect(listDetail({ owner: "", count: 1 })).toBe("1 title");
+  });
+});
+
+describe("pages", () => {
+  const l = (id: number, extra: Partial<MDBList> = {}): MDBList => ({ id, name: `L${id}`, owner: "o", count: 3, ...extra });
+
+  it("the lists page: popular, then curated, for the kind", () => {
+    expect(listsPageSections("tv", [l(1, { kind: "tv" }), l(2, { kind: "movie" })], [l(3)])).toEqual([
+      { title: "Popular Lists", lists: [l(1, { kind: "tv" })] },
+      { title: "Curated", lists: [l(3)] },
+    ]);
+    expect(listsPageSections("tv", [], [])).toEqual([]);
+  });
+
+  it("a list's heading: owner and count; a Kids profile counts only what it can see, once all is loaded", () => {
+    expect(listHeadingDetail(l(1, { owner: "giladg2", count: 60 }), { active: false, complete: false, shown: 0 })).toBe("by giladg2 · 60 titles");
+    expect(listHeadingDetail(l(1, { owner: "giladg2", count: 60 }), { active: true, complete: false, shown: 12 })).toBe("by giladg2");
+    expect(listHeadingDetail(l(1, { owner: "giladg2", count: 60 }), { active: true, complete: true, shown: 12 })).toBe("by giladg2 · 12 titles");
+    expect(listHeadingDetail(undefined, { active: false, complete: false, shown: 0 })).toBeUndefined();
+  });
+
+  it("knows MDBList's charts", () => {
+    expect(isMDBChart("trending")).toBe(true);
+    expect(isMDBChart("nope")).toBe(false);
+    expect(isMDBChart(undefined)).toBe(false);
   });
 });

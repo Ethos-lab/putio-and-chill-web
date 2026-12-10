@@ -36,7 +36,7 @@ export function ListPage() {
   );
 }
 
-function Heading({ eyebrow, title, note }: { eyebrow?: string; title: string; note?: string }) {
+export function Heading({ eyebrow, title, note }: { eyebrow?: string; title: string; note?: string }) {
   return (
     <div className="page-title">
       {eyebrow && <div className="eyebrow">{eyebrow}</div>}
@@ -55,7 +55,7 @@ function Missing() {
   );
 }
 
-function Status({ loading, failed, empty, children }: { loading: boolean; failed: boolean; empty: boolean; children?: React.ReactNode }) {
+export function Status({ loading, failed, empty, children }: { loading: boolean; failed: boolean; empty: boolean; children?: React.ReactNode }) {
   if (loading) return <p className="muted" role="status">Loading…</p>;
   if (failed) return <p className="muted" role="status">{children ?? "Couldn't load this list. Try again later."}</p>;
   if (empty) return <p className="muted" role="status">Nothing here yet.</p>;
@@ -68,7 +68,7 @@ export const KIDS_AUTO_PAGES = 10;
 
 /** Loads more when the end of the grid comes near; the button does the same for keyboards and screen readers.
  * `auto` false: the button only (a Kids profile waiting for ratings, or past its automatic pages). */
-function MoreButton({ hasMore, loading, onMore, auto = true }: { hasMore: boolean; loading: boolean; onMore: () => void; auto?: boolean }) {
+export function MoreButton({ hasMore, loading, onMore, auto = true }: { hasMore: boolean; loading: boolean; onMore: () => void; auto?: boolean }) {
   const sentinel = useRef<HTMLDivElement>(null);
   const latest = useRef(onMore);
   latest.current = onMore;

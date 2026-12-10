@@ -16,7 +16,7 @@ const ref = (t: MDBItem) => ({ tmdbID: t.item.tmdbID, kind: t.item.kind });
 const TOP_10: MDBChart = "justwatch-streaming-charts";
 
 /** Other charts: a plain poster card with the movement badge (native). */
-function ChartCard({ t, inPutio }: { t: MDBItem; inPutio: boolean }) {
+export function ChartCard({ t, inPutio }: { t: MDBItem; inPutio: boolean }) {
   const change = rankChange(t.change);
   const label = t.rank !== undefined ? `Number ${t.rank}, ${t.item.title}${change ? `, ${change.label}` : ""}` : t.item.title;
   return (
