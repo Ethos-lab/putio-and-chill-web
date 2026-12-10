@@ -32,4 +32,12 @@ export async function sourceEntryID(itemKey: string): Promise<{ id: number; file
   return { id, fileKey };
 }
 
+/** sourceEntryID for many item keys (one source refresh), in order; the native digits are written to storage once. */
+export async function sourceEntryIDs(itemKeys: readonly string[]): Promise<{ id: number; fileKey: string }[]> {
+  const natives = await Promise.all(itemKeys.map(nativeSourceID));
+  const out = natives.map((native) => ({ id: webIDOf(native), fileKey: native.toString() }));
+  sourceKeys.rememberAll(out.map((e) => [e.id, e.fileKey] as const));
+  return out;
+}
+
 export const isPutioID = (id: number): boolean => id >= 0;

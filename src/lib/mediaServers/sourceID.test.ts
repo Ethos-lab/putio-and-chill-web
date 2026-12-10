@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { folderItemKey, isPutioID, jellyfinItemKey, nativeSourceID, plexItemKey, webdavItemKey, webIDOf } from "./sourceID";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { memoryLocalStorage } from "../testStorage";
+import { resetSourceKeys, sourceKeys } from "./sourceKeys";
+import { folderItemKey, isPutioID, jellyfinItemKey, nativeSourceID, plexItemKey, sourceEntryIDs, webdavItemKey, webIDOf } from "./sourceID";
 
 // Computed with native's SourceID.stable (chill-ipad, AMDBKit/MediaServers/SourceID.swift).
 const VECTORS: [string, bigint, number][] = [
@@ -32,4 +34,15 @@ describe("source ids", () => {
     // NFD "é" (e + U+0301) becomes NFC.
     expect(folderItemKey("f", "Ame\u0301lie.mkv")).toBe("dir:f:Am\u00e9lie.mkv");
   });
+  it("a source refresh's ids are learned with one storage write", async () => {
+    const store = memoryLocalStorage();
+    resetSourceKeys();
+    const setItem = vi.spyOn(localStorage, "setItem");
+    const ids = await sourceEntryIDs(VECTORS.map(([key]) => key));
+    expect(ids).toEqual(VECTORS.map(([, native, web]) => ({ id: web, fileKey: native.toString() })));
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(Object.keys(JSON.parse(store.get("pc.sourceKeys.v1")!))).toHaveLength(VECTORS.length);
+    expect(sourceKeys.fileKey(-416243176945)).toBe("-852466026382952");
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
 });
