@@ -63,6 +63,10 @@ export function writeString(key: string, value: string | null): boolean {
 }
 
 export const keys = {
+  /** The IMDb watch history (lib/watchHistory/store.ts): ratings and check-ins matched to TMDB. */
+  watchHistory: "pc.watchHistory.v1",
+  /** IMDb ratings by title for the title page (lib/imdbRatings.ts). */
+  imdbRatings: "pc.imdbRatings.v1",
   putioToken: "pc.putio.token",
   /** Left by older versions (a second account's token); removed at launch. */
   oldChillToken: "pc.chill.token",

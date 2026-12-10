@@ -61,6 +61,14 @@ describe("forgetAccount (sign-out)", () => {
     expect(localStorage.getItem("pc.creditsSamples.v1")).toBeNull();
   });
 
+  it("forgets the IMDb watch history and the ratings index", () => {
+    localStorage.setItem("pc.watchHistory.v1", "{}");
+    localStorage.setItem("pc.imdbRatings.v1", "{}");
+    forgetAccount();
+    expect(localStorage.getItem("pc.watchHistory.v1")).toBeNull();
+    expect(localStorage.getItem("pc.imdbRatings.v1")).toBeNull();
+  });
+
   it("forgets the person: My List and recent searches too", () => {
     toggleMyList({ tmdbID: 949, kind: "movie", title: "Heat" });
     noteSearch("heat");

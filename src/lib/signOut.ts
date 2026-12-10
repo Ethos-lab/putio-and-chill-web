@@ -5,6 +5,7 @@
  * already that account's own. Before that, the profile in use gets its last save (`leaveAccount`). The profile copies
  * go too, only the deleted-here memory stays. */
 import { clearLastSourceErrors } from "../api/sources";
+import { clearIMDbRatings } from "./imdbRatings";
 import { keys, writeString } from "./storage";
 import { clearChapters } from "./player/chapters/cache";
 import { clearPerson } from "./personClear";
@@ -61,4 +62,8 @@ export function forgetAccount(): void {
   clearSourcesFile();
   clearPendingTransfers();
   clearLastSourceErrors();
+  // The IMDb watch history: its key directly (the store stays out of the first load); a loaded store forgets its memory
+  // through the hook `clearIMDbRatings` runs.
+  writeString(keys.watchHistory, null);
+  clearIMDbRatings();
 }
