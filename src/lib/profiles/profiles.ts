@@ -1,6 +1,7 @@
 /** The profiles of the signed-in put.io account (port of the native `Profiles`). put.io holds them (`ProfileStore`);
  * the browser keeps a copy per account so they work while put.io is slow or down, and merges with put.io's on
  * `refresh`. Also knows which one is active here and enforces the name rules. */
+import { DELETED_FOR_MS } from "./forgetCopies";
 import { browserKeyValue, type KeyValue } from "./keyValue";
 import { asSaved, decodeProfile, encodeProfile, mergeProfiles, newestPin, sameContent, type KidsPinRecord, type Profile } from "./profileFile";
 import { ProfileGone, type ProfileStore } from "./profileStore";
@@ -9,7 +10,7 @@ export const MAX_NAME_LENGTH = 20;
 export const SAVE_PROBLEM = "Couldn't reach put.io to save profiles.";
 export const READ_PROBLEM = "Couldn't read profiles from put.io.";
 /** How long a deletion here is remembered. */
-export const DELETED_FOR_MS = 30 * 86_400_000;
+export { DELETED_FOR_MS };
 
 /** What `Profiles` uses of the put.io folder (the real `ProfileStore`, or a fake in tests). */
 export type ProfileStoreLike = Pick<ProfileStore, "listing" | "save" | "savePhoto" | "photo" | "delete" | "deletePhoto">;

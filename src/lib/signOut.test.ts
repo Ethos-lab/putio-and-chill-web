@@ -6,6 +6,7 @@ import { noteSearch, recentSearches } from "./recentSearches";
 import { accountEpoch, forgetAccount, leaveAccount, setLeaveAccount } from "./signOut";
 import { APPLIED_KEY } from "./profiles/appliedRecord";
 import { pendingTransfers, savePendingTransfers } from "./smartGet";
+import { memoryLocalStorage } from "./testStorage";
 import { seedReplaced, versionsReplaced } from "./versionReplaceRun";
 
 beforeEach(() => {
@@ -38,6 +39,21 @@ describe("forgetAccount (sign-out)", () => {
     forgetAccount();
     expect(myListChanges()).toEqual([]);
     expect(recentSearches()).toEqual([]);
+  });
+
+  it("forgets the profile copies also when the profile code never loaded (the deleted-here memory stays)", () => {
+    const now = Date.now();
+    memoryLocalStorage({
+      "pc.profiles.42.v1": JSON.stringify({ profiles: ["{}"], savedAt: {}, deleted: { gone: now - 1000 }, missingOnce: [], photoUnsent: [] }),
+      "pc.profile.active.42": "sara",
+      "pc.profile.unclaimed.42": "1",
+      "pc.profile.mainUnsent.42": "{}",
+      [APPLIED_KEY]: JSON.stringify({ account: "42", id: "sara", isMain: false, isKids: false }),
+    });
+    forgetAccount();
+    expect(JSON.parse(localStorage.getItem("pc.profiles.42.v1")!).profiles).toEqual([]);
+    expect(JSON.parse(localStorage.getItem("pc.profiles.42.v1")!).deleted).toEqual({ gone: now - 1000 });
+    for (const key of ["pc.profile.active.42", "pc.profile.unclaimed.42", "pc.profile.mainUnsent.42", APPLIED_KEY]) expect(localStorage.getItem(key)).toBeNull();
   });
 
   it("accountEpoch moves on at every sign-out, so a player still closing saves nothing into the next account", () => {

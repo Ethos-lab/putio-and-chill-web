@@ -6,7 +6,7 @@ export function memoryLocalStorage(initial: Record<string, string> = {}): Map<st
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
     clear: () => store.clear(),
-    key: () => null,
+    key: (i: number) => [...store.keys()][i] ?? null,
     get length() { return store.size; },
   } as Storage;
   return store;
