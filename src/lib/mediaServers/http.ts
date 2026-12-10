@@ -11,6 +11,10 @@ export class TimeoutError extends Error {
 }
 export interface Requester { fetch: typeof fetch; service: string; timeoutMs: number }
 
+/** How the app names itself to media servers (Jellyfin's `Client` and `Version`, as native). */
+export const CLIENT_NAME = "Putio and Chill";
+export const CLIENT_VERSION = "5.0";
+
 export class ParseError extends Error {
   constructor(readonly service: string) { super(`${service}'s reply wasn't readable.`); this.name = "ParseError"; }
 }

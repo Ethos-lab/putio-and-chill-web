@@ -9,6 +9,7 @@ import { normalizeTitle, pickMatch, pickShow } from "./matcher";
 import { carriedPosition, deviceSave, lastWatched, mergePosition, otherDevicePosition, putioRead, samePosition, type Position } from "./positions";
 import { mergeWatchLog, setOwn } from "./profiles/logs";
 import type { TitleMark, WatchLogEntry, WatchProgressRecord } from "./profiles/profileFile";
+import type { EntrySource } from "./mediaServers/types";
 import { markWins, parseTitleKey, pruneMarks, titleKey } from "./profiles/titleMarks";
 import { parseReleaseName } from "./releaseName";
 import { keys, readJSON, readString, writeJSON, writeString } from "./storage";
@@ -41,6 +42,8 @@ export interface LibraryEntry {
   /** The folder above `folderName` ("Show" for "Show/Season 2/E01.mkv"). */
   grandparentName?: string;
   match?: LibraryMatch;
+  /** Where a media-server entry comes from; absent for put.io's. */
+  source?: EntrySource;
 }
 
 interface Snapshot {
