@@ -136,6 +136,7 @@ same-origin proxy for the few services that don't allow that.
   profile").
 - `dev/fakePutio.ts`: a pretend put.io for `VITE_FAKE_PUTIO=1 npm run dev`, loaded only in development (see
   [Development](DEVELOPMENT.md#fake-putio)).
+- `dev/fakeDiscovery.ts`: a pretend IMDb and MDBList for the same fake mode.
 
 ## The proxy
 

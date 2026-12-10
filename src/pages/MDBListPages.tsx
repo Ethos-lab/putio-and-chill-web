@@ -64,13 +64,13 @@ export function MDBListsPage() {
             : <Status loading={lists.isPending} failed={false} empty={false} />}
         </>
       )}
-      {sections.map((s) => (
+      {hasKey && sections.map((s) => (
         <section key={s.title} className="lists-section">
           <h2 className="lists-section-title">{s.title}</h2>
           <div className="lists-cards">{s.lists.map((l) => <ListCard key={l.id} to={`/mdblist/list/${l.id}`} name={l.name} detail={listDetail(l)} />)}</div>
         </section>
       ))}
-      <p className="lists-credit">Lists from MDBList</p>
+      {hasKey && <p className="lists-credit">Lists from MDBList</p>}
     </Shell>
   );
 }
@@ -94,9 +94,9 @@ export function MDBChartPage() {
       {!hasKey ? <NoKey /> : failed
         ? <Problem message="Couldn't load this chart." onRetry={() => void query.refetch()} />
         : <Status loading={query.isPending || (checking && !shown.length)} failed={false} empty={Boolean(query.data) && !shown.length} />}
-      <div className="grid lists-grid">
+      {hasKey && <div className="grid lists-grid">
         {shown.map((t) => <ChartCard key={`${t.item.kind}-${t.item.tmdbID}`} t={t} inPutio={inPutio(t.item)} showRank />)}
-      </div>
+      </div>}
       {hasKey && <p className="lists-credit">{chartCredit(chart)}</p>}
     </Shell>
   );

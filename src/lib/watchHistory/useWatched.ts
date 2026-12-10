@@ -49,7 +49,7 @@ export function useWatched(): Watched {
       stats: watchHistory.stats,
       whenLoaded: (ms: number) => watchHistory.whenLoaded(ms),
     };
-    }, [version, ratings, played, marks, libVersion]);
+  }, [version, ratings, played, marks, libVersion]);
 }
 
 export const FIRST_ROLL_WAIT_MS = 3000;

@@ -85,4 +85,5 @@ a.chart-row:hover { background: rgba(255, 255, 255, 0.09); }
 .lists-cards .list-card { width: auto; }
 .lists-summary { max-width: 720px; margin: 0 0 16px; }
 .lists-problem { flex-direction: column; align-items: center; gap: 8px; }
+.poster:has(> .rank-capsule, > .rank-change) .poster-fallback { padding-top: 34px; }
 .rank-capsule { position: absolute; top: 6px; left: 6px; z-index: 2; min-width: 22px; padding: 1px 7px; border-radius: 999px; text-align: center; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, 0.7); }

@@ -22,6 +22,11 @@ let forgetLoaded: (() => void) | undefined;
 /** The watch history store, once loaded, says how to forget what it holds in memory (sign-out). */
 export function onForgetIMDb(run: () => void): void { forgetLoaded = run; }
 
+let configureLoaded: ((link: string | null) => void) | undefined;
+/** ...and how to follow the profile's IMDb link, so a profile without one never has to load the store. */
+export function onConfigureIMDb(run: (link: string | null) => void): void { configureLoaded = run; }
+export function configureLoadedIMDb(link: string | null): void { configureLoaded?.(link); }
+
 export function clearIMDbRatings(): void {
   cache = null;
   writeString(keys.imdbRatings, null);

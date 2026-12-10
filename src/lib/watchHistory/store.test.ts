@@ -119,6 +119,32 @@ describe("WatchHistory", () => {
     expect(first.store.loadedAt).toBeUndefined();
   });
 
+  it("switching users and back keeps the TMDB matches: nothing is looked up again", async () => {
+    const { store, calls, advance } = setup();
+    store.configure(LINK);
+    await store.load([], []);
+    const asked = calls.find.length;
+    store.configure(null);
+    await store.load([], []);
+    store.configure(LINK);
+    advance(16 * MIN);
+    await store.load([], []);
+    expect(calls.find).toHaveLength(asked);
+    expect(store.stats).toEqual({ movies: 1, shows: 1, rated: 1 });
+  });
+
+  it("signing out forgets the TMDB matches too", async () => {
+    const { store, calls, advance } = setup();
+    store.configure(LINK);
+    await store.load([], []);
+    const asked = calls.find.length;
+    store.clear();
+    store.configure(LINK);
+    advance(16 * MIN);
+    await store.load([], []);
+    expect(calls.find.length).toBeGreaterThan(asked);
+  });
+
   it("a title TMDB doesn't have is asked again after 7 days", async () => {
     const { store, calls, advance } = setup();
     store.configure(LINK);

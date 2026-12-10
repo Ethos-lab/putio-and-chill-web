@@ -4,7 +4,8 @@
 import { imdbWatchHistory, watchedKind, type IMDbWatchHistory, type IMDbWatchedTitle } from "../../api/imdbHistory";
 import { imdbRefKey, parseIMDbRef, type IMDbListRef } from "../../api/lists/imdb";
 import { tmdb, type CatalogItem, type MediaKind } from "../../api/tmdb";
-import { onForgetIMDb, writeIMDbRatings } from "../imdbRatings";
+import { onConfigureIMDb, onForgetIMDb, writeIMDbRatings } from "../imdbRatings";
+import { loadSettings } from "../settings";
 import { keys, readJSON, writeJSON, writeString } from "../storage";
 import type { SeenMark } from "./played";
 import { combineWatched, watchedID, type IMDbWatchStats, type WatchedTitle } from "./watched";
@@ -100,8 +101,9 @@ export class WatchHistory {
     this.ref = parseIMDbRef(link);
     const user = this.ref ? imdbRefKey(this.ref) : "";
     if (this.snap.user === user) return;
-    // The TMDB facts of what's played here aren't anyone's IMDb: they stay.
-    this.snap = { ...empty(user), details: this.snap.details };
+    // TMDB facts (IMDb id to title, and misses) and the details of what's played here aren't anyone's list: they
+    // stay across users, as native keeps them, so switching back never matches the whole history again.
+    this.snap = { ...empty(user), known: this.snap.known, misses: this.snap.misses, details: this.snap.details };
     this.running = undefined;
     this._loading = false;
     this.save();
@@ -303,4 +305,7 @@ export const watchHistory = new WatchHistory({
   }),
   now: () => Date.now(),
 });
+// Created on demand, so it starts on the profile in use (the saved history of another user is never shown).
+watchHistory.configure(loadSettings().imdbWatchlist);
 onForgetIMDb(() => watchHistory.clear());
+onConfigureIMDb((link) => watchHistory.configure(link));

@@ -190,7 +190,7 @@ lists what the web version leaves out.
 - Picks from what you've watched to the end: your IMDb ratings and check-ins, and what you played here.
 - Favorites first (rated 7 or more, not seen in the last year).
 - A note like "You rated it 8 in 2021".
-- **Watch Again** opens the title.
+- **Watch Again** plays the title when it is in put.io (the same as Watch This), and opens it otherwise.
 
 ## Getting releases
 
@@ -337,7 +337,7 @@ Settings asks for the PIN first.
   button, and an on/off switch for each source with its last error. Without the file it explains where to put it.
 - **Library**: update automatically, how often (never more often than every 5 minutes), Update Now, last updated.
 - **put.io Folders**: Movies and TV folders picked by browsing put.io, season folders, or the defaults.
-- **Connected Services**: what the app uses (TMDB, OpenSubtitles) and whether each is connected.
+- **Connected Services**: what the app uses (TMDB, OpenSubtitles, MDBList) and whether each is connected.
 - **About**: version and credits, including "Intro times: TheIntroDB (theintrodb.org), community data, used read-only."
 
 ## Not in the web version
