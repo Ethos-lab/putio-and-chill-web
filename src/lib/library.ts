@@ -9,7 +9,8 @@ import { normalizeTitle, pickMatch, pickShow } from "./matcher";
 import { carriedPosition, deviceSave, lastWatched, mergePosition, otherDevicePosition, putioRead, samePosition, type Position } from "./positions";
 import { mergeWatchLog, setOwn } from "./profiles/logs";
 import type { TitleMark, WatchLogEntry, WatchProgressRecord } from "./profiles/profileFile";
-import type { EntrySource } from "./mediaServers/types";
+import { sourceKeys } from "./mediaServers/sourceKeys";
+import type { EntrySource, SourceItem, SourceKey, SourceLibrary, SourceProgress } from "./mediaServers/types";
 import { markWins, parseTitleKey, pruneMarks, titleKey } from "./profiles/titleMarks";
 import { parseReleaseName } from "./releaseName";
 import { keys, readJSON, readString, writeJSON, writeString } from "./storage";
@@ -57,7 +58,13 @@ interface Snapshot {
   folders?: Record<string, number>;
   /** Folder id → its name, for the same folders (Keep one version finds a video's download). */
   folderNames?: Record<string, string>;
+  /** Each media server's last read: when it began, how many entries it left, whether it was read in full. */
+  sources?: Record<SourceKey, SourceStatus>;
+  /** Media-server files only their server says are played (native's `sourcePlayed`, kept in its cached library). */
+  sourcePlayed?: number[];
 }
+
+export interface SourceStatus { readAt: number; count: number; complete: boolean }
 
 /** A Continue Watching card before Up Next is worked out: a video to resume, or a show whose latest episode was
  * finished (its next one comes up). `at`: when it was last watched (-1 when unknown). */
@@ -70,6 +77,28 @@ type SearchResult = { tmdbID: number; title: string; year?: number; posterPath?:
 type Searcher = (kind: MediaKind, title: string, year?: number) => Promise<SearchResult[]>;
 /** A show's number of seasons (TMDB's number_of_seasons); undefined when unknown. */
 export type SeasonCounter = (tmdbID: number) => Promise<number | undefined>;
+
+/** What matching a media server's read needs: TMDB's search (by name), and its details for an id the server knows. */
+export interface SourceMatchDeps {
+  search: Searcher;
+  details: (kind: MediaKind, tmdbID: number) => Promise<{ title: string; year?: number; posterPath?: string | null; backdropPath?: string | null } | undefined>;
+  seasonCount?: SeasonCounter;
+}
+
+/** A put.io file (media-server entries carry a `source` and a negative id). */
+export const isPutioEntry = (e: LibraryEntry): boolean => !e.source && e.id >= 0;
+
+/** The library an entry comes from: "putio", or its media server's (`jf:`, `px:`, `dav:`, `dir:` and its id). */
+export function sourceKeyOf(e: LibraryEntry): SourceKey {
+  const s = e.source;
+  if (!s) return "putio";
+  switch (s.kind) {
+    case "jellyfin": return `jf:${s.serverID}`;
+    case "plex": return `px:${s.serverID}`;
+    case "webdav": return `dav:${s.sourceID}`;
+    case "folder": return `dir:${s.sourceID}`;
+  }
+}
 
 /** One person's watch state as a profile file carries it (file ids in decimal). */
 export interface PersonWatch { positions: Record<string, WatchProgressRecord>; hiddenCards: Record<string, number>; log: WatchLogEntry[]; seen: Record<string, TitleMark> }
@@ -162,6 +191,8 @@ export class LibraryIndex {
   private confirming?: Promise<boolean>;
   /** Bumped at sign-out: answers to questions asked before are another account's. */
   private generation = 0;
+  /** Bumped per media server when it's removed: a read of it still running then writes nothing. */
+  private sourceRemovals = new Map<SourceKey, number>();
   private lookups = new Map<string, Promise<CachedMatch | undefined>>();
   /** TMDB searches of this update: every episode of a show asks the same one. */
   private searches = new Map<string, Promise<SearchResult[]>>();
@@ -170,7 +201,12 @@ export class LibraryIndex {
   private listeners = new Set<() => void>();
   private refreshing?: Promise<boolean>;
   isRefreshing = false;
+  /** Media servers are being read (set by mediaServers/refresh.ts); the busy state reads it with `isRefreshing`. */
+  sourcesRefreshing = false;
   progressText = "";
+  /** Media-server files their server says are played, with nothing known of them here (native's `sourcePlayed`):
+   * shown watched, never an Up Next card alone. Kept with the library, for the files it still has. */
+  private sourcePlayed = keptSourcePlayed(this.snapshot);
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -282,8 +318,19 @@ export class LibraryIndex {
     return entry ? this.isSeenOnAnotherCopy(entry) : false;
   }
 
-  /** This file itself watched, whatever its title's mark says. */
-  isFileWatched(fileID: number): boolean { return this.watched[fileID] !== undefined; }
+  /** This file itself watched (its own mark, or its server's say-so: `playedOnlyOnServer`), whatever its title's
+   * mark says. */
+  isFileWatched(fileID: number): boolean { return this.watched[fileID] !== undefined || this.playedOnlyOnServer(fileID); }
+
+  /** Watched only by what its media server says (`sourcePlayed`), nothing known here (native's). */
+  playedOnlyOnServer(fileID: number): boolean {
+    return this.followsSharedWatchState && this.positions[fileID] === undefined && this.sourcePlayed.has(fileID);
+  }
+
+  /** The copy to play: the one watched last (`lastWatchedCopy`), else put.io's, else the first (the libraries' order). */
+  bestCopy(copies: LibraryEntry[]): LibraryEntry | undefined {
+    return this.lastWatchedCopy(copies) ?? copies.find(isPutioEntry) ?? copies[0];
+  }
 
   /** The title `entry` is was seen (its mark: on any copy, on any device of the person) and this file wasn't played
    * again since. A peek (under 30 s), or a position older than the mark, doesn't count; one with no known date
@@ -407,15 +454,15 @@ export class LibraryIndex {
    * watched first: a rewatch elsewhere brings one back), then the latest changed videos, where another device may
    * have started something new. Those first leave room for at least 10 of these, as in the native apps. */
   positionCandidates(limit = 30): number[] {
-    const active = this.activity().slice(0, Math.max(0, limit - 10)).map((i) => (i.kind === "resume" ? i.entry : i.finished));
-    const changed = [...this.entries].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+    const active = this.activity().map((i) => (i.kind === "resume" ? i.entry : i.finished)).filter(isPutioEntry).slice(0, Math.max(0, limit - 10));
+    const changed = this.entries.filter(isPutioEntry).sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
     return [...new Set([...active, ...changed].map((e) => e.id))].slice(0, limit);
   }
 
   /** Files saved here that put.io doesn't have yet (none for another profile: its positions never go there). */
   pendingPositions(): number[] {
     if (!this.followsSharedWatchState) return [];
-    return Object.entries(this.positions).filter(([, p]) => p.pending).map(([id]) => Number(id));
+    return Object.entries(this.positions).filter(([id, p]) => p.pending && Number(id) >= 0).map(([id]) => Number(id));
   }
 
   // MARK: Writing
@@ -424,7 +471,7 @@ export class LibraryIndex {
    * takes away a watched mark (a rewatch), its title's too. */
   noteProgress(fileID: number, seconds: number, duration?: number, now = Date.now()): Position {
     this.noteDuration(fileID, duration);
-    return this.takePosition(fileID, this.ownSave(Math.floor(seconds), now), true);
+    return this.takePosition(fileID, this.ownSave(fileID, Math.floor(seconds), now), true);
   }
 
   /** Watched to the end (or the next episode was played): marked watched now, its title too, and put.io's position
@@ -432,14 +479,14 @@ export class LibraryIndex {
   noteWatched(fileID: number, duration?: number, now = Date.now()): Position {
     this.noteDuration(fileID, duration);
     const previous = this.positions[fileID];
-    const next = mergePosition(previous, this.ownSave(0, now));
+    const next = mergePosition(previous, this.ownSave(fileID, 0, now));
     this.commit(fileID, next, now, { play: true });
     return next;
   }
 
-  /** A save here; only the main profile's wait for put.io. */
-  private ownSave(seconds: number, at: number): Position {
-    return { ...deviceSave(seconds, at), pending: this.follows };
+  /** A save here; only the main profile's put.io files wait for put.io (a media server's never go there). */
+  private ownSave(fileID: number, seconds: number, at: number): Position {
+    return { ...deviceSave(seconds, at), pending: this.follows && fileID >= 0 };
   }
 
   /** The player's play of a file: its log entry (device "Web", title from the match) is updated. A peek at a watched
@@ -614,7 +661,7 @@ export class LibraryIndex {
 
   // Writes wait for the end of a batch (a library update notes many files at once), then go out together.
   private batching = 0;
-  private dirty = new Set<"positions" | "watched" | "marks" | "log" | "gone" | "hiddenCards" | "durations">();
+  private dirty = new Set<"positions" | "watched" | "marks" | "log" | "gone" | "hiddenCards" | "durations" | "sourcePlayed">();
 
   private batch(run: () => void) {
     this.batching++;
@@ -639,6 +686,10 @@ export class LibraryIndex {
         case "gone": writeJSON(keys.goneFiles, this.goneRecord); break;
         case "hiddenCards": writeJSON(keys.hiddenCards, this.hiddenCards); break;
         case "durations": writeJSON(keys.durations, this.durations); break;
+        case "sourcePlayed":
+          this.snapshot = { ...this.snapshot, sourcePlayed: this.sourcePlayed.size ? [...this.sourcePlayed] : undefined };
+          writeJSON(keys.library, this.snapshot);
+          break;
       }
     }
     this.emit();
@@ -660,7 +711,7 @@ export class LibraryIndex {
     const carried = carriedPosition(this.positions[from], this.positions[to], now);
     const takesMark = mark !== undefined && this.watched[to] === undefined && !(mine !== undefined && mine >= mark);
     if (!carried && !takesMark) return;
-    const next = carried ? { ...carried, pending: this.follows } : this.positions[to];
+    const next = carried ? { ...carried, pending: this.follows && to >= 0 } : this.positions[to];
     if (next) this.commit(to, next, takesMark ? mark : this.watched[to]);
     else this.batch(() => {
       this.watched = { ...this.watched, [to]: mark };
@@ -725,14 +776,23 @@ export class LibraryIndex {
     });
   }
 
-  clear() {
-    this.snapshot = { entries: [], updatedAt: 0 };
-    this.positions = {};
-    this.watched = {};
+  /** Signing out. `keepSources` (put.io's sign-out, native's `resetToMainOrDefaults(withoutPutio:)`): the media
+   * servers' entries and reads stay, with the positions, watched marks, removed cards, log plays and Fix Match choices
+   * of their files (ids < 0); everything of put.io's goes. Without it, everything goes. */
+  clear(options: { keepSources?: boolean } = {}) {
+    const keep = options.keepSources === true;
+    const ownID = (key: string | number) => keep && Number(key) < 0;
+    const kept = <T>(record: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([id]) => ownID(id)));
+    this.snapshot = keep
+      ? { entries: this.snapshot.entries.filter((e) => !isPutioEntry(e)), updatedAt: 0, sources: this.snapshot.sources, sourcePlayed: this.snapshot.sourcePlayed }
+      : { entries: [], updatedAt: 0 };
+    if (!keep) this.sourcePlayed = new Set();
+    this.positions = kept(this.positions);
+    this.watched = kept(this.watched);
     this.marks = {};
-    this.log = [];
+    this.log = this.log.filter((e) => ownID(e.fileID));
     this.goneRecord = { missingSince: {}, gone: [] };
-    this.hiddenCards = {};
+    this.hiddenCards = kept(this.hiddenCards);
     this.goneCheckedAt.clear();
     this.confirming = undefined;
     this.generation++;
@@ -740,20 +800,162 @@ export class LibraryIndex {
     this.follows = true;
     this.held = false;
     writeString(keys.followsShared, null);
-    // Fix Match choices name this account's files and folders.
-    this.overrides = noOverrides();
+    // Fix Match choices name this account's files and folders (a media server's files are no account's).
+    this.overrides = { ...noOverrides(), files: kept(this.overrides.files) };
     writeJSON(keys.library, this.snapshot);
     writeJSON(keys.matchOverrides, this.overrides);
     this.batch(() => {
       for (const part of ["positions", "watched", "marks", "log", "gone", "hiddenCards"] as const) this.dirty.add(part);
+      // The kept files' watched titles are seen again.
+      if (keep) this.recordTitleMarks();
+    });
+  }
+
+  // MARK: Media servers
+
+  /** One media server's read put in place (native's refresh, per source). A complete read replaces that source's
+   * entries; an incomplete one keeps those it didn't see. put.io's and other sources' entries are untouched. Every
+   * entry's native id is learned (one write), then the server's watch state is merged (`noteSourceProgress`). */
+  async applySource(key: SourceKey, read: SourceLibrary, deps: SourceMatchDeps, readAt = Date.now()): Promise<void> {
+    const generation = this.generation;
+    const removals = this.sourceRemovals.get(key) ?? 0;
+    const firstRead = this.snapshot.sources?.[key] === undefined;
+    sourceKeys.rememberAll(read.items.flatMap(({ entry }) => (entry.source ? [[entry.id, entry.source.fileKey] as const] : [])));
+    const matched: LibraryEntry[] = new Array(read.items.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < read.items.length) {
+        const i = next++;
+        const item = read.items[i]!;
+        matched[i] = { ...item.entry, match: await this.sourceMatch(item, deps) };
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    // Signed out, or this source removed, meanwhile.
+    if (generation !== this.generation || removals !== (this.sourceRemovals.get(key) ?? 0)) return;
+    const seen = new Set(matched.map((e) => e.id));
+    const others = this.snapshot.entries.filter((e) => sourceKeyOf(e) !== key);
+    const unseen = read.complete ? [] : this.snapshot.entries.filter((e) => sourceKeyOf(e) === key && !seen.has(e.id));
+    const mine = [...matched, ...unseen];
+    this.snapshot = { ...this.snapshot, entries: [...others, ...mine], sources: { ...this.snapshot.sources, [key]: { readAt, count: mine.length, complete: read.complete } } };
+    writeJSON(keys.matches, this.matches);
+    // As native: an item the read says nothing about is neither started nor played there.
+    const progress = new Map<number, SourceProgress>();
+    for (const item of read.items) progress.set(item.entry.id, item.progress ?? { seconds: item.entry.startFrom, played: false });
+    this.batch(() => {
+      this.noteSourceProgress(progress, readAt, firstRead);
+      // The library is written once, with its played-on-the-server files, and shown.
+      this.dirty.add("sourcePlayed");
+    });
+  }
+
+  /** A source's match for an item: a Fix Match choice, else TMDB's details for an id the server knows (native: never
+   * matched by name then; a failed lookup is tried again on the next read), else by name, as put.io's files. */
+  private async sourceMatch(item: SourceItem, deps: SourceMatchDeps): Promise<LibraryMatch | undefined> {
+    const e = item.entry;
+    const chosen = overrideFor(this.overrides, { id: e.id, name: e.name }, []);
+    if (chosen) return applyOverride(chosen, e.name, e.folderName, e.grandparentName);
+    const k = item.known;
+    if (!k) return this.match(e.name, e.folderName, e.grandparentName, deps.search, deps.seasonCount);
+    const key = `id|${k.kind}|${k.tmdbID}`;
+    let cached: CachedMatch | undefined = this.matches[key];
+    if (!cached) {
+      // A show's episodes share one lookup.
+      let lookup = this.lookups.get(key);
+      if (!lookup) {
+        lookup = deps.details(k.kind, k.tmdbID).then((d) => {
+          if (!d) return undefined;
+          const found: CachedMatch = { tmdbID: k.tmdbID, kind: k.kind, title: d.title, year: d.year, posterPath: d.posterPath, backdropPath: d.backdropPath, confidence: 1 };
+          this.matches[key] = found;
+          return found;
+        }, () => undefined);
+        const asked = lookup;
+        this.lookups.set(key, asked);
+        void asked.then((found) => { if (!found && this.lookups.get(key) === asked) this.lookups.delete(key); });
+      }
+      cached = (await lookup) ?? undefined;
+    }
+    return cached ? { ...cached, season: k.season, episode: k.episode } : undefined;
+  }
+
+  /** Removes a media server (signed out, removed or hidden; native's `removeSource`): its entries and its read go,
+   * and with them the positions, watched marks, lengths, removed cards and Fix Match choices of its files. Every other
+   * source's stay; title marks and the watch log stay. */
+  removeSource(key: SourceKey): void {
+    if (key === "putio") return;
+    // A read of it still running must not write its entries back.
+    this.sourceRemovals.set(key, (this.sourceRemovals.get(key) ?? 0) + 1);
+    const ids = new Set(this.snapshot.entries.filter((e) => sourceKeyOf(e) === key).map((e) => e.id));
+    if (!ids.size && this.snapshot.sources?.[key] === undefined) return;
+    const { [key]: _gone, ...sources } = this.snapshot.sources ?? {};
+    const without = <T>(record: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([id]) => !ids.has(Number(id))));
+    for (const id of ids) this.sourcePlayed.delete(id);
+    this.snapshot = { ...this.snapshot, entries: this.snapshot.entries.filter((e) => sourceKeyOf(e) !== key), sources, sourcePlayed: this.sourcePlayed.size ? [...this.sourcePlayed] : undefined };
+    writeJSON(keys.library, this.snapshot);
+    if (ids.size) {
+      if (Object.keys(this.overrides.files).some((id) => ids.has(Number(id)))) {
+        this.overrides = { ...this.overrides, files: without(this.overrides.files) };
+        writeJSON(keys.matchOverrides, this.overrides);
+      }
+      this.batch(() => {
+        this.positions = without(this.positions);
+        this.watched = without(this.watched);
+        this.hiddenCards = without(this.hiddenCards);
+        this.durations = without(this.durations);
+        for (const part of ["positions", "watched", "hiddenCards", "durations"] as const) this.dirty.add(part);
+      });
+    }
+    this.emit();
+  }
+
+  /** A media server's last read, if it was read. */
+  sourceStatus(key: SourceKey): SourceStatus | undefined { return this.snapshot.sources?.[key]; }
+
+  /** Watch state a media server keeps itself (every client of it shares it), read at `readAt` (port of native's).
+   * Against what's known here, the newer wins:
+   * - a started position is as of the server's last play when it says, else of the read (undated on a source's first
+   *   read); it counts like put.io's (a rewatch elsewhere un-marks a watched video, a peek doesn't);
+   * - played with no position: watched elsewhere, as of the read. A video started here becomes watched; one never seen
+   *   here just shows watched (`playedOnlyOnServer`), without an Up Next card;
+   * - neither, after a position here: reset elsewhere, but only when the server played it after that position.
+   * The server keeps one watch state for the account: the main profile's (another profile takes nothing). */
+  noteSourceProgress(values: Map<number, SourceProgress>, readAt: number, firstRead: boolean): void {
+    if (!this.followsSharedWatchState) return;
+    this.batch(() => {
+      for (const [id, progress] of values) {
+        // Watched only by the server's say-so until now, and no longer: the title's mark goes too.
+        if (this.playedOnlyOnServer(id) && (!progress.played || progress.seconds > 0)) {
+          const key = this.titleKeyOf(id);
+          if (key !== undefined) this.noteMark(key, { watched: false, at: progress.lastPlayedAt ?? readAt });
+        }
+        const onlyPlayed = progress.played && progress.seconds === 0;
+        if (onlyPlayed !== this.sourcePlayed.has(id)) {
+          if (onlyPlayed) this.sourcePlayed.add(id); else this.sourcePlayed.delete(id);
+          this.dirty.add("sourcePlayed");
+        }
+        const current = this.positions[id];
+        if (progress.seconds > 0) {
+          const watchedAt = progress.lastPlayedAt ?? (firstRead ? undefined : readAt);
+          this.takePosition(id, putioRead(Math.floor(progress.seconds), progress.lastPlayedAt ?? readAt, watchedAt));
+        } else if (progress.played) {
+          // A position saved here after the read began is newer.
+          if (!current || this.watched[id] !== undefined || current.at >= readAt) continue;
+          this.commit(id, { seconds: 0, at: readAt, source: "putio", watchedAt: latest(current.watchedAt, progress.lastPlayedAt), pending: false }, readAt);
+        } else {
+          const played = progress.lastPlayedAt;
+          if (!current || this.watched[id] !== undefined || current.seconds <= 0 || played === undefined || current.at >= played) continue;
+          this.commit(id, { seconds: 0, at: played, source: "putio", watchedAt: current.watchedAt, pending: false }, undefined);
+        }
+      }
     });
   }
 
   // MARK: Files gone
 
-  /** Ids of files the person holds something of: a position, a watched mark, a removed card. */
+  /** Ids of put.io files the person holds something of: a position, a watched mark, a removed card. (A media server's
+   * entries are never missing: its read decides.) */
   private heldIDs(): Set<number> {
-    return new Set([...Object.keys(this.positions), ...Object.keys(this.watched), ...Object.keys(this.hiddenCards)].map(Number));
+    return new Set([...Object.keys(this.positions), ...Object.keys(this.watched), ...Object.keys(this.hiddenCards)].map(Number).filter((id) => id >= 0));
   }
 
   /** After an update: put.io's files it said it no longer has that the person holds something of start being
@@ -910,7 +1112,12 @@ export class LibraryIndex {
     await Promise.all(Array.from({ length: 4 }, worker));
     this.notePositionsFromList(entries, startedAt, refreshedBefore);
     // A Fix Match made while this update ran wins too.
-    this.snapshot = { entries: this.withOverrides(entries, folders), updatedAt: Date.now(), scope: scopeSignature(scope), folders, folderNames };
+    // Only put.io's entries are replaced: the media servers' stay as their own reads left them.
+    this.snapshot = {
+      entries: [...this.withOverrides(entries, folders), ...this.snapshot.entries.filter((e) => !isPutioEntry(e))],
+      updatedAt: Date.now(), scope: scopeSignature(scope), folders, folderNames,
+      sources: this.snapshot.sources, sourcePlayed: this.snapshot.sourcePlayed,
+    };
     writeJSON(keys.library, this.snapshot);
     writeJSON(keys.matches, this.matches);
     this.noteMissing(startedAt);
@@ -1098,6 +1305,15 @@ export class LibraryIndex {
 }
 
 export const library = new LibraryIndex();
+
+/** The saved `sourcePlayed` of files the saved library still has (native's `loadCached`). */
+function keptSourcePlayed(snapshot: Snapshot): Set<number> {
+  if (!snapshot.sourcePlayed?.length) return new Set();
+  const shown = new Set(snapshot.entries.map((e) => e.id));
+  return new Set(snapshot.sourcePlayed.filter((id) => shown.has(id)));
+}
+
+const latest = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
 
 const fromRecord = (r: WatchProgressRecord): Position => {
   const p: Position = { seconds: r.seconds, at: r.at, source: r.source, pending: r.pending };

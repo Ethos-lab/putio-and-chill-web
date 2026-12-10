@@ -64,7 +64,9 @@ function TitleView({ detail }: { detail: TitleDetail }) {
     && (c.kind === "resume" ? c.entry.match?.kind : c.show.kind) === item.kind);
   const started = card?.kind === "resume" ? card.entry : undefined;
   const upNext = card?.kind === "upNext" ? card.next : undefined;
-  const firstFile = [...files].sort(byEpisode)[0];
+  // The first movie or episode, played from its copy watched last (else put.io's, else the first library's).
+  const first = [...files].sort(byEpisode)[0];
+  const firstFile = first?.match ? lib.bestCopy(lib.copies(first.match)) ?? first : first;
   const playable = started ?? upNext?.entry ?? firstFile;
   const remaining = playable ? lib.remainingSeconds(playable, (detail.runtimeMinutes ?? 0) * 60 || undefined) : undefined;
   const code = playable?.match?.season !== undefined ? `S${playable.match.season} E${playable.match.episode ?? ""}` : "";
@@ -262,7 +264,7 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
   const profileID = useProfiles().active?.id ?? "";
   const key = titleKey({ tmdbID: detail.item.tmdbID, kind: "tv", season, episode: episode.number });
   const yours = useYourRating(key);
-  const watched = [...files].sort((a, b) => lib.resumeSeconds(b) - lib.resumeSeconds(a))[0];
+  const watched = lib.bestCopy(files);
   const estimate = episode.runtimeMinutes ? episode.runtimeMinutes * 60 : undefined;
   const fraction = watched ? lib.watchedFraction(watched, estimate) ?? (done ? 1 : undefined) : undefined;
   const remaining = watched ? lib.remainingSeconds(watched, estimate) : undefined;

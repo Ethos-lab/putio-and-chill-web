@@ -29,6 +29,8 @@ const entryRef = (e: LibraryEntry) => matchRef(e.match);
 
 export function Library() {
   const lib = useLibrary();
+  // put.io or a media server being read.
+  const updating = lib.isRefreshing || lib.sourcesRefreshing;
   const putio = usePutio();
   const account = useAccount();
   const myList = useMyList();
@@ -61,7 +63,7 @@ export function Library() {
         <div className="library-head">
           <div className="stack-small">
             <h1 className="display-small">Library</h1>
-            <div className="muted small">{lib.isRefreshing ? lib.progressText : lib.updatedAt ? `Updated ${ago(lib.updatedAt)}` : "Not read yet"}</div>
+            <div className="muted small">{updating ? lib.progressText || "Updating…" : lib.updatedAt ? `Updated ${ago(lib.updatedAt)}` : "Not read yet"}</div>
             {disk && (
               <>
                 <div className="meter" role="img" aria-label={`${Math.round((disk.used / disk.size) * 100)}% of put.io storage used`}>
@@ -73,8 +75,8 @@ export function Library() {
           </div>
           <div className="actions">
             {!kids.active && <Link to="/files" className="pill"><FolderIcon />Files</Link>}
-            <button type="button" className="pill" disabled={lib.isRefreshing} onClick={() => { void refreshLibrary(putio).then(() => account.refetch()); }}>
-              <RefreshIcon />{lib.isRefreshing ? "Updating…" : "Update"}
+            <button type="button" className="pill" disabled={updating} onClick={() => { void refreshLibrary(putio).then(() => account.refetch()); }}>
+              <RefreshIcon />{updating ? "Updating…" : "Update"}
             </button>
           </div>
         </div>
@@ -92,8 +94,8 @@ export function Library() {
               ))}
             </div>
           </div>
-          {!cards.length && !lib.isRefreshing && checking && <p className="muted" role="status">Loading…</p>}
-          {!cards.length && !lib.isRefreshing && !checking && (
+          {!cards.length && !updating && checking && <p className="muted" role="status">Loading…</p>}
+          {!cards.length && !updating && !checking && (
             <p className="muted">{kids.active ? "Nothing here yet." : "Nothing here yet. Get something from Home or Search and it shows up here."}</p>
           )}
           <div className="grid">
