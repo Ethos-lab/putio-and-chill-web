@@ -1,9 +1,10 @@
 // Fails when a search site's name or host is in what ships (dist/ and functions/): search sources come only from
-// the user's own search-sources.json. Test fixtures aren't shipped, so they may name sites.
+// the user's own search-sources.json. Test fixtures aren't shipped, so they may name sites. Hashed asset names
+// (`index-DmeztVRW.js`) are left out: their content hash can spell a name by chance.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { sourceNamesIn } from "./sourceNames.mjs";
 
-const words = ["apibay", "eztv", "knaben", "torrentgalaxy", "torrents-csv", "tgxtablerow", "accel.li", "chill.institute"];
 const roots = ["dist", "functions"];
 const root = process.cwd();
 
@@ -24,8 +25,8 @@ function* files(dir) {
 const found = [];
 for (const dir of roots) {
   for (const path of files(join(root, dir))) {
-    const text = readFileSync(path, "latin1").toLowerCase();
-    for (const word of words) if (text.includes(word)) found.push(`${relative(root, path)}: ${word}`);
+    const text = readFileSync(path, "latin1");
+    for (const word of sourceNamesIn(text)) found.push(`${relative(root, path)}: ${word}`);
   }
 }
 
