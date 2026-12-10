@@ -8,12 +8,13 @@ same-origin proxy for the few services that don't allow that.
 ┌──────────────── Pages and components ───────────────┐
 │ Home · Movies · TV · Coming Up · Search · Library     │  React 18, React Router,
 │ Files · Trash · Title · Person · Surprise · Player    │  TanStack Query, hls.js
-│ Settings · Sign in                                    │
+│ Settings · Sign in · Who's watching? · Profiles       │
 └──────────────────────────┬──────────────────────────┘
                            │
 ┌──────────────── State (src/state) ──────────────────┐
 │ Session (put.io sign-in) · account, search sources,   │  Hooks over Query and
 │ library, transfers, My List, toasts, old-folder merge │  localStorage
+│ Profiles (the controller) · Kids (what may show)      │
 └──────────────────────────┬──────────────────────────┘
                            │
 ┌──────────────── Logic (src/lib, src/api) ───────────┐
@@ -21,6 +22,8 @@ same-origin proxy for the few services that don't allow that.
 │ sources/ (recipe engine; aggregator; proxy rules)     │  parsers, matcher, library
 │ sourcesFile (reads search-sources.json from put.io)   │  index, Smart Get, settings
 │ releaseName · matcher · library · smartGet · folders  │
+│ profiles/ (files, put.io folder, switching, saving)   │
+│ kids/ (age ratings, the filter, the parent PIN)       │
 └──────────────────────────┬──────────────────────────┘
                            │  /proxy/<name>/…
 ┌──────────────── Proxy ──────────────────────────────┐
@@ -31,7 +34,7 @@ same-origin proxy for the few services that don't allow that.
 - **TypeScript throughout**, strict. Logic modules are plain functions and small classes with no React in them, so
   they are tested directly with Vitest.
 - **No backend**: every request goes from the browser to the service (or through the proxy for the ones that block
-  browsers). Sign-ins and settings are in the visitor's localStorage.
+  browsers). Sign-ins and settings are in the visitor's localStorage; profiles are files in the user's own put.io.
 - **Vite** builds a static site; the only server code is the Cloudflare Pages Function for the proxy.
 
 ## Modules
@@ -40,8 +43,8 @@ same-origin proxy for the few services that don't allow that.
 
 | File | What's in it |
 |---|---|
-| `putio.ts` | put.io API: files, folders, search, transfers, streaming URLs (HLS), subtitles, account, trash, OAuth device codes |
-| `tmdb.ts` | TMDB: search, details with credits and videos, seasons, discover, trending, images |
+| `putio.ts` | put.io API: files, folders, search, transfers, streaming URLs (HLS), subtitles, account, trash, OAuth device codes, uploads (profile files and photos) and reading a file's bytes |
+| `tmdb.ts` | TMDB: search, details with credits and videos, seasons, discover, trending, images, age ratings (release dates and content ratings) |
 | `people.ts` | TMDB people: details, Known For, filmography |
 | `lists/` | `tmdbLists.ts` (curated lists: New on Netflix, Returning This Week, …; genres; dated releases), `trakt.ts` (IMDb Top 250 and the box office), `mymoviz.ts` (Latest Movies / Shows), `imdb.ts` (watchlist), `queries.ts` (the Query hooks over them), `titles.ts` (resolving names to TMDB titles) |
 | `opensubtitles.ts` | OpenSubtitles search and download (through the proxy), file hash |
@@ -63,13 +66,40 @@ same-origin proxy for the few services that don't allow that.
 | `makeRoom.ts`, `makeRoomRun.ts` | Make Room: whole downloads ordered by last seen, and the deletes |
 | `folders.ts` | put.io folder layout (`Movies`, `TV Series/<Show>/Season N`), finding or creating folders |
 | `folderMerge.ts`, `folderMergeRun.ts` | The one-time merge of the old `AMDB/…` folders: a pure planner and the runner that calls put.io |
-| `settings.ts` | The settings model and store (the native app's AppSettings, minus what only a device can do) |
+| `settings.ts` | The settings model and store (the native app's AppSettings, minus what only a device can do); which ones are personal |
+| `myList.ts`, `recentSearches.ts`, `personChanges.ts`, `personClear.ts` | The person's My List (dated changes, so a removal elsewhere isn't undone), recent searches, when this browser last changed undated parts, and forgetting the person at sign-out |
 | `storage.ts` | Typed localStorage wrappers that never throw; the storage keys |
 | `format.ts`, `surprise.ts` | Formatting helpers; Surprise Me moods and thresholds |
 
+### `src/lib/profiles`
+
+| File | Role |
+|---|---|
+| `profileJSON.ts`, `profileFile.ts` | The profile file, byte for byte as native writes it: the canonical JSON writer, the `Profile` model, decode, encode, merge, defaults and the Kids helpers |
+| `titleMarks.ts`, `logs.ts` | Watched marks per title (`m:<tmdb>`, `e:<tmdb>:<season>:<episode>`); the My List log, the watch log and ratings merges |
+| `profilesFolder.ts`, `profileStore.ts` | The `Putio & Chill Profiles` folder in put.io: list, save (upload, then delete older copies), delete, photos |
+| `profiles.ts`, `keyValue.ts` | The account's profiles: local copies per account, merged with put.io's on refresh; add, save, delete, photos, the name rules, the pick |
+| `personState.ts` | What the browser holds of one person, captured into a profile and applied from one |
+| `controller.ts`, `browserController.ts`, `appliedRecord.ts` | Start, the first main profile, a joining browser's held history, pick and switch, the save and read triggers, the PIN, sign-out; which profile the browser holds |
+| `editorRules.ts`, `editorSave.ts`, `photo.ts`, `iconNames.ts` | The editor's words and choices, what it does after a save, the 512 × 512 JPEG photo, the 12 icon names |
+| `playerGate.ts`, `waitingView.ts` | The player on a page load waits until it's known whether Who's watching? is needed; what screens show before the profile code loads |
+
+### `src/lib/kids`
+
+| File | Role |
+|---|---|
+| `ageRating.ts`, `certifications.ts` | A title's age rating from TMDB for the browser's region (else the US), and the rating store: kept 30 days (no rating, 7), four lookups at a time, failed ones retried after 60 s |
+| `kidsFilter.ts`, `kidsAccess.ts` | The minimum age per rating and country; what a Kids profile may see (fails closed: unknown, unrated or not looked up is hidden) |
+| `kidsPin.ts`, `pinEntry.ts`, `forgotPin.ts` | The parent PIN (PBKDF2, tries and the 60 s lock), the PIN pad's states, and Forgot PIN? through put.io's code sign-in |
+
 ### `src/state`
 
-- `session.tsx`: the put.io token and the search-sources state, sign in and out. A put.io 401 anywhere signs the visitor out.
+- `session.tsx`: the put.io token and the search-sources state, sign in and out (the profile in use is saved first). A
+  put.io 401 anywhere signs the visitor out.
+- `profiles.tsx`: the profile controller for the signed-in account (its code loads on demand), the active profile,
+  whether Who's watching? must show, and the triggers that save and read (a timer, the tab hiding or coming back, the
+  player closing).
+- `kids.tsx`: `useKids()`, the Kids profile's age (or none), and the filtering of lists through the rating store.
 - `hooks.tsx`: account, library, transfers, My List, toasts, and the old-folder merge.
 - `continueWatching.ts`: Continue Watching's cards, with Up Next worked out from TMDB's seasons.
 - `oldFolderMerge.ts`: runs the merge once per put.io account, remembering where it stopped.
@@ -81,7 +111,11 @@ same-origin proxy for the few services that don't allow that.
 - `components/`: `Hero`, `Shelf` and `Cards` (every row on every page), `GetAndWatch` (the Get & Watch hook and the
   Versions dialog), `TopBar`, `player/` (subtitle menu and overlay, audio/speed menus, Next Up card),
   `files/` (dialogs, menus, folder picker, the pure list logic), `settings/` (the pages, controls, subtitle style
-  editor, folder picker).
+  editor, folder picker), `profiles/` (Who's watching?, the avatar and icons, the profile editor, the PIN pad and the
+  gate in front of Settings and `/profiles`), `AgeBadge` and `NotAvailable` (a Kids profile's "Not available in this
+  profile").
+- `dev/fakePutio.ts`: a pretend put.io for `VITE_FAKE_PUTIO=1 npm run dev`, loaded only in development (see
+  [Development](DEVELOPMENT.md#fake-putio)).
 
 ## The proxy
 
@@ -142,12 +176,30 @@ fixed service, add a name and base address to `proxyTargets` (and any headers it
 3. `player/useSubtitles.ts` lists put.io's tracks and OpenSubtitles results, restores the file's choice and timing,
    and `SubtitleOverlay` draws the cues in the chosen style.
 
+**Switching profile**
+1. Who's watching? calls the controller's `pick`. Inside a Kids profile, leaving it needs the PIN first; while a
+   video plays, the switch waits until the player closes.
+2. History this browser held aside (a browser that joined an account with profiles) goes to the main profile first,
+   unless it was given to a new profile.
+3. Leaving the main profile sends the positions put.io doesn't have yet (5 s at most); what's left waits for main to
+   come back.
+4. The profile in use is captured (`personState.ts`): positions, marks, the watch log, My List, searches, subtitle
+   picks, personal settings and the IMDb link merge into its local copy.
+5. The picked profile is applied: those same places in the browser are overwritten from its file, and only the main
+   profile follows put.io's positions. The pick is remembered for this account.
+6. The profile left is saved to put.io (`profileStore.ts` uploads the new file, then deletes the older copy).
+
 ## Caching and refresh
 
 | Data | Stored | Refreshed |
 |---|---|---|
 | put.io library, matches, durations, watch positions, watched marks | localStorage (`pc.library.v1`, `pc.matches.v1`, `pc.durations.v1`, `pc.positions.v1`, `pc.watched.v1`) | At load if older than the Settings interval (default 1 h); Update Now; when a transfer finishes |
-| Settings, My List, recent searches, sign-ins | localStorage (`pc.settings.v1`, `pc.mylist.v1`, …) | On change |
+| Settings, My List, recent searches, sign-ins | localStorage (`pc.settings.v1`, `pc.mylist.log.v1`, `pc.search.recent.v1`, …) | On change |
+| The person's title marks, watch log, hidden cards, files known gone, change stamps | localStorage (`pc.titleMarks.v1`, `pc.watchLog.v1`, `pc.hiddenCards.v1`, `pc.goneFiles.v1`, `pc.person.changedAt.v1`) | On change; replaced when a profile is applied |
+| Profiles of each put.io account | localStorage: copies as file text (`pc.profiles.<account>.v1`), the pick (`pc.profile.active.<account>`), held history (`pc.profile.unclaimed.<account>`), main's positions not yet sent (`pc.profile.mainUnsent.<account>`); the profile the browser holds (`pc.profile.applied.v1`); whether put.io's positions are followed (`pc.library.followsShared.v1`) | Saved to put.io every 30 s when changed, when the tab hides or closes and when the player closes (once a minute while playing); read at start, when the tab comes back (once a minute at most) and when Who's watching? opens |
+| Profile photos | Memory | Read from put.io on each page load |
+| Age ratings | localStorage (`pc.certifications.v1`) | Kept 30 days (no rating, 7 days); a failed lookup is retried after 60 s |
+| Wrong PIN tries | localStorage (`pc.kids.pinAttempts.v1`) | Five wrong in a row lock the pad for 60 s |
 | TMDB rows, charts, Coming Up, Latest | TanStack Query (memory) | Per query `staleTime`: trending and lists a day, recommendations an hour, account 30 s |
 | Transfers | Query, polled | Every 5 seconds while Library is open |
 | Subtitles and per-file choices | localStorage | Kept; re-watching never spends another download |

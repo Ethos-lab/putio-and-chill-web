@@ -26,7 +26,8 @@
 | Script | Does |
 |---|---|
 | `npm run dev` | Dev server with hot reload and the development proxy |
-| `npm test` | Vitest: parser, matcher, library index, Smart Get, search-source engine, lists, subtitles, file logic, folder merge, proxy |
+| `VITE_FAKE_PUTIO=1 npm run dev` | The same with a pretend put.io, on port 5174 (see [Fake put.io](#fake-putio)) |
+| `npm test` | Vitest: parser, matcher, library index, Smart Get, search-source engine, lists, subtitles, file logic, folder merge, proxy, profiles, Kids |
 | `npm run typecheck` | `tsc -b`, strict |
 | `npm run check:names` | Fails if a search site's name or host is in `dist/` or `functions/` (run it after `npm run build`) |
 | `npm run build` | Typecheck, then a static site in `dist/` |
@@ -34,7 +35,7 @@
 
 ## Testing
 
-About 150 Vitest tests, next to the code they test (`*.test.ts`):
+Over 1,000 Vitest tests, next to the code they test (`*.test.ts`):
 
 ```bash
 npm test
@@ -47,9 +48,60 @@ npx vitest src/api/sources   # one folder
 - Logic that can be tested without the DOM goes in `src/lib` or `src/api` with a test; pages and components stay thin.
 - The proxy rules (`proxyTargets.ts` and `sourceProxy.ts`) are tested too, since both the dev server and the Pages
   Function depend on them.
+- Tests never use the network or a real put.io account. Code that talks to put.io or TMDB is tested against fakes:
+  small in-memory stand-ins written in the test, or the fake put.io below.
 
-Checking a change in the real app: run `npm run dev`, open the page the change touches, and sign in with put.io.
-There is no demo mode; a put.io account is needed to see the library, and a TMDB token to see anything at all.
+### Checking in the browser
+
+Use the fake put.io for anything that touches profiles, Kids or the PIN. Opening the app signed in to a real put.io
+account starts the profile code, and that can write to put.io: an account with no profiles gets its first main
+profile made from this browser's history and uploaded, and a picked profile is saved whenever something changes.
+
+With a real account, only look. Don't pick, add, edit or delete a profile, don't set or change a PIN, and never press
+Get. A TMDB token is needed to see anything at all.
+
+### Fake put.io
+
+```bash
+VITE_FAKE_PUTIO=1 npm run dev     # http://localhost:5174
+```
+
+The app then talks to a pretend put.io in the page (`src/dev/fakePutio.ts`) and never reaches api.put.io. TMDB is
+still the real one (it is only read).
+
+- **Signed in already**, as the account `alex-fake`. Sign Out and the code sign-in work: a code counts as entered at
+  put.io/link after 6 seconds, which also lets you try Forgot PIN?.
+- **Profiles**: Alex (the main profile, popcorn), Sam (film) and Mia (a Kids profile, 8 years old, paw print). The
+  Kids PIN is `1234`, made with the app's own PBKDF2 code.
+- **Library**: Movies with *Inside Out* and *Heat* (Heat is started in put.io, so Alex's Continue Watching has it)
+  and TV Series with one *Bluey* episode. Nothing plays: there is no stream behind them.
+- **Get** answers that the fake doesn't download anything, and search sources aren't read.
+- **Its own port** (5174), so its browser storage never mixes with a real sign-in on 5173. On an address that holds a
+  real put.io sign-in it refuses to start and says so.
+- **Kept in this browser**: what you change is still there after a reload. To start over, clear the site data for
+  `localhost:5174`.
+- **Never in a build**: `main.tsx` loads the module only when `import.meta.env.DEV` is true and the variable is `1`, so
+  `npm run build` leaves it out. To check, `grep -r fake-putio-dev-only dist` finds nothing after a build.
+
+## Profile files
+
+Profiles are files in the user's put.io (`Putio & Chill Profiles/<id>.json` and `<id>.jpg`), read and written by the
+native apps too, so the web must write exactly what native writes:
+
+- Keys sorted by UTF-16 code unit at every level (so `"100"` comes before `"42"`), no whitespace, `/` not escaped,
+  absent optional fields left out, dates as `2027-01-15T08:00:00.123Z`. JavaScript can't be trusted with key order,
+  so `src/lib/profiles/profileJSON.ts` writes the text itself.
+- Fields this build doesn't know, and settings it doesn't use, are kept as read and written back.
+- Ids are lowercase UUIDs; `version` is 1; a profile file is at most 5,000,000 bytes; a photo is a 512 × 512 JPEG of at
+  most 2,000,000 bytes.
+- The parent PIN is PBKDF2-HMAC-SHA256, 100,000 rounds, a 16-byte salt and a 32-byte hash, in base64, so either side
+  checks the other's PIN.
+
+The tests compare against files written by the native encoder: `src/lib/profiles/fixtures/` holds six, made with
+native `ProfileFile.encode` from a scratch build of the native code (a main profile with defaults, a full ordinary
+profile, a Kids profile, main with the PIN `1234`, main with a cleared PIN, and one with unknown fields, which native
+rewrites in another key order). Decoding then encoding each must give the same bytes (the last one is compared parsed).
+If the format changes, make new fixtures from the native code the same way; never edit them by hand.
 
 ## Search sources and the proxy
 
@@ -111,6 +163,8 @@ own.
 | Signed out unexpectedly | put.io answered 401 (the sign-in was revoked or expired); sign in again |
 | The library is empty after signing in | The first read is still matching; or the videos are in folders the library doesn't cover (Settings → put.io Folders), which still show in Files |
 | Settings or the library reset on reload | localStorage is unavailable (private window, full storage); the app works but can't remember |
+| The fake put.io says this address is signed in to a real account | Start it with `VITE_FAKE_PUTIO=1 npm run dev`, which uses port 5174; don't point it at a port a real sign-in uses |
+| Port 5174 is in use with the fake put.io | Another fake dev server is running; stop it (the fake never moves to another port) |
 
 ## Code conventions
 

@@ -5,6 +5,8 @@ Everything the web version of Putio & Chill does, by area. It is a port of the
 lists what the web version leaves out.
 
 - [Getting started](#getting-started)
+- [Profiles](#profiles)
+- [Kids profiles](#kids-profiles)
 - [Home and browsing](#home-and-browsing)
 - [Titles and people](#titles-and-people)
 - [Coming Up](#coming-up)
@@ -28,13 +30,86 @@ lists what the web version leaves out.
 - **Nothing to install**: a static site, served from Cloudflare Pages or any host, that works on a phone-sized window
   as well as a desktop one.
 
+## Profiles
+
+- **Who's watching?**: after sign-in, the app asks who is watching before it shows anything else, until a profile is
+  picked in this browser (also when there is only one). The pick is remembered per put.io account. The avatar in the
+  top bar opens Who's watching? again to switch, and so does Settings → Profiles.
+- **Shared with the native apps**: profiles live in put.io, in a folder named `Putio & Chill Profiles` at the top of
+  your put.io, one file per profile and one per photo. The native apps read and write the same files, so a profile
+  made on one device shows up on every other one.
+- **Per profile**: Continue Watching and watch positions, watched marks, the watch history, My List, recent searches,
+  the subtitle picked for each file, the IMDb link, and the personal settings: Playback (auto-play when ready,
+  auto-play next episode, audio language), subtitle language and style, and Smart Get's one-tap Get, quality, max
+  size and the quality Versions shows first.
+- **Shared by every profile in this browser**: the OpenSubtitles key, Library and put.io Folders settings, Make Room,
+  Keep one version and the search source switches.
+- **The main profile** is the account's first one. When the web makes it, it starts from this browser's history and
+  takes your put.io user name. It can't be deleted. Only the main profile uses put.io's own watch positions (the ones put.io's other apps see too). Every
+  other profile keeps its positions in its own file and never reads or changes put.io's. Switching away from the main
+  profile first sends any position put.io doesn't have yet (for up to 5 seconds).
+- **Seen per title**: a watched mark belongs to the movie or the episode, not to one file. Another copy or a new
+  version of something you watched counts as watched too. Plays here go into the profile's watch history marked
+  "Web", so the native apps' Continue Watching sees them, and plays on other devices show here.
+- **Photos and icons**: Choose Photo crops a picture to a 512 × 512 square and saves it in put.io with the profile.
+  Or pick one of 12 icons, each on its own colour.
+- **Names**: 1 to 20 characters, and no two profiles with the same name (capitals don't count).
+- **No limit** on how many profiles there are.
+- **Joining with your own history**: when this browser first signs in to an account that already has profiles, the
+  history it has of its own (videos played here, watched marks, My List, recent searches) is held aside. Picking the
+  main profile merges it into main. Adding a profile with **Start with this browser's watch history** on gives it all
+  to the new profile. Picking any other profile gives it to main first.
+- **Saving**: changes go to put.io every 30 seconds when something changed, right away when the tab is hidden or
+  closed and when the player closes, and at most once a minute while a video plays. put.io is read again at start,
+  when the tab comes back to the front (at most once a minute) and when Who's watching? opens. Something changed on
+  another device replaces what is here, and positions and marks merge so the newest wins.
+- **Deleting a profile** removes its history and lists from every device.
+- **put.io out of reach**: the app keeps working on the copies in this browser and tries again later. The editor says
+  "Couldn't reach put.io to save profiles." or "Couldn't read profiles from put.io."
+- **Sign Out** saves the profile in use first (for up to 5 seconds), then this browser forgets the account's profiles
+  and history. The profiles stay in put.io.
+
+## Kids profiles
+
+- **Making one**: in the profile editor, turn on **Kids profile** and choose the child's birth month and year (this
+  year back to 17 years ago). The main profile can't be a Kids profile, and the Kids section isn't shown while a Kids
+  profile is in use.
+- **Age ratings**: each movie and show's age rating comes from TMDB for your browser's region (from its language,
+  for example `en-GB` is the UK), else the US. A Kids profile shows a title only once its rating is known and fits the
+  child's age. Titles without a rating, and titles whose rating can't be looked up, stay hidden. Ratings are kept in
+  the browser for 30 days (7 days when a title has none); a failed lookup is tried again after a minute.
+- **What it filters**: every row and list: Home, Movies, TV, See all pages, Coming Up, Search, people's credits,
+  More Like This, Surprise Me, My List, Continue Watching, Up Next, Library and Recently Added.
+- **What it hides**: Get & Watch, Versions, Get season, Choose a Version, the season offer, "Search releases for …",
+  Files and Trash, Library's delete, transfers and Fix Match, the IMDb watchlist row and link, and the trailer. A link
+  to a title the child may not see shows "Not available in this profile".
+- **Longer lists**: in a Kids profile, Search reads up to 5 pages of results by itself and See all pages load 10
+  pages by themselves; after that, **Show more** loads the next. (The native apps have no such limit.)
+- **The PIN**: one 4-digit parent PIN per put.io account. It is made when the first Kids profile is saved (typed
+  twice) and kept only as a salted hash in the main profile's file, so the same PIN works on every device. Five wrong
+  tries in a row lock the pad for a minute.
+- **Where it's asked**: inside a Kids profile, to open Settings or Who's watching? (the avatar in the top bar), to
+  switch to another profile or manage profiles, and to sign out. Staying in the same Kids profile needs no PIN.
+- **Forgot PIN?**: the pad shows a code to enter at put.io/link. Once the account this app uses approves it, a new PIN
+  can be set. Another account gets "That's a different put.io account. Sign in with the one this app uses." When a
+  Kids profile exists but no PIN does (made on another device or by an older version), the pad says "No PIN is set
+  yet. Use Forgot PIN? to sign in to put.io and make one." and no digits get through.
+- **Forgot PIN? on the web**: the code is approved in a browser, so a browser that is already signed in to put.io
+  doesn't ask for the put.io password. (The iPhone, iPad and Mac apps always ask for it.) Sign out of put.io.com in
+  any browser a child uses.
+- **Change PIN**: Settings → Profiles, from an ordinary profile, when a PIN is set: the current PIN, then the new one
+  twice.
+- **Deleting**: deleting the last Kids profile resets the PIN, and the next Kids profile asks for a new one. Deleting a
+  Kids profile while others are left asks for a new PIN first.
+
 ## Home and browsing
 
 <img src="images/home.jpg" width="100%" alt="Home">
 
 - **Featured slider**: trending titles with full-bleed art, year, rating and actions; advances every nine seconds.
 - **Surprise me** card right under it.
-- **Continue Watching**: one card per movie or show, with the time left, from put.io's own watch positions. A video
+- **Continue Watching**: one card per movie or show, with the time left, from the profile's watch positions (put.io's
+  own in the main profile). A video
   watched to 95% (or to the credits, if they start first) counts as watched and leaves the row; for a show, its next
   aired episode comes up instead as **Up Next · S2 E5**, played from the start, or opening the show on that episode
   when it isn't in put.io yet. Watched episodes and movies are marked ✓ Watched on the title page and in Library.
@@ -55,8 +130,8 @@ lists what the web version leaves out.
 
 <img src="images/title.jpg" width="100%" alt="Title page">
 
-- **Title page**: full-bleed art, year, runtime, genres, TMDB rating, an IMDb link, overview, trailer (YouTube,
-  without cookies), cast and crew with round photos, More Like This.
+- **Title page**: full-bleed art, the age rating (PG-13, TV-Y7, 12A…, for your region), year, runtime, genres, TMDB
+  rating, an IMDb link, overview, trailer (YouTube, without cookies), cast and crew with round photos, More Like This.
 - **Smart action button**: Get & Watch, Play, or Resume with the time left; "Getting…" while a release is on its way.
 - **Versions** for every movie, season and episode.
 - **Shows**: seasons, episode list with stills, air dates and ratings, the season's best episode marked, **Get season**,
@@ -136,7 +211,8 @@ lists what the web version leaves out.
 
 ## IMDb Watchlist
 
-- Settings → Connected Services → IMDb: paste your IMDb profile or watchlist link (the watchlist must be public).
+- Settings → IMDb: paste your IMDb profile or watchlist link (the watchlist must be public). Each profile connects its
+  own IMDb.
 - The watchlist shows as a row on Home and as a full page; every title opens its page with Get & Watch. Read-only.
 
 ## Library, Files and Trash
@@ -174,23 +250,26 @@ lists what the web version leaves out.
 
 ## Settings
 
-Settings is a hub of pages, as in the native app; the open page is in the address (`?page=…`).
+Settings is a hub of pages, as in the native app; the open page is in the address (`?page=…`). In a Kids profile,
+Settings asks for the PIN first.
 
 - **Playback**: auto-play when ready, auto-play next episode, audio language.
 - **Subtitles**: language, style with a preview, OpenSubtitles API key.
+- **IMDb**: the profile's IMDb watchlist link ("Each profile connects its own IMDb.").
+- **Profiles**: the profile in use (Switch profile), Manage Profiles, and Change PIN when a PIN is set.
 - **Smart Get**: one-tap Get, quality, max size, the quality Versions shows first, Make Room, and **Keep one
   version**.
 - **Search Sources**: what was read from `search-sources.json` (how many sources and when, or the error), a Reload
   button, and an on/off switch for each source with its last error. Without the file it explains where to put it.
 - **Library**: update automatically, how often (never more often than every 5 minutes), Update Now, last updated.
 - **put.io Folders**: Movies and TV folders picked by browsing put.io, season folders, or the defaults.
-- **Connected Services**: IMDb watchlist link.
+- **Connected Services**: what the app uses (TMDB, OpenSubtitles) and whether each is connected.
 - **About**.
 
 ## Not in the web version
 
 Things a browser can't do, or that only make sense on a device, stay in the
 [native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): offline downloads, Siri, Spotlight, widgets,
-Live Activities, Control Center, Top Shelf, Ask Chill, new-episode notifications, MDBList ratings (Rotten Tomatoes,
-Metacritic, Letterboxd), Organize library and Clean Up, and settings shared through iCloud Keychain. Settings here are
-per browser.
+Live Activities, Control Center, Top Shelf, Ask Chill, episode alerts for followed shows, MDBList ratings, Organize
+library and Clean Up, and settings shared through iCloud Keychain. Here, personal settings travel with the profile
+through put.io, and the rest stay in this browser.

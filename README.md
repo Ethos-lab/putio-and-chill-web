@@ -8,7 +8,7 @@
 <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white">
 <img alt="Vite 6" src="https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white">
 <img alt="Cloudflare Pages" src="https://img.shields.io/badge/Cloudflare-Pages-F38020?logo=cloudflare&logoColor=white">
-<img alt="Tests" src="https://img.shields.io/badge/tests-150%2B%20passing-34C759">
+<img alt="Tests" src="https://img.shields.io/badge/tests-1000%2B%20passing-34C759">
 
 **The put.io client for the browser.**<br>
 Browse every movie and show, send the best release to put.io in one click,<br>
@@ -26,7 +26,9 @@ and watch with your progress and subtitles on any computer.
 put.io is a great place to keep movies and shows. Putio & Chill makes it feel like a streaming service: your library
 matched to rich artwork and ratings, smart discovery, one-click "Get & Watch" and a real player. This is the web
 version of the [native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): the same library, the same
-Get & Watch rules and the same put.io folders, in any modern browser, with nothing to install.
+Get & Watch rules and the same put.io folders, in any modern browser, with nothing to install. Profiles are shared
+with the native app through your put.io, so everyone keeps their own history, lists and settings, and Kids profiles
+show only titles rated for the child's age, behind a parent PIN.
 
 <table>
   <tr>
@@ -86,7 +88,7 @@ Get & Watch rules and the same put.io folders, in any modern browser, with nothi
       <ul>
         <li>Library with filters and storage meter; Files with rename, move, copy, delete, new folder, search</li>
         <li>Trash: restore, delete forever, empty</li>
-        <li>Settings shared in spirit with the iPhone app, saved in this browser</li>
+        <li>Settings like the iPhone app's; the personal ones go with the profile</li>
       </ul>
     </td>
   </tr>
@@ -114,8 +116,8 @@ into the app or its code, and no chill account is needed.
 | `VITE_PUTIO_APP_ID` | The put.io app the sign-in code belongs to (a default is set) | put.io → Settings → OAuth apps |
 
 `.env.local` is gitignored. Users sign in to put.io in the app. An OpenSubtitles key is
-optional and lives in Settings. Everything (sign-ins, settings, the library cache) stays in the browser's
-localStorage; nothing is sent anywhere but the services themselves.
+optional and lives in Settings. Sign-ins, settings and the library cache stay in the browser's localStorage, and
+profiles are saved in your own put.io; nothing is sent anywhere but the services themselves.
 
 ## Under the hood
 
@@ -123,7 +125,7 @@ localStorage; nothing is sent anywhere but the services themselves.
   hls.js for playback (loaded only when something plays).
 - **One shared logic layer**: `src/api/` (put.io, TMDB, Trakt, OpenSubtitles and the search-source
   engine) and `src/lib/` (release-name parsing, title matching, the library index, Smart Get, folder layout),
-  ported from the native app's `AMDBCore` and covered by 150+ Vitest tests.
+  ported from the native app's `AMDBCore` and covered by 1,000+ Vitest tests.
 - **A small same-origin proxy** for the services that don't allow browser requests: the Vite dev server in
   development, a Cloudflare Pages Function in production, both with the same rules: fixed hosts for a few services, and for search sources only the hosts in your own
   `search-sources.json`.
@@ -138,9 +140,12 @@ src/
     lists/           TMDB curated lists, Trakt charts, MyMoviz, IMDb watchlist
     sources/         Search-source engine (recipes read from search-sources.json), aggregator, proxy rules
   lib/               Release-name parser, matcher, library index, Smart Get, folders, settings, storage
+    profiles/        Profile files (byte for byte as native), the put.io profiles folder, switching and saving
+    kids/            Age ratings, what a Kids profile may see, the parent PIN
   pages/             Home, Movies, TV, Coming Up, Search, Library, Files, Trash, Title, Person, Surprise, Player, Settings, Sign in
   components/        Hero, shelves, cards, Get & Watch / Versions, player, file manager and settings parts
-  state/             Session (sign-ins), shared hooks (account, library, transfers, My List, toasts)
+  state/             Session (sign-ins), profiles, Kids, shared hooks (account, library, transfers, My List, toasts)
+  dev/               A pretend put.io for development (VITE_FAKE_PUTIO=1), never in a build
   styles/            CSS, one file per area
 functions/proxy/     Cloudflare Pages Function: the production proxy
 public/              Icons and the _redirects file
