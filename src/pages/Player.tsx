@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Hls from "hls.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { defaultCaption, playPath, titlePath } from "../components/Cards";
 import { Back10, CloseIcon, Forward10, FullscreenIcon, InfoIcon, PauseIcon, PipIcon, PlayIcon, SubtitlesIcon } from "../components/Icons";
@@ -14,6 +15,7 @@ import { SubtitleOverlay, useVideoFrame } from "../components/player/SubtitleOve
 import { audioLabels, bestAudioIndex } from "../components/player/subtitles";
 import { useSubtitles } from "../components/player/useSubtitles";
 import { clock } from "../lib/format";
+import { CONTROLS_FADE_MS, mayFade, noHolds, pictureTap, type FadeHolds } from "../lib/player/controlsFade";
 import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
@@ -81,6 +83,8 @@ function PlayerScreen({ id }: { id: number }) {
 
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const topBar = useRef<HTMLDivElement>(null);
+  const centerBar = useRef<HTMLDivElement>(null);
   const bottomBar = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls>();
   const lastSaved = useRef(0);
@@ -109,6 +113,14 @@ function PlayerScreen({ id }: { id: number }) {
   goToTimeRef.current = goToTime;
   const pipRef = useRef(false);
   pipRef.current = pip;
+  const [scrubbing, setScrubbing] = useState(false);
+  // What holds the controls up (controlsFade.ts); focusInside and pointerOverControls are kept across renders.
+  const holds = useRef<FadeHolds>(noHolds);
+  holds.current = { ...holds.current, menuOpen: menu !== null, goToTimeOpen: goToTime, scrubbing, ended, error: error !== null };
+  const chromeRef = useRef(chrome);
+  chromeRef.current = chrome;
+  const lastPointer = useRef("mouse");
+  const inControls = (el: EventTarget | null) => el instanceof Element && el.closest(".player-top, .player-bottom, .player-center") !== null;
 
   const next = nextEpisode(lib.entries, entry);
   const item = entry ? entryItem(entry) : undefined;
@@ -281,14 +293,21 @@ function PlayerScreen({ id }: { id: number }) {
   }, []);
   const lift = chrome ? controlsHeight + 12 : 0;
 
-  // Controls hide while playing and the mouse is still (not while a menu is open).
+  // Controls fade after 3 s, playing or paused, unless something holds them (controlsFade.ts).
   const hideTimer = useRef<number>();
   const poke = useCallback(() => {
     setChrome(true);
     window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => { if (!video.current?.paused && !menuRef.current) setChrome(false); }, 3000);
+    hideTimer.current = window.setTimeout(() => { if (mayFade(holds.current)) setChrome(false); }, CONTROLS_FADE_MS);
   }, []);
   useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+  // When a hold ends the 3 s count starts again; while one is on, the controls show.
+  useEffect(() => { if (mayFade(holds.current)) poke(); }, [menu, goToTime, scrubbing, ended, error, poke]);
+  useEffect(() => { if (!mayFade(holds.current)) setChrome(true); }, [menu, goToTime, scrubbing, ended, error]);
+  // Faded controls can't be focused.
+  useLayoutEffect(() => {
+    for (const bar of [topBar.current, bottomBar.current, centerBar.current]) bar?.toggleAttribute("inert", !chrome);
+  }, [chrome]);
 
   const toggleMenu = useCallback((which: Menu) => {
     setMenu((open) => (open === which ? null : which));
@@ -360,6 +379,8 @@ function PlayerScreen({ id }: { id: number }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (goToTimeRef.current) return;
+      if (e.key === "Tab" && !chromeRef.current) flushSync(() => setChrome(true));
+      poke();
       if (e.target instanceof HTMLInputElement && e.target.type !== "range") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (menuRef.current) {
@@ -381,7 +402,7 @@ function PlayerScreen({ id }: { id: number }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, skip, fullscreen, close, closeMenu, chooseSpeed, rate]);
+  }, [toggle, skip, fullscreen, close, closeMenu, chooseSpeed, rate, poke]);
 
   // Next Episode: shows when the credits start, counts down and plays (Settings → auto-play), hides on a seek back.
   const remaining = duration ? duration - time : 0;
@@ -391,19 +412,28 @@ function PlayerScreen({ id }: { id: number }) {
   }, [creditsDismissed, duration, remaining]);
 
   return (
-    <div className={chrome ? "player" : "player player-quiet"} ref={stage} onMouseMove={poke}
+    <div className={chrome ? "player" : "player player-quiet"} ref={stage}
+      onPointerMove={(e) => { if (e.pointerType === "mouse") poke(); }}
+      onPointerDown={(e) => { lastPointer.current = e.pointerType; }}
+      onKeyDown={poke}
+      onFocus={(e) => { if (inControls(e.target)) { holds.current.focusInside = true; poke(); } }}
+      onBlur={(e) => { holds.current.focusInside = inControls(e.relatedTarget); poke(); }}
       onClick={(e) => {
         if (e.target instanceof Element && e.target.closest(".dialog-backdrop")) return;
         const swallow = swallowClick.current;
         swallowClick.current = false;
-        if (!swallow && e.target === video.current) toggle();
+        if (swallow || e.target !== video.current) return;
+        const tap = pictureTap(lastPointer.current, chrome);
+        if (tap === "togglePlay") { toggle(); poke(); }
+        else if (tap === "show") poke();
+        else { window.clearTimeout(hideTimer.current); if (mayFade(holds.current)) setChrome(false); }
       }}>
       <video
         ref={video}
         className="player-video"
         playsInline
         onPlay={() => { setPlaying(true); setEnded(false); poke(); }}
-        onPause={() => { setPlaying(false); setChrome(true); save(true); }}
+        onPause={() => { setPlaying(false); poke(); save(true); }}
         onTimeUpdate={(e) => { setTime(e.currentTarget.currentTime); save(); }}
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
         onProgress={(e) => { const b = e.currentTarget.buffered; if (b.length) setBuffered(b.end(b.length - 1)); }}
@@ -416,7 +446,9 @@ function PlayerScreen({ id }: { id: number }) {
 
       {!error && <SubtitleOverlay track={textTrack} style={settings.subtitleStyle} frame={frame} lift={lift} />}
 
-      <div className="player-top">
+      <div className="player-top" ref={topBar}
+        onPointerEnter={(e) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); }}
+        onPointerLeave={() => { holds.current.pointerOverControls = false; poke(); }}>
         <div className="player-title">
           <button type="button" className="icon-button icon-button-large" aria-label="Close (Esc)" onClick={close}><CloseIcon /></button>
           <div>
@@ -456,12 +488,16 @@ function PlayerScreen({ id }: { id: number }) {
       </div>
 
       {error ? (
-        <div className="player-center player-error">
+        <div className="player-center player-error" ref={centerBar}
+        onPointerEnter={(e) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); }}
+        onPointerLeave={() => { holds.current.pointerOverControls = false; poke(); }}>
           <p>{error}</p>
           <button type="button" className="pill" onClick={close}>Close</button>
         </div>
       ) : (
-        <div className="player-center">
+        <div className="player-center" ref={centerBar}
+          onPointerEnter={(e) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); }}
+        onPointerLeave={() => { holds.current.pointerOverControls = false; poke(); }}>
           <button type="button" className="round-button round-large" aria-label="Back 10 seconds (Left arrow)" onClick={() => skip(-10)}><Back10 size={26} /></button>
           <button type="button" className="round-button round-huge" aria-label={playing ? "Pause (Space)" : "Play (Space)"} onClick={toggle}>
             {playing ? <PauseIcon size={34} /> : <PlayIcon size={34} />}
@@ -482,12 +518,15 @@ function PlayerScreen({ id }: { id: number }) {
           onPlay={playNext} onWatchCredits={() => setCreditsDismissed(true)} />
       )}
 
-      <div className="player-bottom" ref={bottomBar}>
+      <div className="player-bottom" ref={bottomBar}
+        onPointerEnter={(e) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); }}
+        onPointerLeave={() => { holds.current.pointerOverControls = false; poke(); }}>
         <div className="scrubber">
           <div className="scrubber-track" />
           <div className="scrubber-buffered" style={{ width: `${duration ? (buffered / duration) * 100 : 0}%` }} />
           <div className="scrubber-played" style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
           <input type="range" aria-label="Position" min={0} max={duration || 0} step={1} value={time}
+            onPointerDown={() => setScrubbing(true)} onPointerUp={() => setScrubbing(false)} onBlur={() => setScrubbing(false)}
             onChange={(e) => { seekTo(Number(e.target.value)); setTime(Number(e.target.value)); }} />
         </div>
         <div className="player-times">

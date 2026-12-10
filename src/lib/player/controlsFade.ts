@@ -1,0 +1,29 @@
+/** When the player's controls fade (native build 60): after 3 s, playing or paused, unless something holds them. */
+export const CONTROLS_FADE_MS = 3000;
+
+export interface FadeHolds {
+  menuOpen: boolean;
+  goToTimeOpen: boolean;
+  scrubbing: boolean;
+  ended: boolean;
+  error: boolean;
+  /** Keyboard focus is on a control (the browser's stand-in for a screen reader). */
+  focusInside: boolean;
+  /** A mouse pointer is over the top or bottom bar. */
+  pointerOverControls: boolean;
+}
+
+export const noHolds: FadeHolds = {
+  menuOpen: false, goToTimeOpen: false, scrubbing: false, ended: false, error: false, focusInside: false, pointerOverControls: false,
+};
+
+/** Whether the controls may fade now: none of the holds. Paused is not a hold. */
+export const mayFade = (h: FadeHolds): boolean => !Object.values(h).some(Boolean);
+
+export type PictureTap = "togglePlay" | "show" | "hide";
+
+/** A click or tap on the picture: a mouse plays or pauses; touch and pen show or hide the controls. */
+export function pictureTap(pointerType: string, controlsVisible: boolean): PictureTap {
+  if (pointerType === "touch" || pointerType === "pen") return controlsVisible ? "hide" : "show";
+  return "togglePlay";
+}
