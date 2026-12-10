@@ -22,4 +22,13 @@ describe("EBML", () => {
     const b = Uint8Array.from([0x91, 0x81, 5, 0x92, 0x81, 6, 0x80, 0x88, 1]);
     expect([...children(b, 0, b.length)].map((e) => e.id)).toEqual([0x91, 0x92, 0x80]);
   });
+  it("reads at most 8 bytes as an integer", () => {
+    expect(readUint(new Uint8Array(20).fill(0xff), 0, 20)).toBe(readUint(new Uint8Array(20).fill(0xff), 0, 8));
+  });
+  it("clamps a child that runs past its parent's end", () => {
+    const b = Uint8Array.from([0x91, 0x84, 1, 2, 3, 4, 0x92, 0x81, 9]);
+    const found = [...children(b, 0, 4)];
+    expect(found).toHaveLength(1);
+    expect(found[0].end).toBe(4);
+  });
 });

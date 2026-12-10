@@ -35,6 +35,7 @@ export function* children(b: Uint8Array, start: number, end: number): Generator<
   while (at < end) {
     const el = readHeader(b, at);
     if (!el) return;
+    if (el.end !== undefined && el.end > end) { yield { ...el, end, size: end - el.dataStart }; return; }
     yield el;
     if (el.end === undefined) return;
     at = el.end;
@@ -43,7 +44,7 @@ export function* children(b: Uint8Array, start: number, end: number): Generator<
 
 export function readUint(b: Uint8Array, start: number, size: number): number {
   let v = 0;
-  for (let i = 0; i < size && start + i < b.length; i++) v = v * 256 + b[start + i];
+  for (let i = 0; i < Math.min(size, 8) && start + i < b.length; i++) v = v * 256 + b[start + i];
   return v;
 }
 

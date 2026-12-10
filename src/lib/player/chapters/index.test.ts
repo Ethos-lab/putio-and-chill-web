@@ -39,4 +39,31 @@ describe("file chapters", () => {
     clearChapters();
     expect(cachedChapters(CHAPTER_CACHE_FILES + 1)).toBeUndefined();
   });
+  it("caches [] for a file that isn't Matroska and for an offset past the end, but not a network failure", async () => {
+    expect(await fileChapters({ id: 20, name: "x.mkv" }, async () => "u", servingFetch("u", new Uint8Array(100)), 1)).toEqual([]);
+    expect(cachedChapters(20)).toEqual([]);
+    const past = (async () => new Response("", { status: 416 })) as typeof fetch;
+    expect(await fileChapters({ id: 21, name: "x.mp4" }, async () => "u", past, 1)).toEqual([]);
+    expect(cachedChapters(21)).toEqual([]);
+    const down = (async () => { throw new TypeError("offline"); }) as typeof fetch;
+    await expect(fileChapters({ id: 22, name: "x.mkv" }, async () => "u", down, 1)).rejects.toThrow("offline");
+    expect(cachedChapters(22)).toBeUndefined();
+    const hung = ((_: unknown, init?: RequestInit) => new Promise((_r, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))) as typeof fetch;
+    const controller = new AbortController();
+    const pending = fileChapters({ id: 23, name: "x.mkv" }, async () => "u", hung, 1, controller.signal);
+    setTimeout(() => controller.abort(), 10);
+    await expect(pending).rejects.toThrow();
+    expect(cachedChapters(23)).toBeUndefined();
+  });
+  it("stores nothing from a read that was under way at sign-out", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const inner = servingFetch("u", mkvWithChapters([{ name: "Intro", start: 0 }]));
+    const slow = (async (input: RequestInfo | URL, init?: RequestInit) => { await gate; return inner(input, init); }) as typeof fetch;
+    const pending = fileChapters({ id: 30, name: "x.mkv" }, async () => "u", slow, 1);
+    clearChapters();
+    release();
+    expect(await pending).toHaveLength(1);
+    expect(cachedChapters(30)).toBeUndefined();
+  });
 });

@@ -67,7 +67,7 @@ const box = (type: string, ...body: Uint8Array[]) => {
   return concat(b, data);
 };
 
-export function mp4WithChapters(chapters: { name: string; start: number }[], opts: { version?: 0 | 1; mdatBytes?: number; largeMdat?: boolean } = {}): Uint8Array {
+export function mp4WithChapters(chapters: { name: string; start: number }[], opts: { version?: 0 | 1; mdatBytes?: number; largeMdat?: boolean; udtaPadding?: number; leadingBoxes?: number } = {}): Uint8Array {
   const version = opts.version ?? 1;
   const entries = chapters.map((c) => {
     const name = enc.encode(c.name);
@@ -78,7 +78,7 @@ export function mp4WithChapters(chapters: { name: string; start: number }[], opt
   });
   const chpl = box("chpl", Uint8Array.from([version, 0, 0, 0]), version >= 1 ? new Uint8Array(4) : new Uint8Array(0),
     Uint8Array.of(chapters.length), ...entries);
-  const moov = box("moov", box("mvhd", new Uint8Array(100)), box("trak", new Uint8Array(64)), box("udta", chpl));
+  const moov = box("moov", box("mvhd", new Uint8Array(100)), box("trak", new Uint8Array(64)), box("udta", ...(opts.udtaPadding ? [box("free", new Uint8Array(opts.udtaPadding))] : []), chpl));
   const payload = new Uint8Array(opts.mdatBytes ?? 1024);
   let mdat: Uint8Array;
   if (opts.largeMdat) {
@@ -89,7 +89,8 @@ export function mp4WithChapters(chapters: { name: string; start: number }[], opt
     v.setBigUint64(8, BigInt(16 + payload.length));
     mdat = concat(h, payload);
   } else mdat = box("mdat", payload);
-  return concat(box("ftyp", enc.encode("isom"), new Uint8Array(8)), mdat, moov);
+  const leading = Array.from({ length: opts.leadingBoxes ?? 0 }, () => box("free"));
+  return concat(box("ftyp", enc.encode("isom"), new Uint8Array(8)), ...leading, mdat, moov);
 }
 
 export function servingFetch(url: string, bytes: Uint8Array, opts: { ignoreRange?: boolean } = {}) {

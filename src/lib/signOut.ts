@@ -4,7 +4,7 @@
  * already that account's own. Before that, the profile in use gets its last save (`leaveAccount`). The profile copies
  * go too, only the deleted-here memory stays. */
 import { clearLastSourceErrors } from "../api/sources";
-import { clearChapters } from "./player/chapters";
+import { clearChapters } from "./player/chapters/cache";
 import { clearPerson } from "./personClear";
 import { readApplied, writeApplied } from "./profiles/appliedRecord";
 import { forgetProfileCopies } from "./profiles/forgetCopies";

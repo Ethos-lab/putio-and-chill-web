@@ -1,14 +1,14 @@
 // index.ts
-import { keys, readJSON, writeJSON } from "../../storage";
 import type { ChapterMark } from "../markers";
-import { mkvChapters, type FileChapter } from "./mkv";
+import { cachedChapters, chaptersGeneration, storeChapters } from "./cache";
+import { mkvChapters } from "./mkv";
 import { mp4Chapters } from "./mp4";
-import { rangeReader } from "./rangeReader";
+import { RangeRefused, rangeReader } from "./rangeReader";
+import { BadFile, type FileChapter } from "./types";
 
 export type { FileChapter };
 export type Container = "mkv" | "mp4";
-export const CHAPTER_CACHE_FILES = 200;
-type Cache = Record<string, { at: number; chapters: FileChapter[] }>;
+export { CHAPTER_CACHE_FILES, cachedChapters, clearChapters } from "./cache";
 
 export function containerOf(name: string, contentType?: string): Container | undefined {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
@@ -27,32 +27,22 @@ export function toMarks(chapters: FileChapter[], duration?: number): ChapterMark
   });
 }
 
-const load = () => readJSON<Cache>(keys.chapters, {});
-
-export function cachedChapters(fileID: number): FileChapter[] | undefined {
-  const cache = load();
-  return Object.prototype.hasOwnProperty.call(cache, String(fileID)) ? cache[fileID].chapters : undefined;
-}
-
-function store(fileID: number, chapters: FileChapter[], now: number) {
-  const cache = load();
-  cache[fileID] = { at: now, chapters };
-  const kept = Object.entries(cache).sort((a, b) => b[1].at - a[1].at).slice(0, CHAPTER_CACHE_FILES);
-  writeJSON(keys.chapters, Object.fromEntries(kept));
-}
-
 export async function fileChapters(file: { id: number; name: string; contentType?: string }, originalURL: () => Promise<string>,
-  fetchImpl: typeof fetch = fetch, now = Date.now()): Promise<FileChapter[]> {
+  fetchImpl: typeof fetch = fetch, now = Date.now(), signal?: AbortSignal): Promise<FileChapter[]> {
   const known = cachedChapters(file.id);
   if (known) return known;
   const container = containerOf(file.name, file.contentType);
+  const since = chaptersGeneration();
   let chapters: FileChapter[] = [];
   if (container) {
-    const read = rangeReader(await originalURL(), fetchImpl);
-    chapters = container === "mkv" ? await mkvChapters(read) : await mp4Chapters(read);
+    const read = rangeReader(await originalURL(), fetchImpl, undefined, signal);
+    try {
+      chapters = container === "mkv" ? await mkvChapters(read) : await mp4Chapters(read);
+    } catch (error) {
+      // What never changes is remembered as none; a network or timeout failure is tried again next time.
+      if (!(error instanceof BadFile || (error instanceof RangeRefused && error.status === 416))) throw error;
+    }
   }
-  store(file.id, chapters, now);
+  storeChapters(file.id, chapters, now, since);
   return chapters;
 }
-
-export const clearChapters = () => writeJSON(keys.chapters, {});
