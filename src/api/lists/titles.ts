@@ -121,6 +121,14 @@ async function lookup(t: ListTitle): Promise<CatalogItem | null> {
   return searched ?? otherKind ?? null;
 }
 
+/** TMDB's current match for a list title, without the saved one (the weekly artwork look). */
+export const lookUpTitle = (t: ListTitle) => lookup(t);
+
+/** A newer match in place of the saved one. */
+export function replaceMatch(t: ListTitle, item: CatalogItem): void {
+  remember(matchKey(t), item);
+}
+
 /** The TMDB item for a list title; undefined when there is none or TMDB couldn't be reached. */
 export function resolveTitle(t: ListTitle): Promise<CatalogItem | undefined> {
   const key = matchKey(t);

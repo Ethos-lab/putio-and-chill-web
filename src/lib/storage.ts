@@ -65,6 +65,8 @@ export function writeString(key: string, value: string | null): boolean {
 export const keys = {
   /** The IMDb watch history (lib/watchHistory/store.ts): ratings and check-ins matched to TMDB. */
   watchHistory: "pc.watchHistory.v1",
+  /** When the IMDb watchlist's artwork was last looked at again (api/lists/artwork.ts). */
+  imdbArtworkAt: "pc.lists.imdbArtworkAt.v1",
   /** IMDb ratings by title for the title page (lib/imdbRatings.ts). */
   imdbRatings: "pc.imdbRatings.v1",
   putioToken: "pc.putio.token",

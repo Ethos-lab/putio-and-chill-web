@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { image, type CatalogItem } from "../api/tmdb";
 import { left as leftLabel } from "../lib/format";
+import { afterPosterError, POSTER_RETRY_MS, posterSrc, type PosterPhase } from "../lib/posterRetry";
 import type { LibraryEntry } from "../lib/library";
 import { upNextLabel, type UpNext } from "../lib/upNext";
 import { entryItem, useLibrary } from "../state/hooks";
@@ -22,11 +23,18 @@ export function WatchedBar({ fraction }: { fraction: number }) {
 
 /** A poster, or the title on a quiet tile when TMDB has no artwork. */
 export function Poster({ path, title, children }: { path?: string | null; title: string; children?: React.ReactNode }) {
-  const [failed, setFailed] = useState(false);
-  const src = image(path, "w342");
+  const base = image(path, "w342");
+  const [phase, setPhase] = useState<PosterPhase>("first");
+  useEffect(() => { setPhase("first"); }, [base]);
+  useEffect(() => {
+    if (phase !== "waiting") return;
+    const timer = window.setTimeout(() => setPhase("retry"), POSTER_RETRY_MS);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+  const src = posterSrc(base, phase);
   return (
     <div className="poster">
-      {src && !failed ? <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} /> : <div className="poster-fallback">{title}</div>}
+      {src ? <img key={phase} src={src} alt="" loading="lazy" onError={() => setPhase(afterPosterError)} /> : <div className="poster-fallback">{title}</div>}
       {children}
     </div>
   );
