@@ -6,7 +6,13 @@ describe("sourceNamesIn", () => {
     expect(sourceNamesIn('<script type="module" src="/assets/index-DmeztVRW.js"></script>')).toEqual([]);
     expect(sourceNamesIn('import("./Settings-aPiBaY12.js");')).toEqual([]);
     expect(sourceNamesIn('<link rel="stylesheet" href="/assets/index-KNAbEn_9.css">')).toEqual([]);
-    expect(withoutHashedAssets("a index-DmeztVRW.js b")).toBe("a   b");
+    expect(withoutHashedAssets("a index-DmeztVRW.js b")).toBe("a index.js b");
+  });
+
+  it("strips only the hash suffix: a real name in front of an 8-character word still matches", () => {
+    expect(sourceNamesIn('import "./knaben-provider.js"')).toEqual(["knaben"]);
+    expect(sourceNamesIn('fetch("/eztv-listings.json")')).toEqual(["eztv"]);
+    expect(sourceNamesIn("index-DmeztVRW.js")).toEqual([]);
   });
 
   it("still finds real names and hosts, in any case", () => {
