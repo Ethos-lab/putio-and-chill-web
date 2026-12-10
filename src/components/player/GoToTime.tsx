@@ -2,15 +2,15 @@ import { useState, type FormEvent } from "react";
 import { Dialog } from "../files/Dialog";
 import { TIME_ENTRY_HINT, timeEntrySeconds } from "../../lib/player/timeEntry";
 
-/** Go to Time: a typed time, then a seek (past the end: 1 s before it). */
-export function GoToTime({ duration, onGo, onClose }: { duration: number; onGo: (seconds: number) => void; onClose: () => void }) {
+/** Go to Time: a typed time; the player's seek clamps it. */
+export function GoToTime({ onGo, onClose }: { onGo: (seconds: number) => void; onClose: () => void }) {
   const [text, setText] = useState("");
   const [invalid, setInvalid] = useState(false);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const seconds = timeEntrySeconds(text);
     if (seconds === undefined) { setInvalid(true); return; }
-    onGo(Number.isFinite(duration) && duration > 0 ? Math.min(seconds, Math.max(0, duration - 1)) : seconds);
+    onGo(seconds);
   };
   return (
     <Dialog title="Go to Time" onClose={onClose}>

@@ -8,6 +8,7 @@ import { defaultCaption, playPath, titlePath } from "../components/Cards";
 import { Back10, CloseIcon, Forward10, FullscreenIcon, InfoIcon, PauseIcon, PipIcon, PlayIcon, SubtitlesIcon } from "../components/Icons";
 import { AudioIcon, ChoiceMenu, SPEEDS, speedText } from "../components/player/ChoiceMenu";
 import { GoToTime } from "../components/player/GoToTime";
+import { seekTarget } from "../lib/player/timeEntry";
 import { nextUpCardState } from "../components/player/nextUp";
 import { NotAvailable } from "../components/NotAvailable";
 import { NextUpCard } from "../components/player/NextUpCard";
@@ -158,12 +159,13 @@ function PlayerScreen({ id }: { id: number }) {
   useEffect(() => {
     if (!fileName) return;
     let live = true;
-    void fileChapters({ id, name: fileName }, () => putio.originalURL(id))
+    const abort = new AbortController();
+    void fileChapters({ id, name: fileName, contentType: file.data?.content_type }, () => putio.originalURL(id), undefined, undefined, abort.signal)
       .then((list) => { if (live) setFileMarks(list); })
       .catch(() => {})
       .finally(() => { if (live) setChaptersKnown(true); });
-    return () => { live = false; };
-  }, [id, fileName, putio]);
+    return () => { live = false; abort.abort(); };
+  }, [id, fileName, file.data?.content_type, putio]);
   // No file name to read chapters from (the file can't be found): nothing will be read, so they are known.
   useEffect(() => { if (!fileName && file.isError) setChaptersKnown(true); }, [fileName, file.isError]);
   const marks = useMemo(() => toMarks(fileMarks, duration || entry?.duration), [fileMarks, duration, entry?.duration]);
@@ -466,13 +468,16 @@ function PlayerScreen({ id }: { id: number }) {
     if (el.paused) void el.play(); else el.pause();
     poke();
   }, [poke]);
-  const seekTo = useCallback((seconds: number, quiet = false) => {
+  /** The one clamp (lib/player/timeEntry.seekTarget). Returns where it landed, for what's shown. */
+  const seekTo = useCallback((seconds: number, quiet = false): number | undefined => {
     const el = video.current;
-    if (!el) return;
+    if (!el) return undefined;
     landed.current = true; // the viewer (or an intro skip) moved: the resume gate is open (native reportStartLanded)
-    el.currentTime = Math.max(0, Math.min((el.duration || 0) - 1, seconds));
+    const target = seekTarget(seconds, el.duration);
+    el.currentTime = target;
     setResumeNotice(false);
     if (!quiet) poke();
+    return target;
   }, [poke]);
   const tickIntro = (el: HTMLVideoElement) => {
     intro.resolve(el.duration, marksRef.current);
@@ -685,7 +690,7 @@ function PlayerScreen({ id }: { id: number }) {
         </div>
       </div>
 
-      {goToTime && <GoToTime duration={duration} onGo={(s) => { seekTo(s); setTime(s); setGoToTime(false); poke(); }} onClose={() => { setGoToTime(false); poke(); }} />}
+      {goToTime && <GoToTime onGo={(s) => { const at = seekTo(s); if (at !== undefined) setTime(at); setGoToTime(false); poke(); }} onClose={() => { setGoToTime(false); poke(); }} />}
     </div>
   );
 }

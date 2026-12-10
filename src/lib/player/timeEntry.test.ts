@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { timeEntrySeconds } from "./timeEntry";
+import { seekTarget, timeEntrySeconds } from "./timeEntry";
 
 describe("timeEntrySeconds", () => {
   it.each([
@@ -15,5 +15,19 @@ describe("timeEntrySeconds", () => {
     "1h5", "5m 1h", "1:05:30s", "1 2", "1234567890", "1 h",
   ])("refuses %j", (text) => {
     expect(timeEntrySeconds(text)).toBeUndefined();
+  });
+});
+
+describe("seekTarget", () => {
+  it("clamps to 1 s before the end once the duration is known", () => {
+    expect(seekTarget(5000, 3600)).toBe(3599);
+    expect(seekTarget(120, 3600)).toBe(120);
+    expect(seekTarget(-5, 3600)).toBe(0);
+  });
+  it("keeps the asked time while the duration is unknown (NaN, 0, Infinity)", () => {
+    expect(seekTarget(3930, NaN)).toBe(3930);
+    expect(seekTarget(3930, 0)).toBe(3930);
+    expect(seekTarget(3930, Infinity)).toBe(3930);
+    expect(seekTarget(-1, NaN)).toBe(0);
   });
 });
