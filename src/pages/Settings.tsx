@@ -1,25 +1,25 @@
 /** Settings: a hub of pages, like the iPhone app's (account card, then Playback, Smart Get, Library, services).
  * The open page is in the address (?page=…), so Back returns to the hub. */
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useGetGate } from "../components/GetAndWatch";
-import { Dialog } from "../components/files/Dialog";
-import { PinPad } from "../components/profiles/PinPad";
+import { PutioSignInDialog } from "../components/mediaServers/PutioSignInDialog";
+import { librariesValue, MEDIA_SERVERS_TEXT } from "../components/mediaServers/text";
 import { Group, NavRow, glyphs } from "../components/settings/Controls";
 import {
-  AboutPage, FoldersPage, IMDbPage, LibraryPage, PlaybackPage, ProfilesPage, SearchSourcesPage, ServicesPage, SmartGetPage, SubtitlesPage,
+  AboutPage, FoldersPage, IMDbPage, LibraryPage, MediaServersPage, PlaybackPage, ProfilesPage, SearchSourcesPage, ServicesPage, SmartGetPage, SubtitlesPage,
 } from "../components/settings/Pages";
+import { PutioSignOutConfirm } from "../components/settings/PutioSignOut";
 import { TopBar } from "../components/TopBar";
 import { bytes } from "../lib/format";
 import { profilesValue } from "../lib/profiles/editorRules";
 import { isSourceOn, languageName, qualityName, useSettings } from "../lib/settings";
 import { useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
+import { mediaServers, useMediaServers } from "../lib/mediaServers/store";
 import { useAccount } from "../state/hooks";
 import { useProfiles } from "../state/profiles";
 import { useSession } from "../state/session";
 import { NOT_SIGNED_IN_PUTIO } from "../lib/player/playerText";
-
-const PutioCodeSignIn = lazy(() => import("../components/PutioCodeSignIn").then((m) => ({ default: m.PutioCodeSignIn })));
 
 const pages: Record<string, { title: string; render: () => ReactNode }> = {
   playback: { title: "Playback", render: () => <PlaybackPage /> },
@@ -28,6 +28,7 @@ const pages: Record<string, { title: string; render: () => ReactNode }> = {
   profiles: { title: "Profiles", render: () => <ProfilesPage /> },
   "smart-get": { title: "Smart Get", render: () => <SmartGetPage /> },
   sources: { title: "Search Sources", render: () => <SearchSourcesPage /> },
+  "media-servers": { title: MEDIA_SERVERS_TEXT.title, render: () => <MediaServersPage /> },
   library: { title: "Library", render: () => <LibraryPage /> },
   folders: { title: "put.io Folders", render: () => <FoldersPage /> },
   services: { title: "Connected Services", render: () => <ServicesPage /> },
@@ -62,6 +63,8 @@ function Hub() {
   const sources = useSearchSources();
   const profiles = useProfiles().snapshot.all;
   const { putio } = useSession();
+  // Re-renders when a media server is added or removed (the Media Servers row counts them).
+  useMediaServers();
   // Smart Get is only there while Get can work; Search Sources and put.io Folders only with put.io.
   const canGet = useGetGate().canGet;
   const smartGet = s.oneTapGet ? [qualityName(s.smartGet.resolution), s.smartGet.maxSizeGB ? `≤ ${s.smartGet.maxSizeGB} GB` : ""].filter(Boolean).join(" · ") : "Off";
@@ -88,6 +91,7 @@ function Hub() {
         </Group>
       )}
       <Group>
+        <NavRow page="media-servers" icon={glyphs.server} color="#10b981" label={MEDIA_SERVERS_TEXT.title} value={librariesValue(mediaServers.libraryCount(Boolean(putio)))} />
         <NavRow page="library" icon={glyphs.stack} color="#14b8a6" label="Library" value={s.libraryAutoUpdate ? "Updates automatically" : "Manual"} />
         {putio && <NavRow page="folders" icon={glyphs.folder} color="#06b6d4" label="put.io Folders" value={s.moviesFolder || s.tvFolder ? "Custom" : "Default"} />}
       </Group>
@@ -133,31 +137,14 @@ function SignedOutCard() {
         </div>
         <button type="button" className="pill pill-small pill-primary" onClick={() => setSigningIn(true)}>Sign In</button>
       </div>
-      {signingIn && (
-        <Dialog title="Sign in to put.io" onClose={() => setSigningIn(false)}>
-          <Suspense fallback={<div className="device-code" aria-hidden="true">······</div>}>
-            <PutioCodeSignIn compact onSignedIn={() => setSigningIn(false)} />
-          </Suspense>
-          <div className="actions">
-            <button type="button" className="pill" onClick={() => setSigningIn(false)}>Cancel</button>
-          </div>
-        </Dialog>
-      )}
+      {signingIn && <PutioSignInDialog onClose={() => setSigningIn(false)} />}
     </section>
   );
 }
 
 function SignedInCard() {
-  const session = useSession();
-  const { controller, kidsAge } = useProfiles();
   const account = useAccount().data;
   const [confirming, setConfirming] = useState(false);
-  const [askingPin, setAskingPin] = useState(false);
-  // Without the profile code yet, a Kids profile applied last counts (it fails closed).
-  const signOut = () => {
-    if (controller ? controller.kidsLocked() : kidsAge !== undefined) setAskingPin(true);
-    else session.signOut();
-  };
   const name = account?.username ?? "put.io";
   const disk = account?.disk;
   const used = disk && disk.size ? Math.min(1, disk.used / disk.size) : 0;
@@ -179,16 +166,7 @@ function SignedInCard() {
           <span className="muted small">{bytes(disk.used)} of {bytes(disk.size)} used · {bytes(disk.avail)} free</span>
         </div>
       )}
-      {confirming && (
-        <div className="settings-confirm" role="alertdialog" aria-label="Sign out of put.io?">
-          <span>Sign out of put.io? This browser forgets your put.io library and profiles. Your media servers stay.</span>
-          <div className="chips">
-            <button type="button" className="pill pill-small" onClick={() => setConfirming(false)}>Cancel</button>
-            <button type="button" className="pill pill-small pill-danger" onClick={signOut}>Sign Out</button>
-          </div>
-        </div>
-      )}
-      {askingPin && <PinPad purpose="check" frame="dialog" onCancel={() => setAskingPin(false)} onDone={() => { setAskingPin(false); session.signOut(); }} />}
+      {confirming && <PutioSignOutConfirm onCancel={() => setConfirming(false)} />}
     </section>
   );
 }

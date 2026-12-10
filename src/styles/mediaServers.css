@@ -1,0 +1,26 @@
+/* Settings → Media Servers and its add dialogs: server rows, the sign-in codes, the reach note. */
+.ms-row { flex-wrap: nowrap; gap: 14px; }
+.ms-detail { overflow-wrap: anywhere; }
+.ms-problem { color: var(--poor); }
+button.ms-problem { align-self: flex-start; text-align: left; }
+.ms-text { margin: 0; line-height: 1.45; }
+.ms-add { justify-content: flex-start; gap: 12px; color: var(--good); font-weight: 600; }
+.ms-add svg { display: block; }
+.ms-danger { justify-content: flex-start; color: var(--poor); font-weight: 600; }
+.ms-toggle { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+
+/* Quick Connect's and Plex's codes: large monospace letters, spaced. */
+.ms-code { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: clamp(34px, 9vw, 52px); font-weight: 600; letter-spacing: 0.25em; font-variant-numeric: tabular-nums; }
+.ms-server { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.ms-check { color: var(--good); }
+.ms-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); line-height: 1.45; }
+.ms-working { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--muted); }
+.ms-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.ms-spinner { display: inline-block; flex: none; width: 16px; height: 16px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, 0.25); border-top-color: #fff; animation: ms-spin 0.8s linear infinite; vertical-align: -3px; }
+@keyframes ms-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ms-spinner { animation-duration: 2.4s; } }
+
+@media (max-width: 520px) {
+  .ms-row { flex-wrap: wrap; }
+  .ms-row .settings-control { width: 100%; justify-content: flex-end; }
+}

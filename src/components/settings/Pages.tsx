@@ -20,6 +20,8 @@ import { PinPad } from "../profiles/PinPad";
 import { FolderPicker } from "./FolderPicker";
 import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 
+export { MediaServersPage } from "./MediaServersPage";
+
 const IMDbHistoryRows = lazy(() => import("./IMDbHistoryRows").then((m) => ({ default: m.IMDbHistoryRows })));
 
 const languageOptions = (none: string): Option<string | null>[] => [{ value: null, label: none }, ...languages.map((l) => ({ value: l.code, label: l.name }))];

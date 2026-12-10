@@ -138,4 +138,8 @@ export const glyphs = {
   info: glyph("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.5"),
   people: glyph("M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"),
   bookmark: glyph("M6 3.5h12v17l-6-4-6 4z"),
+  server: glyph("M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"),
+  cloud: glyph("M7 18.5a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.47 1.7A3.75 3.75 0 0 1 17.25 18.5z"),
+  drive: glyph("M3 14l2.5-8h13L21 14v5H3zM3 14h18M17 16.5h.01"),
+  plus: glyph("M12 5v14M5 12h14"),
 };
