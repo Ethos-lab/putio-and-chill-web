@@ -57,30 +57,46 @@ export function sidecarTags(subtitle: string, video: string): SidecarTags | unde
 export const sidecarsOf = (video: string, names: string[]) => names.filter((n) => sidecarTags(n, video) !== undefined);
 
 /** The legacy encodings subtitle files are still found in, in native's order (Windows Arabic/Persian, Cyrillic,
- * Western): the first of the likeliest wins. */
+ * Western). */
 const LEGACY = ["windows-1256", "windows-1251", "windows-1252"] as const;
 
-const scriptOf = (c: string) =>
-  c < "\x80" || /\p{Script=Latin}/u.test(c) ? "latin"
-    : /\p{Script=Cyrillic}/u.test(c) ? "cyrillic"
-      : /\p{Script_Extensions=Arabic}/u.test(c) ? "arabic" : "other";
+/** A character's script: letters by script (ASCII letters are Latin), and punctuation that belongs to one ("؟", "،")
+ * by its script extensions. Undefined for what every script shares (digits, spaces, "£", "—"). */
+function scriptOf(c: string): string | undefined {
+  if (/[A-Za-z]/.test(c) || /\p{Script=Latin}/u.test(c)) return "latin";
+  if (/\p{Script_Extensions=Cyrillic}/u.test(c)) return "cyrillic";
+  if (/\p{Script_Extensions=Arabic}/u.test(c)) return "arabic";
+  return /[\p{L}\p{M}]/u.test(c) ? "other" : undefined;
+}
 
-/** How much a decoding reads like text. Each word with letters beyond ASCII counts for its length when its letters
- * are of one script, cased like a word, and (for Latin) not mostly accented letters; else against. Mis-decoded text
- * mixes scripts ("seًor", "Cafй"), mixes case ("ÑëÀì"), or turns a whole word into accented Latin ("Ïðèâåò"). C1
- * controls count against. */
-function plausibility(text: string): number {
+/** How much a decoding reads like text, and how many scripts it uses.
+ * - Each word of two or more letters, some beyond ASCII, counts for its length when its letters are of one script,
+ *   cased like a word, and (for Latin) not mostly accented letters; else against. Mis-decoded text mixes scripts
+ *   ("seًor", "Cafй"), mixes case ("ÑëÀì"), or turns a whole word into accented Latin ("Ïðèâåò"). A one-letter word
+ *   can't show its script, so it earns nothing.
+ * - Every character beyond ASCII from outside the text's main script counts against: a lone "Ј" in English, "ہ" or
+ *   "؟" in French. C1 controls count against too. */
+function plausibility(text: string): { score: number; scripts: number } {
   let score = 0;
   for (const word of text.match(/[\p{L}\p{M}]+/gu) ?? []) {
-    if (/^[\x00-\x7f]+$/.test(word)) continue;
     const letters = [...word];
+    if (letters.length < 2 || /^[\x00-\x7f]+$/.test(word)) continue;
     const scripts = new Set(letters.map(scriptOf));
     const accented = letters.filter((c) => c >= "\x80" && scriptOf(c) === "latin").length;
-    const mixedCase = /\p{Ll}\p{Lu}/u.test(word);
-    const odd = scripts.size > 1 || scripts.has("other") || mixedCase || (scripts.has("latin") && letters.length >= 2 && accented * 2 > letters.length);
+    const odd = scripts.size > 1 || scripts.has("other") || /\p{Ll}\p{Lu}/u.test(word) || (scripts.has("latin") && accented * 2 > letters.length);
     score += odd ? -letters.length : letters.length;
   }
-  return score - 2 * (text.match(/[\u0080-\u009f]/g)?.length ?? 0);
+  const counts = new Map<string, number>();
+  for (const c of text) {
+    const script = scriptOf(c);
+    if (script) counts.set(script, (counts.get(script) ?? 0) + 1);
+  }
+  const main = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  for (const c of text) {
+    if (c >= "\x80" && scriptOf(c) !== undefined && scriptOf(c) !== main) score -= 1;
+    if (c >= "\x80" && c <= "\x9f") score -= 2;
+  }
+  return { score, scripts: counts.size };
 }
 
 /** windows-1252's 0x80–0x9F (the rest is Latin-1), as WHATWG maps them. Decoded by hand: Node's TextDecoder reads
@@ -98,12 +114,13 @@ export function decodeSubtitleBytes(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch { /* not UTF-8 */ }
-  let best: { text: string; score: number } | undefined;
+  let best: { text: string; score: number; scripts: number } | undefined;
   for (const encoding of LEGACY) {
     let text: string;
     try { text = encoding === "windows-1252" ? decode1252(bytes) : new TextDecoder(encoding, { fatal: true }).decode(bytes); } catch { continue; }
-    const score = plausibility(text);
-    if (!best || score > best.score) best = { text, score };
+    const { score, scripts } = plausibility(text);
+    // On a tie, fewer scripts win (Latin-only text reads as 1252), then native's order.
+    if (!best || score > best.score || (score === best.score && scripts < best.scripts)) best = { text, score, scripts };
   }
   if (best) return best.text;
   let latin1 = "";

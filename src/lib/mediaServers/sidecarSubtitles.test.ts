@@ -54,6 +54,26 @@ describe("subtitle text", () => {
       expect(decodeSubtitleBytes(encode(srt, "windows-1252"))).toBe(srt);
     }
   });
+  it("Western windows-1252 with symbols other encodings read as letters (£ € ½ À ¿)", () => {
+    const lines = [
+      "It costs £50, doesn’t it?", "That’s €5 — fine…", "I’ll give you ½ of it.", "À demain, déjà vu.", "¿Qué es esto? Es café.",
+      "Señor Muñoz está aquí.", "Schön, über Mädchen.", "30° à Paris", "“Quoted” and ‘single’ — done…",
+    ];
+    for (const line of lines) {
+      const srt = `${cue}${line}\n`;
+      expect(decodeSubtitleBytes(encode(srt, "windows-1252"))).toBe(srt);
+    }
+  });
+  it("a longer English SRT with one £, and a French one whose only telling letter is a standalone À", () => {
+    const english = "1\n00:00:01,000 --> 00:00:03,000\nWhere were you last night?\n\n"
+      + "2\n00:00:04,000 --> 00:00:06,000\nI told you, I was at the office.\n\n"
+      + "3\n00:00:07,000 --> 00:00:09,000\nAnd it cost me £200 to get home.\n";
+    expect(decodeSubtitleBytes(encode(english, "windows-1252"))).toBe(english);
+    const french = "1\n00:00:01,000 --> 00:00:03,000\nÀ demain, alors.\n\n"
+      + "2\n00:00:04,000 --> 00:00:06,000\nC'était très bien, déjà fini.\n\n"
+      + "3\n00:00:07,000 --> 00:00:09,000\nOù es-tu ? Il a été là.\n";
+    expect(decodeSubtitleBytes(encode(french, "windows-1252"))).toBe(french);
+  });
   it("UTF-8, with or without a BOM; empty", () => {
     const srt = `${cue}سلام ☃ Café\n`;
     const plain = new TextEncoder().encode(srt);
