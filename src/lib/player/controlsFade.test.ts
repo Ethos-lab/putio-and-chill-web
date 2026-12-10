@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mayFade, noHolds, pictureTap, type FadeHolds } from "./controlsFade";
+import { isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "./controlsFade";
 
 describe("controls fade", () => {
   it("fades with nothing holding them, paused or not", () => {
@@ -20,5 +20,15 @@ describe("a tap on the picture", () => {
     expect(pictureTap("touch", true)).toBe("hide");
     expect(pictureTap("touch", false)).toBe("show");
     expect(pictureTap("pen", false)).toBe("show");
+  });
+});
+
+describe("keyboard focus", () => {
+  it("follows :focus-visible", () => {
+    expect(isKeyboardFocus({ matches: (q) => q === ":focus-visible" })).toBe(true);
+    expect(isKeyboardFocus({ matches: () => false })).toBe(false);
+  });
+  it("counts as keyboard focus when the selector is unsupported", () => {
+    expect(isKeyboardFocus({ matches: () => { throw new Error("unsupported"); } })).toBe(true);
   });
 });

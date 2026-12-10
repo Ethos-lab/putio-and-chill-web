@@ -13,9 +13,15 @@ export interface FadeHolds {
   pointerOverControls: boolean;
 }
 
-export const noHolds: FadeHolds = {
-  menuOpen: false, goToTimeOpen: false, scrubbing: false, ended: false, error: false, focusInside: false, pointerOverControls: false,
-};
+export const noHolds: FadeHolds = Object.freeze({
+  menuOpen: false,
+  goToTimeOpen: false,
+  scrubbing: false,
+  ended: false,
+  error: false,
+  focusInside: false,
+  pointerOverControls: false,
+});
 
 /** Whether the controls may fade now: none of the holds. Paused is not a hold. */
 export const mayFade = (h: FadeHolds): boolean => !Object.values(h).some(Boolean);
@@ -26,4 +32,13 @@ export type PictureTap = "togglePlay" | "show" | "hide";
 export function pictureTap(pointerType: string, controlsVisible: boolean): PictureTap {
   if (pointerType === "touch" || pointerType === "pen") return controlsVisible ? "hide" : "show";
   return "togglePlay";
+}
+
+/** Whether a focused element counts as keyboard focus: a mouse click also focuses a button, and that shouldn't hold the controls. */
+export function isKeyboardFocus(el: { matches(selector: string): boolean }): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return true;
+  }
 }

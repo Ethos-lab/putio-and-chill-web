@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import Hls from "hls.js";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { defaultCaption, playPath, titlePath } from "../components/Cards";
@@ -15,7 +15,7 @@ import { SubtitleOverlay, useVideoFrame } from "../components/player/SubtitleOve
 import { audioLabels, bestAudioIndex } from "../components/player/subtitles";
 import { useSubtitles } from "../components/player/useSubtitles";
 import { clock } from "../lib/format";
-import { CONTROLS_FADE_MS, mayFade, noHolds, pictureTap, type FadeHolds } from "../lib/player/controlsFade";
+import { CONTROLS_FADE_MS, isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "../lib/player/controlsFade";
 import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
@@ -120,6 +120,11 @@ function PlayerScreen({ id }: { id: number }) {
   const chromeRef = useRef(chrome);
   chromeRef.current = chrome;
   const lastPointer = useRef("mouse");
+  // Hovering a bar with a mouse holds the controls up.
+  const holdPointer = {
+    onPointerEnter: (e: ReactPointerEvent<HTMLElement>) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); },
+    onPointerLeave: () => { holds.current.pointerOverControls = false; poke(); },
+  };
   const inControls = (el: EventTarget | null) => el instanceof Element && el.closest(".player-top, .player-bottom, .player-center") !== null;
 
   const next = nextEpisode(lib.entries, entry);
@@ -380,7 +385,6 @@ function PlayerScreen({ id }: { id: number }) {
     const onKey = (e: KeyboardEvent) => {
       if (goToTimeRef.current) return;
       if (e.key === "Tab" && !chromeRef.current) flushSync(() => setChrome(true));
-      poke();
       if (e.target instanceof HTMLInputElement && e.target.type !== "range") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (menuRef.current) {
@@ -402,7 +406,7 @@ function PlayerScreen({ id }: { id: number }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, skip, fullscreen, close, closeMenu, chooseSpeed, rate, poke]);
+  }, [toggle, skip, fullscreen, close, closeMenu, chooseSpeed, rate]);
 
   // Next Episode: shows when the credits start, counts down and plays (Settings → auto-play), hides on a seek back.
   const remaining = duration ? duration - time : 0;
@@ -414,9 +418,9 @@ function PlayerScreen({ id }: { id: number }) {
   return (
     <div className={chrome ? "player" : "player player-quiet"} ref={stage}
       onPointerMove={(e) => { if (e.pointerType === "mouse") poke(); }}
-      onPointerDown={(e) => { lastPointer.current = e.pointerType; }}
-      onKeyDown={poke}
-      onFocus={(e) => { if (inControls(e.target)) { holds.current.focusInside = true; poke(); } }}
+      onPointerDown={(e) => { lastPointer.current = e.pointerType; if (e.pointerType === "mouse") holds.current.focusInside = false; }}
+      onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey) poke(); }}
+      onFocus={(e) => { if (inControls(e.target) && isKeyboardFocus(e.target as Element)) { holds.current.focusInside = true; poke(); } }}
       onBlur={(e) => { holds.current.focusInside = inControls(e.relatedTarget); poke(); }}
       onClick={(e) => {
         if (e.target instanceof Element && e.target.closest(".dialog-backdrop")) return;
@@ -446,9 +450,7 @@ function PlayerScreen({ id }: { id: number }) {
 
       {!error && <SubtitleOverlay track={textTrack} style={settings.subtitleStyle} frame={frame} lift={lift} />}
 
-      <div className="player-top" ref={topBar}
-        onPointerEnter={(e) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); }}
-        onPointerLeave={() => { holds.current.pointerOverControls = false; poke(); }}>
+      <div className="player-top" ref={topBar} {...holdPointer}>
         <div className="player-title">
           <button type="button" className="icon-button icon-button-large" aria-label="Close (Esc)" onClick={close}><CloseIcon /></button>
           <div>
@@ -488,16 +490,12 @@ function PlayerScreen({ id }: { id: number }) {
       </div>
 
       {error ? (
-        <div className="player-center player-error" ref={centerBar}
-        onPointerEnter={(e) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); }}
-        onPointerLeave={() => { holds.current.pointerOverControls = false; poke(); }}>
+        <div className="player-center player-error" ref={centerBar} {...holdPointer}>
           <p>{error}</p>
           <button type="button" className="pill" onClick={close}>Close</button>
         </div>
       ) : (
-        <div className="player-center" ref={centerBar}
-          onPointerEnter={(e) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); }}
-        onPointerLeave={() => { holds.current.pointerOverControls = false; poke(); }}>
+        <div className="player-center" ref={centerBar} {...holdPointer}>
           <button type="button" className="round-button round-large" aria-label="Back 10 seconds (Left arrow)" onClick={() => skip(-10)}><Back10 size={26} /></button>
           <button type="button" className="round-button round-huge" aria-label={playing ? "Pause (Space)" : "Play (Space)"} onClick={toggle}>
             {playing ? <PauseIcon size={34} /> : <PlayIcon size={34} />}
@@ -518,15 +516,13 @@ function PlayerScreen({ id }: { id: number }) {
           onPlay={playNext} onWatchCredits={() => setCreditsDismissed(true)} />
       )}
 
-      <div className="player-bottom" ref={bottomBar}
-        onPointerEnter={(e) => { if (e.pointerType === "mouse") holds.current.pointerOverControls = true; poke(); }}
-        onPointerLeave={() => { holds.current.pointerOverControls = false; poke(); }}>
+      <div className="player-bottom" ref={bottomBar} {...holdPointer}>
         <div className="scrubber">
           <div className="scrubber-track" />
           <div className="scrubber-buffered" style={{ width: `${duration ? (buffered / duration) * 100 : 0}%` }} />
           <div className="scrubber-played" style={{ width: `${duration ? (time / duration) * 100 : 0}%` }} />
           <input type="range" aria-label="Position" min={0} max={duration || 0} step={1} value={time}
-            onPointerDown={() => setScrubbing(true)} onPointerUp={() => setScrubbing(false)} onBlur={() => setScrubbing(false)}
+            onPointerDown={() => setScrubbing(true)} onPointerUp={() => setScrubbing(false)} onPointerCancel={() => setScrubbing(false)} onBlur={() => setScrubbing(false)}
             onChange={(e) => { seekTo(Number(e.target.value)); setTime(Number(e.target.value)); }} />
         </div>
         <div className="player-times">
