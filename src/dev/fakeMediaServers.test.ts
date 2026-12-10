@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { indexedDBHandles } from "../lib/mediaServers/folders/access";
 import { JellyfinClient } from "../lib/mediaServers/jellyfin/client";
 import { PlexServerClient } from "../lib/mediaServers/plex/client";
 import { PlexTV } from "../lib/mediaServers/plex/plexTV";
@@ -172,29 +173,55 @@ describe("the fake folder", () => {
   });
 });
 
-describe("installFakeMediaServers", () => {
-  it("points the fake servers' streams at the dev server's media, and leaves other servers alone", async () => {
-    const g = globalThis as unknown as { window?: unknown };
-    const before = g.window;
-    g.window = { location: { origin: "http://localhost:5174" } };
-    try {
-      installFakeMediaServers({ hls: true, mp4: true });
-      const jf = (address: string) => new JellyfinClient({ address, deviceID: "d", token: "T", fetch });
-      expect(jf(`https://${FAKE_HOSTS.jellyfin}`).hlsURL("ep-2", "ep-2", "s")).toBe("http://localhost:5174/fake-media/bluey/index.m3u8");
-      expect(jf("https://jellyfin.example.com").hlsURL("ep-2", "ep-2", "s")).toMatch(/^https:\/\/jellyfin\.example\.com\/Videos\/ep-2\/master\.m3u8/);
-      const px = new PlexServerClient({ uri: `https://${FAKE_HOSTS.plexRelay}:8443`, token: "T", deviceID: "d", fetch });
-      expect(px.hlsURL({ key: "/library/metadata/704", session: "s", directStreamVideo: true, relay: true })).toBe("http://localhost:5174/fake-media/bluey/index.m3u8");
+const realHandles = { ...indexedDBHandles };
 
-      const dav = new WebDAVClient({ address: `https://${FAKE_HOSTS.webdav}`, username: "alex", password: "fake", fetch });
-      expect(dav.fileURL("/Movies/Sintel (2010)/Sintel (2010).mp4")).toBe("http://localhost:5174/fake-media/sample.mp4");
-      expect(dav.fileURL("/Movies/Sintel (2010)/Sintel (2010).en.srt")).toBe(`https://${FAKE_HOSTS.webdav}/Movies/Sintel%20%282010%29/Sintel%20%282010%29.en.srt`);
-      expect(new WebDAVClient({ address: "https://nas.example.com", fetch }).fileURL("/a.mp4")).toBe("https://nas.example.com/a.mp4");
-      // Same origin: no sign-in for the media-auth worker.
-      const fakeThis = { client: dav, ref: () => ({ path: "/Movies/Sintel (2010)/Sintel (2010).mp4" }) };
-      const stream = await WebDAVSource.prototype.stream.call(fakeThis as never, {} as never);
-      expect(stream).toEqual({ type: "file", url: "http://localhost:5174/fake-media/sample.mp4" });
-    } finally {
-      g.window = before;
-    }
+describe("installFakeMediaServers", () => {
+  // It patches the clients and the handle store for the page: each test gets them back as they were.
+  const g = globalThis as unknown as { window?: unknown };
+  let restore: () => void = () => {};
+  beforeEach(() => {
+    const saved = {
+      window: g.window,
+      jellyfinHLS: JellyfinClient.prototype.hlsURL,
+      plexHLS: PlexServerClient.prototype.hlsURL,
+      fileURL: WebDAVClient.prototype.fileURL,
+      stream: WebDAVSource.prototype.stream,
+      handles: { ...indexedDBHandles },
+    };
+    restore = () => {
+      g.window = saved.window;
+      JellyfinClient.prototype.hlsURL = saved.jellyfinHLS;
+      PlexServerClient.prototype.hlsURL = saved.plexHLS;
+      WebDAVClient.prototype.fileURL = saved.fileURL;
+      WebDAVSource.prototype.stream = saved.stream;
+      Object.assign(indexedDBHandles, saved.handles);
+    };
+    g.window = { location: { origin: "http://localhost:5174" } };
+  });
+  afterEach(() => restore());
+
+  it("points the fake servers' streams at the dev server's media, and leaves other servers alone", async () => {
+    installFakeMediaServers({ hls: true, mp4: true });
+    const jf = (address: string) => new JellyfinClient({ address, deviceID: "d", token: "T", fetch });
+    expect(jf(`https://${FAKE_HOSTS.jellyfin}`).hlsURL("ep-2", "ep-2", "s")).toBe("http://localhost:5174/fake-media/bluey/index.m3u8");
+    expect(jf("https://jellyfin.example.com").hlsURL("ep-2", "ep-2", "s")).toMatch(/^https:\/\/jellyfin\.example\.com\/Videos\/ep-2\/master\.m3u8/);
+    const px = new PlexServerClient({ uri: `https://${FAKE_HOSTS.plexRelay}:8443`, token: "T", deviceID: "d", fetch });
+    expect(px.hlsURL({ key: "/library/metadata/704", session: "s", directStreamVideo: true, relay: true })).toBe("http://localhost:5174/fake-media/bluey/index.m3u8");
+
+    const dav = new WebDAVClient({ address: `https://${FAKE_HOSTS.webdav}`, username: "alex", password: "fake", fetch });
+    expect(dav.fileURL("/Movies/Sintel (2010)/Sintel (2010).mp4")).toBe("http://localhost:5174/fake-media/sample.mp4");
+    expect(dav.fileURL("/Movies/Sintel (2010)/Sintel (2010).en.srt")).toBe(`https://${FAKE_HOSTS.webdav}/Movies/Sintel%20%282010%29/Sintel%20%282010%29.en.srt`);
+    expect(new WebDAVClient({ address: "https://nas.example.com", fetch }).fileURL("/a.mp4")).toBe("https://nas.example.com/a.mp4");
+    // Same origin: no sign-in for the media-auth worker.
+    const fakeThis = { client: dav, ref: () => ({ path: "/Movies/Sintel (2010)/Sintel (2010).mp4" }) };
+    const stream = await WebDAVSource.prototype.stream.call(fakeThis as never, {} as never);
+    expect(stream).toEqual({ type: "file", url: "http://localhost:5174/fake-media/sample.mp4" });
+  });
+
+  it("is undone after each test", () => {
+    expect(new JellyfinClient({ address: `https://${FAKE_HOSTS.jellyfin}`, deviceID: "d", token: "T", fetch }).hlsURL("ep-2", "ep-2", "s"))
+      .toMatch(/^https:\/\/jellyfin\.fake\.invalid\/Videos\/ep-2\/master\.m3u8/);
+    expect(new WebDAVClient({ address: `https://${FAKE_HOSTS.webdav}`, fetch }).fileURL("/a.mp4")).toBe(`https://${FAKE_HOSTS.webdav}/a.mp4`);
+    expect(indexedDBHandles.get).toBe(realHandles.get);
   });
 });

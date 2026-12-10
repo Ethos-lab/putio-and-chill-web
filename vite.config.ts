@@ -1,5 +1,6 @@
 import { createReadStream, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { pipeline } from "node:stream";
 import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import { allowsMethod, forwardHeaders, proxyTargets, resolveProxy, subtitleFilePath, subtitleFileResponse, type ProxyTarget } from "./src/api/sources/proxyTargets";
@@ -89,6 +90,12 @@ function proxyGuard(): Plugin {
   };
 }
 
+/** Streams the file to the response. A cancelled request (every seek cancels one) closes the file, and a read error
+ * ends the response instead of crashing the dev server. */
+function send(file: ReturnType<typeof createReadStream>, res: NodeJS.WritableStream): void {
+  pipeline(file, res, () => {});
+}
+
 /** A file, not a directory (a request for a folder answers 404 instead of crashing the stream). */
 function isFile(path: string): boolean {
   try { return statSync(path).isFile(); } catch { return false; }
@@ -118,12 +125,12 @@ function fakeMedia(): Plugin {
           res.setHeader("content-range", `bytes ${start}-${end}/${size}`);
           res.setHeader("content-length", String(end - start + 1));
           if (req.method === "HEAD") { res.end(); return; }
-          createReadStream(path, { start, end }).pipe(res);
+          send(createReadStream(path, { start, end }), res);
           return;
         }
         res.setHeader("content-length", String(size));
         if (req.method === "HEAD") { res.end(); return; }
-        createReadStream(path).pipe(res);
+        send(createReadStream(path), res);
       });
     },
   };

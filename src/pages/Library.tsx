@@ -9,6 +9,7 @@ import { FixMatchDialog } from "../components/FixMatch";
 import { retryMakingRoom } from "../components/MakeRoom";
 import { CloseIcon, FolderIcon, MoreIcon, PlayIcon, RefreshIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
+import { countEpisodes } from "../lib/episodeCount";
 import { bytes } from "../lib/format";
 import type { LibraryEntry } from "../lib/library";
 import { entriesRequest, type FixMatchRequest } from "../lib/matchOverrides";
@@ -119,11 +120,13 @@ export function Library() {
                 const item = { tmdbID: first.match.tmdbID, kind: "tv" as const, title: first.match.title };
                 // Every episode in put.io watched.
                 const allWatched = g.every((e) => lib.isWatched(e.id) && lib.resumeSeconds(e) < 30);
+                // Episodes, not files: copies of one episode count once.
+                const episodes = countEpisodes(g);
                 return (
                   <div key={`tv-${first.match.tmdbID}`} className="library-card">
                     <Link to={titlePath(item)} className="card">
-                      <Poster path={first.match.posterPath} title={first.match.title}><span className="count-badge">{g.length}</span>{allWatched && <WatchedChip />}</Poster>
-                      <span className="card-caption">{first.match.title} · {g.length} episode{g.length === 1 ? "" : "s"}</span>
+                      <Poster path={first.match.posterPath} title={first.match.title}><span className="count-badge">{episodes}</span>{allWatched && <WatchedChip />}</Poster>
+                      <span className="card-caption">{first.match.title} · {episodes} episode{episodes === 1 ? "" : "s"}</span>
                     </Link>
                     {more}
                   </div>
