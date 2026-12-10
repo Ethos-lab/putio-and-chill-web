@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MDBList } from "../api/mdblist";
-import { isAboutRips, listsFor, PAGE_CHARTS, ROW_CHARTS } from "./mdbLists";
+import { isAboutRips, listDetail, listsFor, PAGE_CHARTS, rankChange, ROW_CHARTS, rowLists } from "./mdbLists";
 
 describe("MDBList rules", () => {
   it("rows and pages show native's charts", () => {
@@ -24,5 +24,26 @@ describe("MDBList rules", () => {
     ];
     expect(listsFor("movie", lists).map((l) => l.id)).toEqual([1, 3]);
     expect(listsFor("tv", lists).map((l) => l.id)).toEqual([2, 3]);
+  });
+});
+
+describe("rows", () => {
+  it("shows a rank's movement, nothing when it stayed", () => {
+    expect(rankChange(5)).toEqual({ text: "▲5", label: "Up 5", tone: "up" });
+    expect(rankChange(-2)).toEqual({ text: "▼2", label: "Down 2", tone: "down" });
+    expect(rankChange(0)).toBeUndefined();
+    expect(rankChange(undefined)).toBeUndefined();
+  });
+
+  it("the Lists row: the first ten popular and the first ten curated, each once", () => {
+    const l = (id: number): MDBList => ({ id, name: `L${id}`, owner: "o", count: 3 });
+    const popular = Array.from({ length: 12 }, (_, i) => l(i + 1));
+    const curated = [l(1), l(50), l(51)];
+    expect(rowLists("movie", popular, curated).map((x) => x.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 50, 51]);
+  });
+
+  it("describes a list", () => {
+    expect(listDetail({ owner: "giladg2", count: 60 })).toBe("by giladg2 · 60 titles");
+    expect(listDetail({ owner: "", count: 1 })).toBe("1 title");
   });
 });

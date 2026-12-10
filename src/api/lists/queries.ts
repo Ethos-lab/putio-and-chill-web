@@ -14,11 +14,11 @@ const hour = 60 * 60_000;
 const day = 24 * hour;
 
 /** A query result kept in localStorage: shown at once, refetched when older than the query's staleTime. */
-function saved<T>(storageKey: string) {
+export function saved<T>(storageKey: string) {
   const entry = readJSON<{ at: number; data: T } | null>(storageKey, null);
   return entry ? { initialData: entry.data, initialDataUpdatedAt: entry.at } : {};
 }
-const save = <T,>(storageKey: string, data: T) => { writeJSON(storageKey, { at: Date.now(), data }); return data; };
+export const save = <T,>(storageKey: string, data: T) => { writeJSON(storageKey, { at: Date.now(), data }); return data; };
 
 // MARK: TMDB
 

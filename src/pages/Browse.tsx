@@ -3,6 +3,7 @@ import { curatedFor, curatedTitles, genres, tmdbListID } from "../api/lists/tmdb
 import type { MediaKind } from "../api/tmdb";
 import { EntryCard } from "../components/Cards";
 import { Hero } from "../components/Hero";
+import { MDBChartShelf, MDBListsShelf } from "../components/MDBRows";
 import { Shelf } from "../components/Shelf";
 import { useLibrary } from "../state/hooks";
 import { useKids } from "../state/kids";
@@ -32,11 +33,15 @@ export function Browse({ kind }: { kind: MediaKind }) {
         )}
         <TmdbShelf id={tmdbListID.newReleases(kind)} title={kind === "tv" ? "New Episodes This Week" : "New to Stream"} />
         <LatestShelf kind={kind} />
+        <MDBChartShelf chart="justwatch-streaming-charts" kind={kind} />
+        <MDBChartShelf chart="trending" kind={kind} />
         <ChartShelf kind={kind} />
+        <MDBChartShelf chart="anticipated" kind={kind} />
         <TmdbShelf id={tmdbListID.popular(kind)} title="Popular" />
         {curatedFor(kind).map((list) => <TmdbShelf key={list} id={tmdbListID.curated(kind, list)} title={curatedTitles[list]} />)}
         <TmdbShelf id={tmdbListID.topRated(kind)} title="Top Rated" />
         {genres[kind].map((g) => <TmdbShelf key={g.id} id={tmdbListID.genre(kind, g.id)} title={g.name} />)}
+        <MDBListsShelf kind={kind} />
       </div>
     </div>
   );

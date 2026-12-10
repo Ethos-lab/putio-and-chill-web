@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "./Icons";
 
 /** A titled horizontal row that pages with ‹ › arrows at its edges (a mouse wheel can't scroll sideways). */
-export function Shelf({ title, seeAll, children }: { title: string; seeAll?: string; children: ReactNode }) {
+export function Shelf({ title, seeAll, seeAllLabel, children }: { title: string; seeAll?: string; seeAllLabel?: string; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ back: false, forward: false });
 
@@ -29,7 +29,7 @@ export function Shelf({ title, seeAll, children }: { title: string; seeAll?: str
     <section className="shelf">
       <div className="shelf-head">
         <h2>{title}</h2>
-        {seeAll && <Link to={seeAll} className="see-all">See all</Link>}
+        {seeAll && <Link to={seeAll} className="see-all" aria-label={seeAllLabel}>See all</Link>}
       </div>
       <div className="shelf-body">
         <div className="shelf-row" ref={row}>{children}</div>
