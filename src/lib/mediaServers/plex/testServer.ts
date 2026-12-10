@@ -1,5 +1,5 @@
-/** A Plex Media Server in memory, for tests (and, in Task 18, the dev fake mode). Test-only: nothing shipped imports
- * it. It holds a "Movies" section (Inside Out, tmdb://150540, and a home video) and a "TV Shows" section (Bluey
+/** A Plex Media Server and plex.tv in memory, for tests and the dev fake mode (src/dev/fakeMediaServers.ts). Nothing
+ * shipped imports them. It holds a "Movies" section (Inside Out, tmdb://150540, and a home video) and a "TV Shows" section (Bluey
  * S01E04, show tmdb://82728, with intro and credits markers). `/identity` answers without a token; everything else
  * answers 401 unless the `X-Plex-Token` header carries the server's token. */
 
@@ -50,10 +50,21 @@ const MARKERS: Record<string, unknown[]> = {
 const SRT = "1\n00:00:01,000 --> 00:00:03,000\nHello from Plex\n";
 const VTT = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHola desde Plex\n";
 
-export function fakePlex(o: { token?: string; serverID?: string; down?: string[]; failing?: (path: string) => number | undefined } = {}) {
+export function fakePlex(o: {
+  token?: string; serverID?: string; down?: string[]; failing?: (path: string) => number | undefined;
+  /** In place of the default markers, by ratingKey. */
+  markers?: Record<string, unknown[]>;
+  /** Resume points in place of the defaults, in ms, by ratingKey. */
+  viewOffsets?: Record<string, number>;
+} = {}) {
+  const markers = o.markers ?? MARKERS;
   const token = o.token ?? "T";
   const serverID = o.serverID ?? "m1";
   const items = library();
+  for (const [key, ms] of Object.entries(o.viewOffsets ?? {})) {
+    const item = items.find((i) => i.ratingKey === key);
+    if (item) item.viewOffset = ms;
+  }
   const requests: FakePlexRequest[] = [];
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
   const shown = (i: Item) => {
@@ -94,7 +105,7 @@ export function fakePlex(o: { token?: string; serverID?: string; down?: string[]
       const full: Record<string, unknown> = structuredClone(shown(item));
       const media = (full.Media as { Part: Record<string, unknown>[] }[] | undefined)?.[0];
       if (media && STREAMS[item.ratingKey]) media.Part[0]!.Stream = STREAMS[item.ratingKey];
-      if (url.searchParams.get("includeMarkers") === "1" && MARKERS[item.ratingKey]) full.Marker = MARKERS[item.ratingKey];
+      if (url.searchParams.get("includeMarkers") === "1" && markers[item.ratingKey]) full.Marker = markers[item.ratingKey];
       return json({ MediaContainer: { size: 1, Metadata: [full] } });
     }
     if (path === "/:/timeline") {
@@ -119,4 +130,40 @@ export function fakePlex(o: { token?: string; serverID?: string; down?: string[]
     return json({}, 404);
   };
   return { fetch, requests };
+}
+
+export interface FakePlexTVServer { name: string; serverID: string; token: string; connections: { uri: string; local: boolean; relay: boolean }[] }
+
+/** plex.tv's PIN sign-in, account and resources (https://plex.tv/api/v2). A PIN's code is `code`; it is claimed
+ * `claimAfterMs` (by `now`) after it was made, and then carries `accountToken`. `user` and `resources` answer 401
+ * without that token in `X-Plex-Token`. */
+export function fakePlexTV(o: { username: string; accountToken: string; servers: FakePlexTVServer[]; code?: string; claimAfterMs?: number; now?: () => number }) {
+  const now = o.now ?? (() => Date.now());
+  const pins = new Map<number, number>();
+  let nextPin = 1;
+  const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const req = new Request(input as string, init);
+    const path = new URL(req.url).pathname.replace(/^\/api\/v2/, "");
+    if (path === "/pins" && req.method === "POST") {
+      const id = nextPin++;
+      pins.set(id, now());
+      return json({ id, code: o.code ?? "FAKE", authToken: null }, 201);
+    }
+    const pin = /^\/pins\/(\d+)$/.exec(path);
+    if (pin) {
+      const made = pins.get(Number(pin[1]));
+      if (made === undefined) return json({}, 404);
+      return json({ id: Number(pin[1]), code: o.code ?? "FAKE", authToken: now() >= made + (o.claimAfterMs ?? 0) ? o.accountToken : null });
+    }
+    if (req.headers.get("x-plex-token") !== o.accountToken) return json({}, 401);
+    if (path === "/user") return json({ uuid: `uuid-${o.username}`, username: o.username });
+    if (path === "/resources") {
+      return json(o.servers.map((s) => ({ name: s.name, clientIdentifier: s.serverID, provides: "server", accessToken: s.token, connections: s.connections })));
+    }
+    return json({}, 404);
+  };
+  /** How many PINs were asked for. */
+  return { fetch, pinsMade: () => nextPin - 1 };
 }

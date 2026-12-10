@@ -4,16 +4,21 @@
  *
  * Seed: the account "alex-fake"; profiles Alex (main, popcorn), Sam (film, with the fake IMDb) and Mia (Kids, 8 years old, paw print);
  * the Kids PIN 1234, made with the app's own PBKDF2 code; two movies and one episode in Movies and TV Series.
- * Sam has a fake IMDb (ratings, check-ins, watchlist); MDBList answers made-up charts and lists to the fake key. */
+ * Sam has a fake IMDb (ratings, check-ins, watchlist); MDBList answers made-up charts and lists to the fake key.
+ * Media servers (Jellyfin, Plex and plex.tv, WebDAV) and a folder picker are faked in fakeMediaServers.ts; their
+ * requests come through here. A search-sources.json with two made-up sources is added once, so Get shows and the Get
+ * gate can be closed by turning both off in Settings. */
 import { PutioClient, type PutioAccount, type PutioFile } from "../api/putio";
 import { makePin } from "../lib/kids/kidsPin";
 import { defaultPersonalSettings, encodeProfile, newProfile, type Profile } from "../lib/profiles/profileFile";
 import { fromBase64, toBase64 } from "../lib/profiles/profileJSON";
 import { PROFILES_FOLDER } from "../lib/profiles/profilesFolder";
 import { mkvWithChapters } from "../lib/player/chapters/sampleFiles";
+import { SOURCES_FILE_NAME } from "../api/sources/recipes/sourcesFile";
 import { loadSettings, updateSettings } from "../lib/settings";
 import { keys } from "../lib/storage";
 import { FAKE_IMDB_LINK, FAKE_MDBLIST_KEY, handleDiscovery, ownsDiscovery } from "./fakeDiscovery";
+import { handleMediaServer, installFakeMediaServers, ownsMediaServer } from "./fakeMediaServers";
 
 /** Found in this module only: a production build must not contain it (see docs/DEVELOPMENT.md). */
 export const FAKE_PUTIO_MARKER = "fake-putio-dev-only-7c41e9";
@@ -33,6 +38,16 @@ export const FAKE_PROFILE_IDS = {
 /** Where the fake's download links point. `.invalid` never resolves, so nothing leaves the browser. */
 const DOWNLOAD_HOST = "fake-putio.invalid";
 const STATE_KEY = "pc.fakePutio.v1";
+/** Set once the fake search sources were added, so a file deleted afterwards stays deleted. */
+const SOURCES_ADDED_KEY = "pc.fakePutio.sourcesAdded.v1";
+/** Two made-up search sources at `.invalid` hosts. They're never read: the fake answers the source proxy with 503. */
+export const FAKE_SEARCH_SOURCES = JSON.stringify({
+  version: 1,
+  sources: ["A", "B"].map((x) => ({
+    id: `fake-${x.toLowerCase()}`, name: `Fake Source ${x}`, type: "json",
+    request: { url: `https://source-${x.toLowerCase()}.fake.invalid/search?q={query}` }, fields: { name: "title" },
+  })),
+}, null, 2);
 /** A code shown by sign-in counts as entered at put.io/link after this long. */
 const CODE_ENTERED_AFTER_MS = 6_000;
 
@@ -123,6 +138,8 @@ export class FakePutio {
     if (url.hostname === DOWNLOAD_HOST || url.hostname === "put.io" || url.hostname.endsWith(".put.io")) return true;
     // IMDb (through the app's proxy) and MDBList: fake answers, so no real account or key is used.
     if (ownsDiscovery(url, origin)) return true;
+    // Jellyfin, Plex, plex.tv and WebDAV: the fake servers.
+    if (ownsMediaServer(url)) return true;
     // The dev source proxy would send the fake token on to api.put.io.
     return origin !== undefined && url.origin === origin && url.pathname.startsWith("/proxy/source/");
   }
@@ -130,6 +147,7 @@ export class FakePutio {
   /** put.io's answer to the request. */
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (ownsMediaServer(url)) return handleMediaServer(request, Date.now);
     if (url.hostname === "api.mdblist.com" || url.pathname === "/proxy/imdb/") return handleDiscovery(request);
     if (url.hostname === DOWNLOAD_HOST) return this.download(url, request);
     if (url.pathname.startsWith("/proxy/source/")) return failure(503, "Search sources aren't read with the fake put.io.");
@@ -264,6 +282,12 @@ export class FakePutio {
     return new Response(data as Uint8Array<ArrayBuffer>, { headers: { ...headers, "content-length": String(data.byteLength) } });
   }
 
+  /** search-sources.json in the top folder, unless one is there already. */
+  addSearchSources(now: number): void {
+    if (this.children(0).some((f) => f.name.toLowerCase() === SOURCES_FILE_NAME)) return;
+    this.add({ name: SOURCES_FILE_NAME, file_type: "TEXT", content_type: "application/json", parent_id: 0 }, now, new TextEncoder().encode(FAKE_SEARCH_SOURCES));
+  }
+
   /** Whether the file is Bluey's first episode (any copy): the one that has chapters, subtitles and a test stream. */
   isBlueyEpisode(id: number): boolean {
     return this.files.get(id)?.name.startsWith("Bluey.S01E01") === true;
@@ -384,8 +408,16 @@ export async function installFakePutio(): Promise<void> {
   PutioClient.prototype.hlsURL = function (fileID: number) {
     return hasMedia && fake.isBlueyEpisode(fileID) ? "/fake-media/bluey/index.m3u8" : `https://${DOWNLOAD_HOST}/hls/${fileID}.m3u8`;
   };
+  // Media servers: their streams play the same test media; the sample video is for WebDAV and the fake folder.
+  const hasSample = await fetch("/fake-media/sample.mp4", { method: "HEAD" }).then((r) => r.ok && (r.headers.get("content-type") ?? "").includes("mp4"), () => false);
+  installFakeMediaServers({ hls: hasMedia, mp4: hasSample });
+  // Get needs search sources: two made-up ones, once (turn both off in Settings to close the Get gate).
+  if (!localStorage.getItem(SOURCES_ADDED_KEY)) {
+    fake.addSearchSources(Date.now());
+    localStorage.setItem(SOURCES_ADDED_KEY, "1");
+  }
   // MDBList's rows need a key: the fake one, which only the fake MDBList accepts.
   if (!loadSettings().mdblistKey) updateSettings({ mdblistKey: FAKE_MDBLIST_KEY });
   if (stored === null) localStorage.setItem(keys.putioToken, FAKE_PUTIO_TOKEN);
-  console.info(`[${FAKE_PUTIO_MARKER}] Fake put.io: nothing reaches api.put.io. Profiles Alex, Sam and Mia (Kids); the Kids PIN is ${FAKE_PIN}. Bluey plays a test stream when "npm run fake:media" has been run. Sam has a fake IMDb; MDBList's rows use made-up charts.`);
+  console.info(`[${FAKE_PUTIO_MARKER}] Fake put.io: nothing reaches api.put.io. Profiles Alex, Sam and Mia (Kids); the Kids PIN is ${FAKE_PIN}. Bluey plays a test stream when "npm run fake:media" has been run. Sam has a fake IMDb; MDBList's rows use made-up charts. Fake Jellyfin (Quick Connect approves after 6 s; alex / fake), Plex (code FAKE), WebDAV at dav.fake.invalid (alex / fake) and a Home Videos folder. Two fake search sources (Settings → Search Sources). fakeMediaServers.reports() lists the servers' playback reports.`);
 }

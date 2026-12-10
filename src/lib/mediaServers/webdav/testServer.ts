@@ -1,7 +1,7 @@
-/** A WebDAV server in memory, for tests (and, in Task 18, the dev fake mode). Test-only: nothing shipped imports it.
- * It answers PROPFIND per folder the way rclone does (the folder itself first, percent-encoded absolute hrefs), and
- * GET for files (a subtitle's text, or a video's bytes with Range). With a username, every request without the right
- * `Authorization: Basic` header gets 401. */
+/** A WebDAV server in memory, for tests and the dev fake mode (src/dev/fakeMediaServers.ts). Nothing shipped imports
+ * it. It answers PROPFIND per folder the way rclone does (the folder itself first, percent-encoded absolute hrefs),
+ * GET for files (a subtitle's text, or a video's bytes with Range), and a CORS preflight (`OPTIONS`) as a server set
+ * up for the app would. With a username, every other request without the right `Authorization: Basic` header gets 401. */
 
 export interface FakeWebDAVRequest { method: string; path: string; url: string; authorization: string | null; range: string | null }
 
@@ -19,6 +19,13 @@ export const DAV_FILES = [
 
 export const DAV_SRT = "1\n00:00:01,000 --> 00:00:03,000\nHello\n";
 const MODIFIED = "Thu, 29 Oct 2026 21:13:06 GMT";
+
+/** What docs/FEATURES.md asks a WebDAV server to answer a preflight with. */
+export const DAV_CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, PROPFIND, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Depth, Content-Type, Range",
+};
 
 const basic = (user: string, password: string) => `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(`${user}:${password}`)))}`;
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
@@ -70,6 +77,8 @@ export function fakeWebDAV(o: {
     try { path = decodeURIComponent(url.pathname); } catch { path = url.pathname; }
     const authorization = req.headers.get("authorization");
     requests.push({ method: req.method, path, url: req.url, authorization, range: req.headers.get("range") });
+    // A preflight carries no sign-in.
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: DAV_CORS });
     if (expected && authorization !== expected) return new Response("", { status: 401, headers: { "www-authenticate": 'Basic realm="dav"' } });
     if (!path.startsWith(`${mount}/`)) return new Response("", { status: 404 });
     path = path.slice(mount.length);

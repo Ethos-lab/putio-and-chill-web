@@ -1,5 +1,6 @@
-/** A Jellyfin server in memory, for tests (and, in Task 18, the dev fake mode). Test-only: nothing shipped imports it.
- * Requests that need a sign-in answer 401 unless the `Authorization` header carries `Token="<token>"`. */
+/** A Jellyfin server in memory, for tests and the dev fake mode (src/dev/fakeMediaServers.ts). Nothing shipped imports
+ * it. Requests that need a sign-in answer 401 unless the `Authorization` header carries `Token="<token>"`. With
+ * `quickConnectAfterMs`, a Quick Connect code counts as approved that long (by `now`) after it was asked for. */
 
 export interface FakeJellyfinRequest { method: string; path: string; url: string; query: URLSearchParams; body?: unknown }
 
@@ -43,13 +44,30 @@ const SEGMENTS: Record<string, { Type: string; StartTicks: number; EndTicks: num
 
 const VTT = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello\n";
 
-export function fakeJellyfin(o: { token?: string; name?: string; serverID?: string; password?: string } = {}) {
+export function fakeJellyfin(o: {
+  token?: string; name?: string; serverID?: string; password?: string;
+  /** Checked by the password sign-in when given (any name passes otherwise). */
+  username?: string;
+  now?: () => number;
+  /** How long after Initiate the code counts as approved (0, the default: at once). */
+  quickConnectAfterMs?: number;
+  /** Resume points in place of the defaults, in ticks, by item id. */
+  positionTicks?: Record<string, number>;
+} = {}) {
   const token = o.token ?? "T";
   const serverID = o.serverID ?? "s1";
+  const now = o.now ?? (() => Date.now());
   const items = library();
+  for (const [id, ticks] of Object.entries(o.positionTicks ?? {})) {
+    const item = items.find((i) => i.Id === id);
+    if (item?.UserData) item.UserData.PlaybackPositionTicks = ticks;
+  }
   const requests: FakeJellyfinRequest[] = [];
   const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
-  const auth = { AccessToken: token, User: { Id: "u1", Name: "alex", ServerId: serverID }, ServerId: serverID };
+  const auth = { AccessToken: token, User: { Id: "u1", Name: o.username ?? "alex", ServerId: serverID }, ServerId: serverID };
+  let quickConnectStarted: number | undefined;
+  const approved = (secret: unknown) => secret === "quick-secret"
+    && (!o.quickConnectAfterMs || (quickConnectStarted !== undefined && now() >= quickConnectStarted + o.quickConnectAfterMs));
   const shown = (i: (typeof items)[number]) => {
     const { parent: _parent, ...rest } = i;
     return rest;
@@ -66,10 +84,14 @@ export function fakeJellyfin(o: { token?: string; name?: string; serverID?: stri
 
     if (path === "/System/Info/Public") return json({ ServerName: o.name ?? "Home", Id: serverID, Version: "10.10.3" });
     if (path === "/QuickConnect/Enabled") return json(true);
-    if (path === "/QuickConnect/Initiate") return json({ Secret: "quick-secret", Code: "123456" });
-    if (path === "/QuickConnect/Connect") return json({ Authenticated: url.searchParams.get("secret") === "quick-secret" });
-    if (path === "/Users/AuthenticateWithQuickConnect") return (body as { Secret?: string })?.Secret === "quick-secret" ? json(auth) : json({}, 401);
-    if (path === "/Users/AuthenticateByName") return (body as { Pw?: string })?.Pw === (o.password ?? "pw") ? json(auth) : json({}, 401);
+    if (path === "/QuickConnect/Initiate") { quickConnectStarted = now(); return json({ Secret: "quick-secret", Code: "123456" }); }
+    if (path === "/QuickConnect/Connect") return json({ Authenticated: approved(url.searchParams.get("secret")) });
+    if (path === "/Users/AuthenticateWithQuickConnect") return approved((body as { Secret?: string })?.Secret) ? json(auth) : json({}, 401);
+    if (path === "/Users/AuthenticateByName") {
+      const b = body as { Username?: string; Pw?: string } | undefined;
+      const nameOK = o.username === undefined || b?.Username === o.username;
+      return nameOK && b?.Pw === (o.password ?? "pw") ? json(auth) : json({}, 401);
+    }
 
     if (!(req.headers.get("authorization") ?? "").includes(`Token="${token}"`)) return json({}, 401);
 

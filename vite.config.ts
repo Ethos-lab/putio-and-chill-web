@@ -94,9 +94,11 @@ function isFile(path: string): boolean {
   try { return statSync(path).isFile(); } catch { return false; }
 }
 
-/** Serves .fake-media/ at /fake-media/ for the fake put.io's test stream (dev only, VITE_FAKE_PUTIO=1). */
+/** Serves .fake-media/ at /fake-media/ for fake mode's test streams (dev only, VITE_FAKE_PUTIO=1): the HLS test
+ * pattern, and sample.mp4 with byte ranges so the player can seek in it. */
 function fakeMedia(): Plugin {
   const root = resolve(".fake-media");
+  const types: Record<string, string> = { m3u8: "application/vnd.apple.mpegurl", mp4: "video/mp4", ts: "video/mp2t" };
   return {
     name: "fake-media",
     apply: "serve",
@@ -104,7 +106,23 @@ function fakeMedia(): Plugin {
       server.middlewares.use("/fake-media", (req, res) => {
         const path = resolve(root, `.${decodeURIComponent((req.url ?? "/").split("?")[0]!)}`);
         if (!path.startsWith(root + sep) || !isFile(path)) { res.statusCode = 404; res.end(); return; }
-        res.setHeader("content-type", path.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t");
+        res.setHeader("content-type", types[path.slice(path.lastIndexOf(".") + 1)] ?? "application/octet-stream");
+        res.setHeader("accept-ranges", "bytes");
+        const size = statSync(path).size;
+        const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+        if (range && (range[1] || range[2])) {
+          const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+          const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+          if (start > end || start >= size) { res.statusCode = 416; res.setHeader("content-range", `bytes */${size}`); res.end(); return; }
+          res.statusCode = 206;
+          res.setHeader("content-range", `bytes ${start}-${end}/${size}`);
+          res.setHeader("content-length", String(end - start + 1));
+          if (req.method === "HEAD") { res.end(); return; }
+          createReadStream(path, { start, end }).pipe(res);
+          return;
+        }
+        res.setHeader("content-length", String(size));
+        if (req.method === "HEAD") { res.end(); return; }
         createReadStream(path).pipe(res);
       });
     },

@@ -5,6 +5,8 @@ import { encodeProfile, kidsAge } from "../lib/profiles/profileFile";
 import { ProfileStore } from "../lib/profiles/profileStore";
 import { mkvChapters } from "../lib/player/chapters/mkv";
 import { rangeReader } from "../lib/player/chapters/rangeReader";
+import { decodeSourcesFile } from "../api/sources/recipes/sourcesFile";
+import { lookupSourcesFile } from "../lib/sourcesFileLookup";
 import { FAKE_IMDB_LINK } from "./fakeDiscovery";
 import { FAKE_ACCOUNT, FAKE_PIN, FAKE_PROFILE_IDS, FAKE_PUTIO_TOKEN, FakePutio, seedProfiles } from "./fakePutio";
 
@@ -138,6 +140,26 @@ describe("FakePutio", () => {
     const vtt = await (await get(bluey.id, "subtitles/en-mkv?format=webvtt")).text();
     expect(vtt.startsWith("WEBVTT")).toBe(true);
     expect(vtt).toContain("[en-mkv]");
+  });
+
+  it("adds two made-up search sources once, read as the app reads them", async () => {
+    fake.addSearchSources(now);
+    fake.addSearchSources(now);
+    const found = await lookupSourcesFile(FAKE_PUTIO_TOKEN);
+    const file = decodeSourcesFile(found!.text);
+    expect(file.problems).toEqual([]);
+    expect(file.sources.map((s) => s.name)).toEqual(["Fake Source A", "Fake Source B"]);
+    const top = await new PutioClient(FAKE_PUTIO_TOKEN).list(0);
+    expect(top.files.filter((f) => f.name === "search-sources.json")).toHaveLength(1);
+  });
+
+  it("sends the media servers' requests to the fake servers, never the network", async () => {
+    for (const href of ["https://plex.tv/api/v2/pins", "https://jellyfin.fake.invalid/", "https://dav.fake.invalid/", "https://relay.fake-plex.invalid:8443/"]) {
+      expect(FakePutio.owns(new URL(href))).toBe(true);
+    }
+    expect(FakePutio.owns(new URL("https://jellyfin.example.com/"))).toBe(false);
+    const info = await (await fetch("https://jellyfin.fake.invalid/System/Info/Public")).json();
+    expect(info.ServerName).toBe("Fake Jellyfin");
   });
 });
 
