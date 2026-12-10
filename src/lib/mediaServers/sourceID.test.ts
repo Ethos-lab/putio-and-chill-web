@@ -7,6 +7,8 @@ const VECTORS: [string, bigint, number][] = [
   ["px:machine-1:501", -5227074416886181674n, -2552282430120206],
   ["dav:dav-1:/Movies/Sintel (2010)/Sintel (2010).mp4", -4068614987255442703n, -1986628411745822],
   ["dir:folder-1:Shows/Flash Gordon/Season 01/E01.mkv", -6531913534254766772n, -3189410905397836],
+  // A native id in the safe-integer range (about 1 in 1000): still shifted.
+  ["jf:server-1:item-436", -852466026382952n, -416243176945],
 ];
 
 describe("source ids", () => {

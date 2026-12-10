@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   asSaved, clearedPin, decodeProfile, defaultPersonalSettings, encodeProfile, hasKidsPin, iconNamed, isClearedPin, isKidsProfile,
   kidsAge, kidsAgeOf, mergeProfiles, newestPin, newProfile, PROFILE_ICONS, PROFILE_MAX_BYTES, PROFILE_VERSION, ProfileFileError,
   sameContent, type Profile,
 } from "./profileFile";
 import { fileDate } from "./profileJSON";
+import { resetSourceKeys } from "../mediaServers/sourceKeys";
+import { sourceEntryID } from "../mediaServers/sourceID";
 import { memoryLocalStorage } from "../testStorage";
 
 const files = import.meta.glob<string>("./fixtures/*.json", { query: "?raw", import: "default", eager: true });
@@ -16,6 +18,12 @@ const fixture = (name: string): string => {
 const t0 = 1_800_000_000_000;
 const raw = (name: string) => JSON.parse(fixture(name)) as Record<string, any>;
 const decodeObject = (o: unknown) => decodeProfile(JSON.stringify(o));
+
+// Every test starts with empty storage and no media-server ids learned.
+beforeEach(() => {
+  memoryLocalStorage();
+  resetSourceKeys();
+});
 
 describe("native files", () => {
   for (const name of ["main-defaults.json", "sara.json", "kid.json", "main-pin.json", "main-pin-cleared.json", "sara-seen-show.json"]) {
@@ -64,11 +72,9 @@ describe("native files", () => {
     expect(PROFILE_ICONS).toHaveLength(12);
   });
   it("main-media-servers.json reads and writes back byte for byte", () => {
-    memoryLocalStorage();
     expect(encodeProfile(decodeProfile(fixture("main-media-servers.json")))).toBe(fixture("main-media-servers.json"));
   });
   it("native's media-server ids read as web ids", () => {
-    memoryLocalStorage();
     const p = decodeProfile(fixture("main-media-servers.json"));
     expect(Object.keys(p.watch.positions).sort()).toEqual(["-1832461007999074", "-2552282430120206", "100"]);
     expect(p.watch.positions["-1832461007999074"]?.seconds).toBe(615);
@@ -78,10 +84,52 @@ describe("native files", () => {
     expect(p.watch.log.map((e) => e.fileID)).toEqual([-1832461007999074, -2552282430120206]);
   });
   it("a web id the browser never learned is written as itself", () => {
-    memoryLocalStorage();
+    // Reads back as a native id (−42 >> 11 = −1). Only a fallback: every web id is learned when its entry is made
+    // (sourceEntryID) or read from a file.
     const p = decodeProfile(fixture("main-defaults.json"));
     p.watch.hiddenCards["-42"] = 1;
     expect(encodeProfile(p)).toContain('"hiddenCards":{"-42":1}');
+  });
+  // jf:server-1:item-436: native −852466026382952 (inside the safe-integer range), web −416243176945.
+  const safeRangeFile = () => fixture("main-media-servers.json").replaceAll("-5227074416886181674", "-852466026382952");
+  it("a native id in the safe range reads as its web id", () => {
+    const p = decodeProfile(safeRangeFile());
+    expect(Object.keys(p.watch.positions).sort()).toEqual(["-1832461007999074", "-416243176945", "100"]);
+    expect(p.watch.positions["-416243176945"]?.finishedAt).toBe(Date.parse("2027-01-16T21:00:00.000Z"));
+    expect(p.watch.log.map((e) => e.fileID)).toEqual([-1832461007999074, -416243176945]);
+  });
+  it("a native id in the safe range writes back byte for byte", () => {
+    expect(encodeProfile(decodeProfile(safeRangeFile()))).toBe(safeRangeFile());
+  });
+  it("the web's own state for a safe-range id survives a save", async () => {
+    const { id, fileKey } = await sourceEntryID("jf:server-1:item-436");
+    expect([id, fileKey]).toEqual([-416243176945, "-852466026382952"]);
+    const p = decodeProfile(fixture("main-defaults.json"));
+    p.watch.positions[String(id)] = { seconds: 42, at: t0, source: "device", pending: false };
+    p.watch.hiddenCards[String(id)] = 7;
+    p.subtitleChoices[String(id)] = { subtitleFileID: 0, language: "fr", release: "", offset: 0, isOff: false };
+    p.watch.log.push({ fileID: id, seconds: 42, at: t0 });
+    const text = encodeProfile(p);
+    expect(text).toContain('"hiddenCards":{"-852466026382952":7}');
+    expect(text).toContain('"fileID":-852466026382952');
+    const saved = asSaved(p);
+    expect(saved.watch.positions[String(id)]?.seconds).toBe(42);
+    expect(saved.watch.hiddenCards[String(id)]).toBe(7);
+    expect(saved.subtitleChoices[String(id)]?.language).toBe("fr");
+    expect(saved.watch.log.map((e) => e.fileID)).toEqual([id]);
+    expect(encodeProfile(saved)).toBe(text);
+  });
+  it("a big number in a field kept as read is still a number after a copy", () => {
+    const text = fixture("main-defaults.json")
+      .replace('"createdAt"', '"futureThing":{"n":12345678901234567890},"createdAt"')
+      .replace('"settingsAt"', '"seen":{"tv:1":{"x":12345678901234567891}},"settingsAt"')
+      .replace('"askForRating"', '"futureSetting":-9223372036854775807,"askForRating"');
+    const copy = structuredClone(decodeProfile(text));
+    const out = encodeProfile(copy);
+    expect(out).toContain('"futureThing":{"n":12345678901234567000}');
+    expect(out).toContain('"seen":{"tv:1":{"x":12345678901234567000}}');
+    expect(out).toContain('"futureSetting":-9223372036854776000');
+    expect(out).not.toContain("digits");
   });
 });
 

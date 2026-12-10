@@ -88,7 +88,8 @@ function optInt(o: Obj, k: string): number | undefined { const raw = field(o, k)
 /** A file id: put.io's as they are, native's media-server ids as the app's web ids. */
 function fileID(o: Obj, k: string): number {
   const v = field(o, k);
-  const id = isInt(v) && Number.isSafeInteger(v) ? v : v instanceof BigID ? sourceKeys.idOf(v.digits) : undefined;
+  // A negative id is native's media-server id even inside the safe range: it reads as `native >> 11` too.
+  const id = isInt(v) && Number.isSafeInteger(v) ? (v >= 0 ? v : sourceKeys.idOf(String(v))) : v instanceof BigID ? sourceKeys.idOf(v.digits) : undefined;
   return id !== undefined ? id : fail(`${k} isn't a file id.`);
 }
 function bool(o: Obj, k: string): boolean { const v = field(o, k); return typeof v === "boolean" ? v : fail(`${k} isn't true or false.`); }
@@ -219,9 +220,22 @@ function readSubtitleLanguages(list: string[] | undefined, first: string | undef
   return first === undefined ? [] : [first, ...cleaned.filter((l) => l !== first)];
 }
 
+/** A value kept as read, with every BigID in it as the nearest number (as JSON.parse read it before): kept values go
+ * through structuredClone, which would make a BigID a plain object. */
+function keptValue(v: unknown): unknown {
+  if (v instanceof BigID) return Number(v.digits);
+  if (Array.isArray(v)) return v.map(keptValue);
+  if (isObj(v)) {
+    const out: Obj = {};
+    for (const [k, x] of Object.entries(v)) setOwn(out, k, keptValue(x));
+    return out;
+  }
+  return v;
+}
+
 function unknownFields(o: Obj, known: string[]): Record<string, unknown> | undefined {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(o)) if (!known.includes(k)) setOwn(out, k, v);
+  for (const [k, v] of Object.entries(o)) if (!known.includes(k)) setOwn(out, k, keptValue(v));
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -273,7 +287,7 @@ function readSettings(v: unknown): PersonalSettings {
 function unreadEntries(raw: unknown, read: Record<string, unknown>): Record<string, unknown> | undefined {
   if (!isObj(raw)) return undefined;
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(raw)) if (!has(read, k)) setOwn(out, k, v);
+  for (const [k, v] of Object.entries(raw)) if (!has(read, k)) setOwn(out, k, keptValue(v));
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -339,8 +353,8 @@ export function decodeProfile(text: string): Profile {
   const unreadRatings = unreadEntries(o.ratings, ratings);
   if (unreadRatings) profile.unreadRatings = unreadRatings;
   // A `kids` or `kidsPin` that is there but unreadable is kept as it was (and a Kids profile aged 0 meanwhile).
-  if (!isMain && !kids && o.kids !== undefined && o.kids !== null) profile.unreadKids = o.kids;
-  if (isMain && !kidsPin && o.kidsPin !== undefined && o.kidsPin !== null) profile.unreadKidsPin = o.kidsPin;
+  if (!isMain && !kids && o.kids !== undefined && o.kids !== null) profile.unreadKids = keptValue(o.kids);
+  if (isMain && !kidsPin && o.kidsPin !== undefined && o.kidsPin !== null) profile.unreadKidsPin = keptValue(o.kidsPin);
   return profile;
 }
 
