@@ -30,6 +30,13 @@ export function titleLine(title: string, season?: number, episode?: number, epis
   return [title, `S${season} E${episode}`, episodeName || undefined].filter(Boolean).join(" · ");
 }
 
+/** The position and length at a close: the element's own while it still has a length, else the last ones seen (the
+ * stream is torn down before the close effects run, leaving no length and position 0). */
+export function playedNow(el: { duration: number; currentTime: number } | null | undefined, last: { position: number; duration: number }): { position: number; duration: number } {
+  if (el && Number.isFinite(el.duration) && el.duration > 0) return { position: el.currentTime, duration: el.duration };
+  return last;
+}
+
 /** An IMDb id (`tt` and digits) that is safe to put into a link. */
 export const validIMDbID = (id: string | undefined): id is string => id !== undefined && /^tt\d+$/.test(id);
 

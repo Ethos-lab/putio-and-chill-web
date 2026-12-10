@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOLD_MAX_MS, heldFor, onClose, reachedWatchedThisPlay, shouldAskToRate, titleLine, validIMDbID } from "./ratingAsk";
+import { HOLD_MAX_MS, heldFor, onClose, reachedWatchedThisPlay, shouldAskToRate, titleLine, validIMDbID, playedNow } from "./ratingAsk";
 
 const base = { sawWatched: false, duration: 3600, startedAt: 0, watchedBefore: false };
 
@@ -59,5 +59,20 @@ describe("the IMDb id", () => {
     expect(validIMDbID("tt0944947")).toBe(true);
     for (const bad of ["", "tt", "nm123", "tt12x", "tt1/../x", "https://x", " tt1"]) expect(validIMDbID(bad)).toBe(false);
     expect(validIMDbID(undefined)).toBe(false);
+  });
+});
+
+describe("what the close reads", () => {
+  it("a live element is read as it is", () => {
+    expect(playedNow({ duration: 420, currentTime: 100 }, { position: 50, duration: 420 })).toEqual({ position: 100, duration: 420 });
+  });
+  it("a torn-down element (no length, position 0) falls back to the last known", () => {
+    for (const el of [{ duration: Number.NaN, currentTime: 0 }, { duration: 0, currentTime: 0 }, null]) {
+      expect(playedNow(el, { position: 380, duration: 420 })).toEqual({ position: 380, duration: 420 });
+    }
+  });
+  it("a rewatch closed past the point asks even when the element is gone", () => {
+    const { position, duration } = playedNow({ duration: Number.NaN, currentTime: 0 }, { position: 380, duration: 420 });
+    expect(reachedWatchedThisPlay({ sawWatched: false, position, duration, creditsStart: undefined, startedAt: 0, watchedBefore: true })).toBe(true);
   });
 });

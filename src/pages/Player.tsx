@@ -25,7 +25,7 @@ import { CreditsTracker } from "../lib/player/creditsTracker";
 import { browserIntroCache } from "../lib/player/introCache";
 import { IntroTracker } from "../lib/player/introTracker";
 import { markChaptersKnown, nextIntroUI, SKIPPED_NOTICE_MS, theIntroLookup, type IntroUI } from "../lib/player/introUI";
-import { reachedWatchedThisPlay, titleLine } from "../lib/player/ratingAsk";
+import { playedNow, reachedWatchedThisPlay, titleLine } from "../lib/player/ratingAsk";
 import { startLanded } from "../lib/player/startGate";
 import { titleKey } from "../lib/profiles/titleMarks";
 import { matchRef } from "../lib/kids/kidsAccess";
@@ -108,6 +108,11 @@ function PlayerScreen({ id }: { id: number }) {
   const watchedBefore = useRef(lib.isWatched(id));
   const nextStarting = useRef(false);
   const openedAt = useRef(Date.now());
+  /** The last position and length seen while the video was live (the cleanups run after the stream is torn down). */
+  const lastSeen = useRef({ position: 0, duration: 0 });
+  const noteSeen = useCallback((el: HTMLVideoElement) => {
+    if (Number.isFinite(el.duration) && el.duration > 0) lastSeen.current = { position: el.currentTime, duration: el.duration };
+  }, []);
   /** The account this player opened in: after a sign-out it saves nothing (lib/signOut.ts). */
   const epoch = useRef(accountEpoch());
   const [playing, setPlaying] = useState(false);
@@ -171,6 +176,8 @@ function PlayerScreen({ id }: { id: number }) {
   activeIDRef.current = activeID;
   const queryClient = useQueryClient();
   useEffect(() => { cancelPlayerClose(id); }, [id]);
+  // Another file (Next Episode): what was seen belongs to the last one.
+  useEffect(() => { lastSeen.current = { position: 0, duration: 0 }; }, [id]);
 
   // Where the credits start: the video's chapters, this show's learned timing, else an estimate.
   const [credits] = useState(() => new CreditsTracker());
@@ -298,15 +305,18 @@ function PlayerScreen({ id }: { id: number }) {
 
   // Saving the position to put.io (and how long the video is, for the watched bars).
   const save = useCallback((force = false, el: HTMLVideoElement | null = video.current) => {
-    if (finished.current || epoch.current !== accountEpoch() || !el || !el.duration || !Number.isFinite(el.duration)) return;
-    const position = Math.floor(el.currentTime);
+    if (finished.current || epoch.current !== accountEpoch()) return;
+    const now = playedNow(el, lastSeen.current);
+    const length = now.duration;
+    if (!length) return;
+    const position = Math.floor(now.position);
     if (!force && Math.abs(position - lastSaved.current) < SAVE_EVERY) return;
     lastSaved.current = position;
     // The play goes into the person's watch log (other devices see it), then the position is kept and sent.
-    const watchedNow = reachedWatched(position, el.duration, watchedPointRef.current);
+    const watchedNow = reachedWatched(position, length, watchedPointRef.current);
     if (watchedNow) sawWatched.current = true;
-    lib.notePlay(id, position, el.duration, watchedNow);
-    void positionSync.save(putio, id, position, el.duration, watchedPointRef.current);
+    lib.notePlay(id, position, length, watchedNow);
+    void positionSync.save(putio, id, position, length, watchedPointRef.current);
   }, [id, putio, lib]);
 
   // Watched: the end was reached, or the next episode was played (by the button or the countdown).
@@ -322,9 +332,10 @@ function PlayerScreen({ id }: { id: number }) {
   // What this play teaches about where the show's credits start (once per play: Next Episode, or the close).
   const learn = useCallback((el: HTMLVideoElement | null, pressedNext: boolean) => {
     const match = entryRef.current?.match;
-    if (epoch.current !== accountEpoch() || !match || !el || !Number.isFinite(el.duration) || el.currentTime <= 0) return;
-    const sample = credits.learn({ position: el.currentTime, duration: el.duration, chapters: marksRef.current, playStartedAt: playStartedAt.current, pressedNext });
-    if (sample !== undefined) recordCreditsSample(match.tmdbID, sample, el.duration);
+    const seen = playedNow(el, lastSeen.current);
+    if (epoch.current !== accountEpoch() || !match || !seen.duration || seen.position <= 0) return;
+    const sample = credits.learn({ position: seen.position, duration: seen.duration, chapters: marksRef.current, playStartedAt: playStartedAt.current, pressedNext });
+    if (sample !== undefined) recordCreditsSample(match.tmdbID, sample, seen.duration);
   }, [credits]);
 
   useEffect(() => {
@@ -342,9 +353,9 @@ function PlayerScreen({ id }: { id: number }) {
     return () => {
       const m = entryRef.current?.match;
       const key = m ? titleKey(m) : undefined;
-      const duration = el?.duration ?? 0;
-      const reached = Boolean(el) && reachedWatchedThisPlay({
-        sawWatched: sawWatched.current, position: el!.currentTime, duration: Number.isFinite(duration) ? duration : 0,
+      const { position, duration } = playedNow(el, lastSeen.current);
+      const reached = reachedWatchedThisPlay({
+        sawWatched: sawWatched.current, position, duration,
         creditsStart: watchedPointRef.current, startedAt: playStartedAt.current, watchedBefore: watchedBefore.current,
       });
       const name = m?.kind === "tv" ? queryClient.getQueryData<Episode[]>(["season", m.tmdbID, m.season])?.find((e) => e.number === m.episode)?.name : undefined;
@@ -578,8 +589,8 @@ function PlayerScreen({ id }: { id: number }) {
         playsInline
         onPlay={() => { setPlaying(true); setEnded(false); poke(); }}
         onPause={() => { setPlaying(false); poke(); save(true); }}
-        onTimeUpdate={(e) => { setTime(e.currentTarget.currentTime); save(); tickIntro(e.currentTarget); }}
-        onDurationChange={(e) => setDuration(e.currentTarget.duration)}
+        onTimeUpdate={(e) => { noteSeen(e.currentTarget); setTime(e.currentTarget.currentTime); save(); tickIntro(e.currentTarget); }}
+        onDurationChange={(e) => { noteSeen(e.currentTarget); setDuration(e.currentTarget.duration); }}
         onProgress={(e) => { const b = e.currentTarget.buffered; if (b.length) setBuffered(b.end(b.length - 1)); }}
         onRateChange={(e) => setRate(e.currentTarget.playbackRate)}
         onSeeking={(e) => { if (e.currentTarget.duration - e.currentTarget.currentTime > 1.5) setEnded(false); }}
