@@ -1,4 +1,13 @@
 /** Small typed wrappers over localStorage. Reads never throw (private windows, full storage). */
+
+/** Set when another tab changed who the browser is (lib/otherTabs.ts): this tab writes nothing more before it loads
+ * again, so its stale person in memory never lands over the other tab's. */
+let frozen = false;
+
+/** Stops (or with false allows again) every write from this tab. */
+export function freezeStorage(on = true): void {
+  frozen = on;
+}
 export function readJSON<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -9,6 +18,7 @@ export function readJSON<T>(key: string, fallback: T): T {
 }
 
 export function writeJSON(key: string, value: unknown): void {
+  if (frozen) return;
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -26,6 +36,7 @@ export function readString(key: string): string | null {
 
 /** False when the browser refused it (storage full or blocked). */
 export function writeString(key: string, value: string | null): boolean {
+  if (frozen) return false;
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);

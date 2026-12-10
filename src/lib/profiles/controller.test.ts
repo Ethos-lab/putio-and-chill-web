@@ -754,6 +754,69 @@ describe("saving and reading", () => {
   });
 });
 
+describe("another tab of this browser", () => {
+  /** Tab A (this controller) holds main; tab B picks Sara: the shared applied record and person are Sara's now. */
+  async function switchedInAnotherTab() {
+    const s = setup();
+    const main = profile("Amir", { isMain: true, icon: "popcorn" });
+    const sara = profile("Sara");
+    s.putio.put(main);
+    s.putio.put(sara);
+    s.kv.write(activeProfileKey(ACCOUNT), main.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
+    await s.controller.start();
+    expect(s.controller.activeProfile()?.id).toBe(main.id);
+    s.putio.uploads = [];
+    // Tab B: Sara applied, and her state in the shared storage (the person this tab reads).
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: sara.id, isMain: false, isKids: false }));
+    s.clock.now += MIN;
+    s.person.follows = false;
+    s.person.play(9, 1200, s.clock.now);
+    s.person.save(1, "Dune", s.clock.now);
+    return { ...s, main, sara };
+  }
+
+  it("this tab captures nothing into its profile and saves nothing: Sara's state never goes into main", async () => {
+    const { controller, putio } = await switchedInAnotherTab();
+    await controller.saveIfChanged();
+    await controller.refresh({ force: true });
+    expect(putio.uploads).toEqual([]);
+    expect(putio.named("Amir")?.watch.positions["9"]).toBeUndefined();
+    expect(titlesOf(putio.named("Amir"))).toEqual([]);
+  });
+
+  it("a read of put.io doesn't write main's changes over the person either", async () => {
+    const { controller, putio, person, main } = await switchedInAnotherTab();
+    const changed = { ...putio.named("Amir")!, myList: [{ title: { tmdbID: 2, kind: "movie" as const, title: "Alien" }, at: t0 + 2 * MIN, removed: false }], updatedAt: t0 + 2 * MIN };
+    putio.put(changed);
+    const writes = person.writes.length;
+    await controller.refresh({ force: true });
+    expect(person.writes).toHaveLength(writes);
+    expect(savedTitles(person.state.myList).map((t) => t.title)).toEqual(["Dune"]);
+    expect(main.id).toBe(changed.id);
+  });
+
+  it("signed out in another tab: the person here isn't captured (the record is gone)", async () => {
+    const { controller, putio, kv } = await switchedInAnotherTab();
+    kv.write(APPLIED_KEY, null);
+    await controller.saveIfChanged();
+    expect(putio.uploads).toEqual([]);
+  });
+
+  it("the same profile still applied: saves go on as before", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true, icon: "popcorn" });
+    s.putio.put(main);
+    s.kv.write(activeProfileKey(ACCOUNT), main.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
+    await s.controller.start();
+    s.clock.now += MIN;
+    s.person.save(949, "Heat", s.clock.now);
+    await s.controller.saveIfChanged();
+    expect(titlesOf(s.putio.named("Amir"))).toEqual(["Heat"]);
+  });
+});
+
 describe("Kids", () => {
   it("deleting the last Kids profile clears the PIN, dated now; the active one → main", async () => {
     const s = setup();

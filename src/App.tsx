@@ -52,7 +52,11 @@ function Routed() {
   // Who's watching? takes the app's place until a profile is picked in this browser; then the page asked for shows
   // (not /profiles again).
   if (needsPicker) {
-    const done = () => { if (location.pathname === "/profiles") navigate("/", { replace: true }); };
+    const done = () => {
+      if (location.pathname === "/profiles") navigate("/", { replace: true });
+      // Anywhere else (Settings behind the PIN included), what a PIN opened before the pick closes again.
+      else controller?.relockKids();
+    };
     return <Suspense fallback={<div className="page" />}><WhoIsWatching onDone={done} /></Suspense>;
   }
   return (

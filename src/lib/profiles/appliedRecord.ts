@@ -17,6 +17,7 @@ export function readApplied(kv: KeyValue = browserKeyValue): AppliedRecord | und
   }
 }
 
-export function writeApplied(record: AppliedRecord | undefined, kv: KeyValue = browserKeyValue): void {
-  kv.write(APPLIED_KEY, record ? JSON.stringify(record) : null);
+/** False when the browser couldn't keep it (storage full or blocked). */
+export function writeApplied(record: AppliedRecord | undefined, kv: KeyValue = browserKeyValue): boolean {
+  return kv.write(APPLIED_KEY, record ? JSON.stringify(record) : null);
 }

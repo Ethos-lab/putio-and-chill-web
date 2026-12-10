@@ -117,6 +117,9 @@ export class ProfileController {
   private appliedID?: string;
   private appliedIsMain = true;
   private appliedIsKids = false;
+  /** The applied record was written as this tab holds it (false: the browser's storage refused it, so it can't tell
+   * whether another tab changed it). */
+  private recordStored = true;
   /** The copy last saved (or applied): a capture equal to it isn't uploaded. */
   private lastSaved?: Profile;
   private lastSaveAt?: number;
@@ -278,7 +281,7 @@ export class ProfileController {
     } else if (this.appliedID !== undefined && this.find(this.appliedID)) {
       // What changed here since its last save (the tab may have closed first) goes into its profile.
       const local = this.find(this.appliedID)!;
-      const captured = this.captureInto(local, this.deps.person.read(), now);
+      const captured = this.heldElsewhere() ? undefined : this.captureInto(local, this.deps.person.read(), now);
       if (captured && !sameContent(captured, local)) {
         this.profiles.keep(captured);
         await this.saveProfile(captured, now);
@@ -572,7 +575,17 @@ export class ProfileController {
   private recordApplied(): void {
     const record: AppliedRecord | undefined = this.acct === undefined || this.appliedID === undefined ? undefined
       : { account: this.acct, id: this.appliedID, isMain: this.appliedIsMain, isKids: this.appliedIsKids };
-    writeApplied(record, this.kv);
+    this.recordStored = writeApplied(record, this.kv);
+  }
+
+  /** Another tab of this browser applied another profile, or signed out (the record shared through localStorage
+   * isn't this tab's any more): the person this tab reads is someone else's, so nothing is captured from it or
+   * written over it. That tab reloads this one (lib/otherTabs.ts); this is the backstop meanwhile. */
+  private heldElsewhere(): boolean {
+    if (!this.recordStored) return false;
+    const stored = readApplied(this.kv);
+    if (this.appliedID === undefined) return stored !== undefined;
+    return stored === undefined || stored.id !== this.appliedID || stored.account !== this.acct;
   }
 
   // MARK: - Main's unsent positions
@@ -624,7 +637,7 @@ export class ProfileController {
    * upload (undefined: nothing new). */
   private keepActiveIfChanged(now: number): Profile | undefined {
     const id = this.appliedID;
-    if (id === undefined || this.unclaimed || this.disposed) return undefined;
+    if (id === undefined || this.unclaimed || this.disposed || this.heldElsewhere()) return undefined;
     const local = this.find(id);
     if (!local) return undefined;
     const captured = this.captureInto(local, this.deps.person.read(), now);
@@ -684,7 +697,7 @@ export class ProfileController {
     const id = this.appliedID;
     const before = id === undefined ? undefined : this.find(id);
     const applyGeneration = this.applyGeneration;
-    if (!(await this.profiles.refresh(now)) || generation !== this.generation) return;
+    if (!(await this.profiles.refresh(now)) || generation !== this.generation || this.heldElsewhere()) return;
     this.followDemotedMain(now);
     this.fallBackFromDeleted(now);
     if (applyGeneration !== this.applyGeneration || id === undefined || this.appliedID !== id || !before) return;
@@ -736,7 +749,7 @@ export class ProfileController {
   /** The profile the browser holds was deleted on another device: main takes over, applied without remembering, so
    * Who's watching? asks. Never while a video plays (its plays would become main's): a later check does it. */
   private fallBackFromDeleted(now: number): void {
-    if (!this.started || this.applying > 0 || this.deps.isPlaying()) return;
+    if (!this.started || this.applying > 0 || this.deps.isPlaying() || this.heldElsewhere()) return;
     const id = this.appliedID;
     if (id === undefined || !this.isGone(id)) return;
     const main = this.mainProfile();
@@ -746,7 +759,7 @@ export class ProfileController {
   /** The main profile the browser holds lost to another device's made at the same time: it's an ordinary profile now
    * (put.io's watch state is main's), and Who's watching? decides again. */
   private followDemotedMain(now: number): void {
-    if (!this.appliedIsMain || this.applying > 0 || this.deps.isPlaying() || this.appliedID === undefined) return;
+    if (!this.appliedIsMain || this.applying > 0 || this.deps.isPlaying() || this.appliedID === undefined || this.heldElsewhere()) return;
     const profile = this.find(this.appliedID);
     if (!profile || profile.isMain) return;
     this.picked = false;

@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { watchOtherTabs } from "../lib/otherTabs";
 import { readApplied } from "../lib/profiles/appliedRecord";
 import type { ProfileController, ProfilesView } from "../lib/profiles/controller";
 import { waitingView } from "../lib/profiles/waitingView";
@@ -18,7 +19,8 @@ const noSubscription = () => () => {};
 
 /** The profile controller for the signed-in put.io (its code loaded on demand): started at once; a save check every
  * 30 s; a save when the tab is hidden or closed; a read of put.io when it comes back (at most once a minute). Signing
- * out runs its `leave` first (lib/signOut.ts). */
+ * out runs its `leave` first (lib/signOut.ts). Another tab changing the profile or the sign-in reloads this one
+ * (lib/otherTabs.ts). */
 export function ProfilesProvider({ children }: { children: ReactNode }) {
   const { putio } = useSession();
   const [controller, setController] = useState<ProfileController>();
@@ -27,6 +29,11 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
   // While the profile code loads, a Kids profile applied last fails closed (age 0), and the player waits
   // (`playerMayOpen`).
   const waiting = useMemo(() => waitingView({ putio, failedFor, appliedKids: Boolean(putio && readApplied()?.isKids) }), [putio, failedFor]);
+  const live = useRef<ProfileController>();
+
+  // Another tab applied another profile, or signed out or in: what this tab holds in memory is someone else's. It
+  // writes nothing more, its controller stops (no capture or save), and it loads again as the browser is now.
+  useEffect(() => watchOtherTabs({ stop: () => live.current?.dispose() }), []);
 
   useEffect(() => {
     if (!putio) return;
@@ -37,6 +44,7 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       const c = browserController(putio);
       made = c;
+      live.current = c;
       setController(c);
       void c.start();
       stops.push(setLeaveAccount((force) => c.leave({ force })));
@@ -64,6 +72,7 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       for (const stop of stops) stop();
       if (made) {
+        if (live.current === made) live.current = undefined;
         made.dispose();
         const gone = made;
         setController((current) => (current === gone ? undefined : current));
