@@ -1,4 +1,4 @@
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
@@ -89,6 +89,11 @@ function proxyGuard(): Plugin {
   };
 }
 
+/** A file, not a directory (a request for a folder answers 404 instead of crashing the stream). */
+function isFile(path: string): boolean {
+  try { return statSync(path).isFile(); } catch { return false; }
+}
+
 /** Serves .fake-media/ at /fake-media/ for the fake put.io's test stream (dev only, VITE_FAKE_PUTIO=1). */
 function fakeMedia(): Plugin {
   const root = resolve(".fake-media");
@@ -98,7 +103,7 @@ function fakeMedia(): Plugin {
     configureServer(server) {
       server.middlewares.use("/fake-media", (req, res) => {
         const path = resolve(root, `.${decodeURIComponent((req.url ?? "/").split("?")[0]!)}`);
-        if (!path.startsWith(root + sep) || !existsSync(path)) { res.statusCode = 404; res.end(); return; }
+        if (!path.startsWith(root + sep) || !isFile(path)) { res.statusCode = 404; res.end(); return; }
         res.setHeader("content-type", path.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t");
         createReadStream(path).pipe(res);
       });

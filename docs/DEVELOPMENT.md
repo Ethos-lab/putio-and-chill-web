@@ -111,7 +111,7 @@ still the real one (it is only read).
 - **Synthetic chapters**: Bluey's original file answers Range requests with a small header made on demand: Intro
   0:20–0:50, Part 1, Part 2 and Credits from 6:20 (to 7:00). Skip Intro, the credits start and the watched point
   all find these without asking anyone.
-- **Fake subtitle tracks**: Bluey lists five: English and French inside the file, English SDH from OpenSubtitles,
+- **Fake subtitle tracks**: Bluey lists five: English and French inside the file, English SDH found by put.io,
   German from a folder and an untitled track. Each answers a cue that names its key, so you can tell which is on.
 - **Other fake videos fail on purpose**: *Heat* and *Inside Out* have no stream, so the player shows its error.
 - **TheIntroDB** is still asked for real (read-only and public) when an episode has no intro chapter. Bluey has one,
