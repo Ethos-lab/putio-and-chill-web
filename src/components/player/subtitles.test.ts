@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { PutioSubtitle } from "../../api/putio";
 import { creditsLength, nextUpCardState } from "./nextUp";
 import {
-  allChoices, audioLabels, bestAudioIndex, bestTrack, cachedSubtitle, cacheSubtitle, decodeCueText, groupTracks, normalizeLanguage,
+  allChoices, audioLabels, bestAudioIndex, bestTrack, bestTrackFor, searchInOrder, spokenStep, stepTitle, subtitleGroups, TIMING_STEPS, timingLabel, cachedSubtitle, cacheSubtitle, decodeCueText, groupTracks, normalizeLanguage,
   parseSubtitles, parseTime, replaceChoices, savedChoice, saveChoice, srtToVtt, toWebVTT, trackTags,
 } from "./subtitles";
 
@@ -157,5 +157,48 @@ describe("every pick at once (profiles)", () => {
     expect(savedChoice(9)).toEqual({ source: "opensubtitles", fileID: 5, label: "Heat.srt", language: "fr", offset: 1.5 });
     replaceChoices({});
     expect(allChoices()).toEqual({});
+  });
+});
+
+const t = (key: string, language_code?: string, source?: string, name?: string, language?: string): PutioSubtitle => ({ key, language_code, source, name, language } as PutioSubtitle);
+
+describe("several languages", () => {
+  it("picks a track in the first language that has any", () => {
+    const tracks = [t("de1", "de", "mkv"), t("en1", "en", "opensubtitles")];
+    expect(bestTrackFor(tracks, ["fr", "en", "de"])?.key).toBe("en1");
+    expect(bestTrackFor(tracks, ["fr"])).toBeUndefined();
+    expect(bestTrackFor(tracks, [])).toBeUndefined();
+  });
+});
+
+describe("groups by language", () => {
+  it("preferred first in order, the rest by name, Other last; origins named", () => {
+    const groups = subtitleGroups([t("a", "de", "mkv"), t("b", "en", "mkv"), t("c", "fr"), t("d", "en"), t("e")], ["fr", "en"]);
+    expect(groups.map((g) => g.name)).toEqual(["French", "English", "German", "Other"]);
+    expect(groups[1].rows.map((r) => r.origin)).toEqual(["In the File", "put.io"]);
+  });
+});
+
+describe("timing", () => {
+  it("labels and steps", () => {
+    expect(timingLabel(0)).toBe("In sync");
+    expect(timingLabel(0.04)).toBe("In sync");
+    expect(timingLabel(0.5)).toBe("+0.5 s");
+    expect(timingLabel(-10)).toBe("−10.0 s");
+    expect(TIMING_STEPS.map(stepTitle)).toEqual(["−5 s", "−1 s", "−0.5 s", "+0.5 s", "+1 s", "+5 s"]);
+    expect(spokenStep(-1)).toBe("Show subtitles 1 second earlier");
+    expect(spokenStep(0.5)).toBe("Show subtitles 0.5 seconds later");
+  });
+});
+
+describe("OpenSubtitles in order", () => {
+  it("stops at the first language with results", async () => {
+    const asked: string[] = [];
+    const found = await searchInOrder(["fr", "en", "de"], async (l) => { asked.push(l); return l === "en" ? [1, 2] : []; });
+    expect(found).toEqual({ language: "en", results: [1, 2] });
+    expect(asked).toEqual(["fr", "en"]);
+  });
+  it("none anywhere", async () => {
+    expect(await searchInOrder([], async () => [1])).toEqual({ results: [] });
   });
 });

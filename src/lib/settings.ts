@@ -113,6 +113,21 @@ export function pickSubtitleLanguage(list: readonly string[], code: string | nul
   return code === null ? [] : [code, ...list.filter((l) => l !== code)];
 }
 
+/** Trimmed, no empties, each once. */
+export function cleanLanguages(list: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return list.map((l) => l.trim()).filter((l) => l !== "" && !seen.has(l) && (seen.add(l), true));
+}
+
+/** `list` with the entry at `index` moved by `offset`; unchanged past either end. */
+export function moveLanguage(list: readonly string[], index: number, offset: number): string[] {
+  const target = index + offset;
+  if (index < 0 || index >= list.length || target < 0 || target >= list.length) return [...list];
+  const out = [...list];
+  [out[index], out[target]] = [out[target], out[index]];
+  return out;
+}
+
 /** `subtitleLanguage` as the list's first entry. */
 const withFirstLanguage = (s: AppSettings): AppSettings => ({ ...s, subtitleLanguage: s.subtitleLanguages[0] ?? null });
 

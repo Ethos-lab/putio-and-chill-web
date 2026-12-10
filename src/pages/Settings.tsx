@@ -65,7 +65,7 @@ function Hub() {
       <AccountCard />
       <Group>
         <NavRow page="playback" icon={glyphs.play} color="#3b82f6" label="Playback" value={s.autoPlayNextEpisode ? "Auto-play on" : "Auto-play off"} />
-        <NavRow page="subtitles" icon={glyphs.captions} color="#f97316" label="Subtitles" value={languageName(s.subtitleLanguage) ?? "Off"} />
+        <NavRow page="subtitles" icon={glyphs.captions} color="#f97316" label="Subtitles" value={subtitleLanguagesValue(s.subtitleLanguages)} />
         <NavRow page="imdb" icon={glyphs.bookmark} color="#f5c518" label="IMDb" value={s.imdbWatchlist ? "Connected" : "Not connected"} />
       </Group>
       {profiles.length > 0 && (
@@ -90,6 +90,12 @@ function Hub() {
 }
 
 /** The hub's line for Search Sources: how many are on, or that there are none. */
+function subtitleLanguagesValue(list: readonly string[]): string {
+  if (list.length === 0) return "Off";
+  const first = languageName(list[0]) ?? list[0];
+  return list.length === 1 ? first : `${first} + ${list.length - 1} more`;
+}
+
 function sourcesValue(status: SourcesStatus, isOn: (id: string) => boolean): string | undefined {
   if (status.state === "loaded") return status.file.sources.length ? `${status.file.sources.filter((r) => isOn(r.id)).length} on` : "None";
   if (status.state === "none") return "None";

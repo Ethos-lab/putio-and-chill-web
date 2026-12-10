@@ -5,7 +5,7 @@ import { parseIMDbRef } from "../../api/lists/imdb";
 import { lastSourceError } from "../../api/sources";
 import { hasTMDB } from "../../api/tmdb";
 import { lineUnder, NO_FILE_TEXT, problemText, sourcesSummary } from "../../lib/searchSourcesView";
-import { isSourceOn, languages, pickSubtitleLanguage, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
+import { isSourceOn, cleanLanguages, languageName, languages, moveLanguage, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
 import { reloadSourcesFile, useSearchSources } from "../../lib/sourcesFile";
 import { defaultMoviesPath, defaultTVPath, displayPath } from "../../lib/smartGet";
 import { useProfiles } from "../../state/profiles";
@@ -37,13 +37,34 @@ export function PlaybackPage() {
   );
 }
 
+function SubtitleLanguagesGroup() {
+  const s = useSettings();
+  const list = s.subtitleLanguages;
+  const set = (next: string[]) => updateSettings((c) => ({ ...c, subtitleLanguages: cleanLanguages(next) }));
+  const addable = languages.filter((l) => !list.includes(l.code));
+  return (
+    <Group title="Subtitle Languages" footer="Subtitles turn on in the first of these that a video has. Use the arrows to change the order.">
+      {list.length === 0 && <Row label="Off" />}
+      {list.map((code, i) => (
+        <Row key={code} label={languageName(code) ?? code}>
+          <span className="language-order" role="group" aria-label={languageName(code) ?? code}>
+            <button type="button" className="pill pill-small" aria-label="Move up" disabled={i === 0} onClick={() => set(moveLanguage(list, i, -1))}>↑</button>
+            <button type="button" className="pill pill-small" aria-label="Move down" disabled={i === list.length - 1} onClick={() => set(moveLanguage(list, i, 1))}>↓</button>
+            <button type="button" className="pill pill-small" onClick={() => set(list.filter((c) => c !== code))}>Remove</button>
+          </span>
+        </Row>
+      ))}
+      <SelectRow<string | null> label="Add Language" value={null} options={[{ value: null, label: "Choose…" }, ...addable.map((l) => ({ value: l.code, label: l.name }))]}
+        onChange={(code) => { if (code) set([...list, code]); }} />
+    </Group>
+  );
+}
+
 export function SubtitlesPage() {
   const s = useSettings();
   return (
     <>
-      <Group footer="Subtitles turn on in this language when put.io (or OpenSubtitles) has them. The subtitles button in the player lists every track.">
-        <SelectRow label="Language" value={s.subtitleLanguage} options={languageOptions("Off")} onChange={(code) => updateSettings((c) => ({ ...c, subtitleLanguages: pickSubtitleLanguage(c.subtitleLanguages, code) }))} />
-      </Group>
+      <SubtitleLanguagesGroup />
       <SubtitleStyleEditor style={s.subtitleStyle} onChange={(subtitleStyle) => updateSettings({ subtitleStyle })} />
       <Group title="OpenSubtitles" footer="In the player, the subtitles button searches OpenSubtitles when put.io's subtitles are missing or out of sync. Get a free API key at opensubtitles.com → API consumers. The key stays in this browser.">
         {s.openSubtitlesKey ? (

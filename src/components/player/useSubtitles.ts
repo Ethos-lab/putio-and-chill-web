@@ -8,7 +8,7 @@ import type { PutioClient, PutioSubtitle } from "../../api/putio";
 import type { LibraryEntry } from "../../lib/library";
 import { parseReleaseName } from "../../lib/releaseName";
 import type { AppSettings } from "../../lib/settings";
-import { bestTrack, cachedSubtitle, cacheSubtitle, type Cue, groupTracks, parseSubtitles, savedChoice, saveChoice, type SubtitleChoice, toWebVTT } from "./subtitles";
+import { bestTrackFor, cachedSubtitle, cacheSubtitle, type Cue, groupTracks, parseSubtitles, savedChoice, saveChoice, searchInOrder, type SubtitleChoice, subtitleGroups, toWebVTT } from "./subtitles";
 
 interface Options {
   fileID: number;
@@ -27,18 +27,21 @@ export function useSubtitles({ fileID, fileName, entry, putio, settings, searchi
   const [loading, setLoading] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [remaining, setRemaining] = useState<number | undefined>();
-  const [language, setLanguage] = useState(() => openSubtitlesCode(settings.subtitleLanguage));
+  const [manualLanguage, setManualLanguage] = useState(() => openSubtitlesCode(settings.subtitleLanguages[0] ?? null));
+  /** The manual language picker was used: it overrides the list from Settings. */
+  const [languageTouched, setLanguageTouched] = useState(false);
   const putioTexts = useRef(new Map<string, string>());
   /** The user picked something: what's restored at the start no longer applies. */
   const touched = useRef(false);
-  const groups = useMemo(() => groupTracks(tracks.data ?? []), [tracks.data]);
+  const originGroups = useMemo(() => groupTracks(tracks.data ?? []), [tracks.data]);
+  const groups = useMemo(() => subtitleGroups(tracks.data ?? [], settings.subtitleLanguages), [tracks.data, settings.subtitleLanguages]);
   const putioChoice = useCallback((track: PutioSubtitle): SubtitleChoice => {
-    const row = groups.flatMap((g) => g.rows).find((r) => r.track.key === track.key);
+    const row = originGroups.flatMap((g) => g.rows).find((r) => r.track.key === track.key);
     return {
       source: "putio", key: track.key, language: track.language_code ?? track.language ?? "", offset: 0,
       label: row ? [row.title, row.detail].filter(Boolean).join(" · ") : track.name ?? "put.io subtitle",
     };
-  }, [groups]);
+  }, [originGroups]);
 
   const putioText = useCallback(async (key: string) => {
     const known = putioTexts.current.get(key);
@@ -55,6 +58,8 @@ export function useSubtitles({ fileID, fileName, entry, putio, settings, searchi
     setChoice(picked);
     return true;
   }, []);
+
+  const languageList = settings.subtitleLanguages.join(",");
 
   // At the start: last time's pick for this file, else the preferred language (not saved, so changing it in
   // Settings later still applies here).
@@ -75,11 +80,11 @@ export function useSubtitles({ fileID, fileName, entry, putio, settings, searchi
         const text = cachedSubtitle(saved.fileID);
         if (text && restore(text, saved)) return;
       }
-      const preferred = settings.subtitleLanguage ? bestTrack(list, settings.subtitleLanguage) : undefined;
+      const preferred = bestTrackFor(list, settings.subtitleLanguages);
       if (preferred) restore(await putioText(preferred.key), putioChoice(preferred));
     };
     apply().catch(() => { /* No subtitles is fine; the menu still lists them. */ });
-  }, [tracks.isPending, tracks.data, fileID, settings.subtitleLanguage, putioText, show, putioChoice]);
+  }, [tracks.isPending, tracks.data, fileID, languageList, putioText, show, putioChoice]);
 
   const choosePutio = useCallback(async (track: PutioSubtitle) => {
     if (loading) return;
@@ -110,13 +115,23 @@ export function useSubtitles({ fileID, fileName, entry, putio, settings, searchi
     episode: match?.episode ?? parsedName?.episode,
     title: parsedName?.title || match?.title,
   };
-  const results = useQuery({
-    queryKey: ["opensubtitles", video.tmdbID, video.kind, video.season, video.episode, video.title, language, Boolean(apiKey)],
-    queryFn: () => findSubtitles(apiKey!, { ...video, language }),
+  const ordered = !languageTouched && settings.subtitleLanguages.length > 0;
+  const search = useQuery({
+    queryKey: ["opensubtitles", video.tmdbID, video.kind, video.season, video.episode, video.title, ordered ? languageList : manualLanguage, ordered, Boolean(apiKey)],
+    queryFn: async () => {
+      if (!ordered) return { language: manualLanguage, results: await findSubtitles(apiKey!, { ...video, language: manualLanguage }) };
+      const found = await searchInOrder(settings.subtitleLanguages.map((l) => openSubtitlesCode(l)), (l) => findSubtitles(apiKey!, { ...video, language: l }));
+      return { language: found.language ?? openSubtitlesCode(settings.subtitleLanguages[0]), results: found.results };
+    },
     enabled: searching && Boolean(apiKey),
     staleTime: 30 * 60_000,
     retry: (count, error) => !(error instanceof OpenSubtitlesError && error.problem === "key") && count < 1,
   });
+
+  // `data` is the results, as before; the language that answered is `language`.
+  const results = useMemo(() => ({ ...search, data: search.data?.results }), [search]);
+  const language = search.data?.language ?? manualLanguage;
+  const setLanguage = useCallback((code: string) => { setLanguageTouched(true); setManualLanguage(code); }, []);
 
   const chooseOpenSubtitles = useCallback(async (result: SubtitleResult) => {
     if (loading || !apiKey) return false;

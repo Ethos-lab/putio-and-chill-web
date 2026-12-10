@@ -195,6 +195,68 @@ export function bestTrack(tracks: PutioSubtitle[], language: string): PutioSubti
     .reduce<PutioSubtitle | undefined>((best, t) => (best === undefined || score(t) < score(best) ? t : best), undefined);
 }
 
+/** ISO 639-1 code of a track, from its code or its language name. */
+export function trackLanguageCode(track: PutioSubtitle): string | undefined {
+  const code = normalizeLanguage(track.language_code);
+  if (code) return code;
+  const name = (track.language ?? "").trim().toLowerCase();
+  if (!name) return undefined;
+  return SEARCH_LANGUAGES.find((c) => c.name.toLowerCase() === name || languageName(c.code).toLowerCase() === name)?.code.split("-")[0];
+}
+
+/** The best track in the first of `languages` that has any. */
+export function bestTrackFor(tracks: PutioSubtitle[], languages: readonly string[]): PutioSubtitle | undefined {
+  for (const language of languages) {
+    const found = bestTrack(tracks, language);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+export interface LanguageGroup { language?: string; name: string; rows: (TrackRow & { origin: string })[] }
+
+/** put.io's tracks by language: the preferred ones first in order, the rest by name, unknown ones under "Other". */
+export function subtitleGroups(tracks: PutioSubtitle[], preferred: readonly string[]): LanguageGroup[] {
+  const rows = groupTracks(tracks).flatMap((g) => g.rows).map((r) => ({ ...r, origin: trackOrigin(r.track) === "inside" ? "In the File" : "put.io" }));
+  const byLanguage = new Map<string, typeof rows>();
+  const unknown: typeof rows = [];
+  for (const r of rows) {
+    const code = trackLanguageCode(r.track);
+    if (!code) unknown.push(r);
+    else byLanguage.set(code, [...(byLanguage.get(code) ?? []), r]);
+  }
+  const first = [...new Set(preferred.map((p) => normalizeLanguage(p)).filter(Boolean))].filter((c) => byLanguage.has(c));
+  const rest = [...byLanguage.keys()].filter((c) => !first.includes(c))
+    .sort((a, b) => languageName(a).localeCompare(languageName(b)) || a.localeCompare(b));
+  const groups: LanguageGroup[] = [...first, ...rest].map((c) => ({ language: c, name: languageName(c), rows: byLanguage.get(c)! }));
+  if (unknown.length) groups.push({ name: "Other", rows: unknown });
+  return groups;
+}
+
+export const TIMING_STEPS = [-5, -1, -0.5, 0.5, 1, 5] as const;
+
+export function timingLabel(offset: number): string {
+  const tenths = Math.round(offset * 10) / 10;
+  if (tenths === 0) return "In sync";
+  return `${tenths < 0 ? "−" : "+"}${Math.abs(tenths).toFixed(1)} s`;
+}
+
+export const stepTitle = (step: number) => `${step < 0 ? "−" : "+"}${Math.abs(step)} s`;
+
+export function spokenStep(step: number): string {
+  const amount = Math.abs(step);
+  return `Show subtitles ${amount} ${amount === 1 ? "second" : "seconds"} ${step < 0 ? "earlier" : "later"}`;
+}
+
+/** OpenSubtitles: the listed languages in order; the first with results. */
+export async function searchInOrder<T>(languages: readonly string[], search: (language: string) => Promise<T[]>): Promise<{ language?: string; results: T[] }> {
+  for (const language of languages) {
+    const results = await search(language);
+    if (results.length) return { language, results };
+  }
+  return { results: [] };
+}
+
 /** Index of the audio track in `language`, if any (hls.js and Safari give 2- or 3-letter tags). */
 export function bestAudioIndex(languages: (string | undefined)[], language: string | null): number | undefined {
   if (!language) return undefined;

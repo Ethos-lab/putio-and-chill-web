@@ -4,14 +4,13 @@ import { Link } from "react-router-dom";
 import { OpenSubtitlesError, type SubtitleResult } from "../../api/opensubtitles";
 import type { SubtitleStyle } from "../../lib/settings";
 import { CheckIcon } from "../Icons";
-import { languageName, SEARCH_LANGUAGES } from "./subtitles";
+import { languageName, SEARCH_LANGUAGES, spokenStep, stepTitle, TIMING_STEPS, timingLabel } from "./subtitles";
 import type { Subtitles } from "./useSubtitles";
 import "../../styles/player.css";
 
 const SIZE_NAMES: Record<SubtitleStyle["size"], string> = { small: "Small", medium: "Medium", large: "Large", extraLarge: "Extra large" };
 const BACKGROUND_NAMES: Record<SubtitleStyle["background"], string> = { none: "no box", translucent: "see-through box", solid: "solid box" };
 
-const timing = (offset: number) => (offset === 0 ? "In sync" : `${offset > 0 ? "+" : "−"}${Math.abs(offset).toFixed(1)} s`);
 const downloads = (count: number) => (count >= 1000 ? `${(count / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(count));
 
 function Spinner() {
@@ -49,12 +48,16 @@ export function SubtitleMenu({ subtitles: s, style, onPicked }: Props) {
             </div>
           </div>
           <div className="panel-timing">
-            <button type="button" className="round-button round-quiet" aria-label="Show subtitles earlier (half a second)" onClick={() => s.shiftTiming(-0.5)}>−</button>
             <div className="panel-timing-value">
-              <span className="strong tabular" aria-live="polite">{timing(choice.offset)}</span>
+              <span className="strong tabular" aria-live="polite">{timingLabel(choice.offset)}</span>
               <span className="muted small">Timing</span>
             </div>
-            <button type="button" className="round-button round-quiet" aria-label="Show subtitles later (half a second)" onClick={() => s.shiftTiming(0.5)}>+</button>
+            <div className="panel-timing-steps">
+              {TIMING_STEPS.map((step) => (
+                <button key={step} type="button" className="pill pill-small" aria-label={spokenStep(step)} onClick={() => s.shiftTiming(step)}>{stepTitle(step)}</button>
+              ))}
+              <button type="button" className="pill pill-small" disabled={choice.offset === 0} onClick={() => s.shiftTiming(-choice.offset)}>Reset</button>
+            </div>
           </div>
         </section>
       )}
@@ -67,13 +70,12 @@ export function SubtitleMenu({ subtitles: s, style, onPicked }: Props) {
       </div>
 
       <section className="panel-section" aria-label="On put.io">
-        <div className="panel-heading">On put.io</div>
         {s.tracks.isPending && <div className="menu-note"><Spinner /> Loading put.io's subtitles…</div>}
         {s.tracks.isError && <div className="menu-note">Couldn't load put.io's subtitles.</div>}
         {s.tracks.isSuccess && !groups.length && <div className="menu-note">put.io has no subtitles for this video. Search OpenSubtitles below.</div>}
         {groups.map((group) => (
-          <div key={group.origin} role="radiogroup" aria-label={group.title}>
-            <div className="panel-subheading">{group.title}</div>
+          <div key={group.language ?? "other"} role="radiogroup" aria-label={group.name}>
+            <div className="panel-heading">{group.name}</div>
             {group.rows.map((row) => (
               <button key={row.track.key} type="button" role="radio" aria-checked={pickedPutio(row.track.key)} className="panel-option"
                 disabled={loading !== null} onClick={async () => { if (await s.choosePutio(row.track)) onPicked(); }}>
@@ -85,6 +87,7 @@ export function SubtitleMenu({ subtitles: s, style, onPicked }: Props) {
                       {row.detail && <span className="clamp-1" title={row.detail}>{row.detail}</span>}
                     </span>
                   )}
+                  <span className="panel-option-detail muted">{row.origin}</span>
                 </span>
                 {loading === `putio:${row.track.key}` ? <Spinner /> : pickedPutio(row.track.key) && <CheckIcon size={16} />}
               </button>
@@ -95,7 +98,7 @@ export function SubtitleMenu({ subtitles: s, style, onPicked }: Props) {
 
       <section className="panel-section" aria-label="OpenSubtitles">
         <div className="panel-heading panel-heading-row">
-          <span>OpenSubtitles</span>
+          <span>Search OpenSubtitles</span>
           {os.enabled && (
             <label className="panel-language">
               <span className="visually-hidden">Language</span>
@@ -131,6 +134,7 @@ export function SubtitleMenu({ subtitles: s, style, onPicked }: Props) {
                         {r.machineTranslated && <span className="panel-tag panel-tag-warn">Machine translated</span>}
                         <span>{downloads(r.downloads)} downloads</span>
                       </span>
+                      <span className="panel-option-detail muted">OpenSubtitles</span>
                     </span>
                     {loading === `os:${r.fileID}` ? <Spinner /> : pickedOS(r.fileID) && <CheckIcon size={16} />}
                   </button>

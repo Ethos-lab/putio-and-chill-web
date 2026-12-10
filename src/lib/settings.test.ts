@@ -93,4 +93,12 @@ describe("personal settings", () => {
     expect(changedAt()).toEqual({});
     expect(JSON.parse(localStorage.getItem("pc.settings.v1")!).audioLanguage).toBe("fr");
   });
+
+  it("cleans and moves the subtitle language list", async () => {
+    storage();
+    const { cleanLanguages, moveLanguage } = await import("./settings");
+    expect(cleanLanguages([" en", "", "fr", "en"])).toEqual(["en", "fr"]);
+    expect(moveLanguage(["en", "fr", "de"], 2, -1)).toEqual(["en", "de", "fr"]);
+    expect(moveLanguage(["en", "fr"], 0, -1)).toEqual(["en", "fr"]);
+  });
 });
