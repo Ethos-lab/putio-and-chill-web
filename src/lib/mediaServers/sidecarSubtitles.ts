@@ -99,6 +99,9 @@ function plausibility(text: string): { score: number; scripts: number } {
   return { score, scripts: counts.size };
 }
 
+/** Letters windows-1256 has for Urdu only (not Arabic or Persian). */
+const URDU_ONLY = /[ہںےٹڈڑ]/;
+
 /** windows-1252's 0x80–0x9F (the rest is Latin-1), as WHATWG maps them. Decoded by hand: Node's TextDecoder reads
  * "windows-1252" as Latin-1. */
 const CP1252_C1 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ";
@@ -114,13 +117,18 @@ export function decodeSubtitleBytes(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch { /* not UTF-8 */ }
-  let best: { text: string; score: number; scripts: number } | undefined;
+  let best: { text: string; score: number; scripts: number; urdu: boolean } | undefined;
   for (const encoding of LEGACY) {
     let text: string;
     try { text = encoding === "windows-1252" ? decode1252(bytes) : new TextDecoder(encoding, { fatal: true }).decode(bytes); } catch { continue; }
     const { score, scripts } = plausibility(text);
-    // On a tie, fewer scripts win (Latin-only text reads as 1252), then native's order.
-    if (!best || score > best.score || (score === best.score && scripts < best.scripts)) best = { text, score, scripts };
+    // Uppercase Cyrillic (1251's 0xC0–0xDF) reads in 1256 as caseless Arabic letters, Urdu-only ones among them, and
+    // ties. A 1256 reading with those letters loses only a tie, so a real Urdu file still wins when nothing ties.
+    const urdu = encoding === "windows-1256" && URDU_ONLY.test(text);
+    // On a tie, fewer scripts win (Latin-only text reads as 1252), then a reading without Urdu-only letters, then
+    // native's order.
+    const wins = !best || score > best.score || (score === best.score && (scripts < best.scripts || (scripts === best.scripts && best.urdu && !urdu)));
+    if (wins) best = { text, score, scripts, urdu };
   }
   if (best) return best.text;
   let latin1 = "";

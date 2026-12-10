@@ -48,6 +48,16 @@ describe("subtitle text", () => {
     const srt = `${cue}Привет, как дела? Это русские субтитры.\n`;
     expect(decodeSubtitleBytes(encode(srt, "windows-1251"))).toBe(srt);
   });
+  it("all-caps Russian in windows-1251 (1256 reads it as Arabic letters, Urdu-only ones among them)", () => {
+    const srt = "1\n00:00:01,000 --> 00:00:03,000\nДОБРОЕ УТРО.\n\n2\n00:00:04,000 --> 00:00:06,000\nКАК ДЕЛА?\n\n"
+      + "3\n00:00:07,000 --> 00:00:09,000\nХОРОШО, СПАСИБО.\n\n4\n00:00:10,000 --> 00:00:12,000\nПОЕХАЛИ!\n";
+    expect(decodeSubtitleBytes(encode(srt, "windows-1251"))).toBe(srt);
+  });
+  it("Urdu in windows-1256 still reads as Urdu", () => {
+    // windows-1256 has Urdu's ہ ں ے ٹ ڈ ڑ but not ی, so ي stands in for it.
+    const srt = `${cue}وہ بڑا گھر نہيں ہے. يہ ميري کتاب ٹھيک ہے, ڈاکٹر صاحب.\n`;
+    expect(decodeSubtitleBytes(encode(srt, "windows-1256"))).toBe(srt);
+  });
   it("French and Spanish in windows-1252", () => {
     for (const line of ["Café crème, déjà vu — à bientôt, señor!", "¿Qué tal? Él está aquí, mañana también.", "Ça été très drôle, n'est-ce pas ?"]) {
       const srt = `${cue}${line}\n`;
