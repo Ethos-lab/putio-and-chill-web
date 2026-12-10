@@ -187,6 +187,49 @@ describe("WatchHistory", () => {
     expect(store.stats).toEqual({ movies: 0, shows: 0, rated: 0 });
   });
 
+  it("a sign-out while details are being looked up: nothing is written back", async () => {
+    const { store, deps } = setup({ titles: [], ratingsArePrivate: false });
+    let release!: () => void;
+    const slow = new Promise<void>((r) => { release = r; });
+    deps.details = async (kind, id) => { await slow; return { tmdbID: id, kind, title: "Heat", genreIDs: [35] }; };
+    store.configure(null);
+    const loading = store.load([heat], []);
+    await new Promise((r) => setTimeout(r, 0));
+    store.clear();
+    clearIMDbRatings();
+    release();
+    await loading;
+    expect(localStorage.getItem("pc.watchHistory.v1")).toBeNull();
+    expect(localStorage.getItem("pc.imdbRatings.v1")).toBeNull();
+    expect(store.loading).toBe(false);
+  });
+
+  it("a sign-out while titles are being matched: nothing is written back", async () => {
+    const { store, deps } = setup();
+    let release!: () => void;
+    const slow = new Promise<void>((r) => { release = r; });
+    const find = deps.findByIMDb;
+    deps.findByIMDb = async (id, kind) => { await slow; return find(id, kind); };
+    store.configure(LINK);
+    const loading = store.load([], []);
+    await new Promise((r) => setTimeout(r, 0));
+    store.clear();
+    clearIMDbRatings();
+    release();
+    await loading;
+    expect(localStorage.getItem("pc.watchHistory.v1")).toBeNull();
+    expect(localStorage.getItem("pc.imdbRatings.v1")).toBeNull();
+    expect(store.stats).toEqual({ movies: 0, shows: 0, rated: 0 });
+  });
+
+  it("a title answered with no genres isn't looked up again", async () => {
+    const { store, deps, calls } = setup({ titles: [], ratingsArePrivate: false });
+    deps.details = async (kind, id) => { calls.details.push(`${kind}-${id}`); return { tmdbID: id, kind, title: "Heat", genreIDs: [] }; };
+    await store.load([heat], []);
+    await store.load([heat], []);
+    expect(calls.details).toEqual(["movie-949"]);
+  });
+
   it("a failed read after a sign-out doesn't mark the next account's sync failed", async () => {
     const { store, deps } = setup();
     let fail!: () => void;

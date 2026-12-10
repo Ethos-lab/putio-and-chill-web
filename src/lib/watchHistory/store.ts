@@ -60,7 +60,10 @@ const MAX_KEPT = 2 * MAX_TITLES;
 function bounded<T>(entries: Record<string, T>, current: Set<string>): Record<string, T> {
   const all = Object.entries(entries);
   if (all.length <= MAX_KEPT) return entries;
-  const kept = [...all.filter(([id]) => current.has(id)), ...all.filter(([id]) => !current.has(id))].slice(0, MAX_KEPT);
+  const now = all.filter(([id]) => current.has(id)).slice(0, MAX_KEPT);
+  const rest = all.filter(([id]) => !current.has(id));
+  // Of the others, the newest added (the end) stay.
+  const kept = [...now, ...rest.slice(Math.max(0, rest.length - (MAX_KEPT - now.length)))];
   return Object.fromEntries(kept);
 }
 
@@ -100,6 +103,7 @@ export class WatchHistory {
     // The TMDB facts of what's played here aren't anyone's IMDb: they stay.
     this.snap = { ...empty(user), details: this.snap.details };
     this.running = undefined;
+    this._loading = false;
     this.save();
   }
 
@@ -174,6 +178,7 @@ export class WatchHistory {
     this.ref = undefined;
     this.snap = empty("");
     this.running = undefined;
+    this._loading = false;
     writeString(keys.watchHistory, null);
     this.emit();
   }
@@ -235,7 +240,7 @@ export class WatchHistory {
     const misses = (snap.detailMisses ??= {});
     let changed = false;
     const wanted = [...played.map((p) => p.title), ...seen]
-      .filter((t) => !snap.details[watchedID(t)]?.genreIDs?.length && !("genreIDs" in t && t.genreIDs?.length))
+      .filter((t) => !snap.details[watchedID(t)] && !("genreIDs" in t && t.genreIDs?.length))
       .filter((t) => { const at = misses[watchedID(t)]; return at === undefined || now - at >= MISS_RETRY_MS; })
       .slice(0, DETAILS_PER_LOAD);
     await eachLimited(wanted, async (t) => {
