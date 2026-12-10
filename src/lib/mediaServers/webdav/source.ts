@@ -185,7 +185,7 @@ export class WebDAVSource implements MediaSource {
   async stream(entry: LibraryEntry): Promise<PlayStream> {
     const url = this.client.fileURL(this.ref(entry).path);
     const value = this.client.authorization();
-    return value ? { type: "file", url, auth: { prefix: this.client.prefix, name: "Authorization", value } } : { type: "file", url };
+    return value ? { type: "file", url, auth: { prefix: this.client.prefix, name: "Authorization", value, local: this.client.localNetwork } } : { type: "file", url };
   }
 
   /** The server keeps no watch state: nothing to merge. */

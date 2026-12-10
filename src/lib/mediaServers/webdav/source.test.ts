@@ -174,9 +174,15 @@ describe("WebDAV source", () => {
     const signedIn = new WebDAVSource({ server: locked, password: "pw", fetch: fakeWebDAV({ username: "alex", password: "pw" }).fetch, localNetwork: false });
     const entry = await entryOf(signedIn, "Sintel (2010).mp4");
     const url = `${ADDRESS}/Movies/Sintel%20%282010%29/Sintel%20%282010%29.mp4`;
-    expect(await signedIn.stream(entry)).toEqual({ type: "file", url, auth: { prefix: `${ADDRESS}/`, name: "Authorization", value: `Basic ${btoa("alex:pw")}` } });
+    expect(await signedIn.stream(entry)).toEqual({ type: "file", url, auth: { prefix: `${ADDRESS}/`, name: "Authorization", value: `Basic ${btoa("alex:pw")}`, local: false } });
     const plain = new WebDAVSource({ server: open, fetch: fakeWebDAV().fetch, localNetwork: false });
     expect(await plain.stream(await entryOf(plain, "Sintel (2010).mp4"))).toEqual({ type: "file", url });
+  });
+  it("a home-network server's rule says so, for the worker's targetAddressSpace", async () => {
+    memoryLocalStorage();
+    const s = new WebDAVSource({ server: locked, password: "pw", fetch: fakeWebDAV({ username: "alex", password: "pw" }).fetch, localNetwork: true });
+    const stream = await s.stream(await entryOf(s, "Sintel (2010).mp4"));
+    expect(stream.type === "file" && stream.auth?.local).toBe(true);
   });
   it("the media-auth prefix is the server's address with a trailing slash", async () => {
     memoryLocalStorage();

@@ -20,23 +20,52 @@ async function worker(): Promise<ServiceWorker> {
   return (await navigator.serviceWorker.ready).active!;
 }
 
-/** Registers /media-auth-sw.js (scope "/") once and posts the rule; again every 20 s until the returned stop. */
+/** How long the first use waits for the worker to control this page before it gives up. */
+export const MEDIA_AUTH_CONTROL_TIMEOUT_MS = 10_000;
+
+/** Registers /media-auth-sw.js (scope "/") once and posts the rule; again every 20 s until the returned stop. Rejects
+ * (with the rule cleared and nothing reposted) when the worker doesn't control the page within 10 s. */
 export async function holdMediaAuth(rule: MediaAuthRule): Promise<{ stop: () => void; repost: () => Promise<void> }> {
-  const post = async () => (await worker()).postMessage({ type: "media-auth:set", prefix: rule.prefix, name: rule.name, value: rule.value, until: Date.now() + LIFE_MS });
+  // Set once the hold gives up or stops, so a post still on its way never lands after the clear.
+  let ended = false;
+  const post = async () => {
+    const w = await worker();
+    if (!ended) w.postMessage({ type: "media-auth:set", prefix: rule.prefix, name: rule.name, value: rule.value, until: Date.now() + LIFE_MS, local: rule.local });
+  };
+  const end = () => {
+    ended = true;
+    worker().then((w) => w.postMessage({ type: "media-auth:clear", prefix: rule.prefix })).catch(() => {});
+  };
+  const container = navigator.serviceWorker;
+  let onControl: (() => void) | undefined;
   const controlled = new Promise<void>((resolve) => {
-    if (navigator.serviceWorker.controller) resolve();
-    else navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true });
+    if (container.controller) return resolve();
+    onControl = () => resolve();
+    container.addEventListener("controllerchange", onControl, { once: true });
   });
-  await post();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => reject(new Error("The media-auth service worker didn't take control of this page.")), MEDIA_AUTH_CONTROL_TIMEOUT_MS);
+  });
   // Until the worker controls this page, its fetch handler doesn't see the video's requests. Only the very first
   // use waits: the worker claims open pages when it starts and again on each rule.
-  await controlled;
+  const ready = (async () => { await post(); await controlled; })();
+  ready.catch(() => {}); // when the deadline wins, a later failure here has nobody to tell
+  try {
+    await Promise.race([ready, deadline]);
+  } catch (error) {
+    end();
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (onControl) container.removeEventListener("controllerchange", onControl);
+  }
   const timer = setInterval(() => { post().catch(() => {}); }, REPOST_MS);
   return {
     repost: post,
     stop: () => {
       clearInterval(timer);
-      worker().then((w) => w.postMessage({ type: "media-auth:clear", prefix: rule.prefix })).catch(() => {});
+      end();
     },
   };
 }

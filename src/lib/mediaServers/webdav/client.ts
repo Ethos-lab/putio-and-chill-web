@@ -210,6 +210,9 @@ export class WebDAVClient {
   /** The `Authorization` value ("Basic …"); undefined without a user name. */
   authorization(): string | undefined { return this.auth; }
 
+  /** Whether this server is reached on the home network (Local Network Access). */
+  get localNetwork(): boolean { return this.p.localNetwork === true; }
+
   /** The address with a trailing "/": the prefix every file URL starts with. */
   get prefix(): string { return `${this.base}/`; }
 

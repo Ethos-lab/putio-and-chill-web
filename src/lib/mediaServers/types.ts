@@ -22,7 +22,9 @@ export type PlaybackReport =
   | { type: "played" };
 export interface SourceSubtitle { id: string; language?: string; title: string; forced: boolean; sdh: boolean; embedded: boolean }
 
-export interface MediaAuthRule { prefix: string; name: string; value: string }
+/** For the media-auth service worker. `local`: the server is a home-network address (reach `localNetwork`), so the
+ * worker's fetch asks for it with `targetAddressSpace: "local"`. */
+export interface MediaAuthRule { prefix: string; name: string; value: string; local: boolean }
 export type PlayStream =
   | { type: "hls"; url: string; headers: Record<string, string> }
   | { type: "file"; url: string; auth?: MediaAuthRule; release?: () => void };
