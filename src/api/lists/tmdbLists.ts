@@ -1,5 +1,6 @@
 /** TMDB lists for Home, Movies, TV, Coming Up and their "See all" pages: the iPhone app's themed lists (New on
  * Netflix, New Series, Returning This Week, …), genres, charts by page, and dated releases. */
+import { browserRegion } from "../../lib/kids/ageRating";
 import { items, tmdbGet, type CatalogItem, type MediaKind, type RawItem } from "../tmdb";
 
 export interface Genre { id: number; name: string }
@@ -87,6 +88,21 @@ export function curatedQuery(list: Curated, kind: MediaKind, today: Date, region
   return q;
 }
 
+/** "New Episodes This Week" (aired in the last 7 days) and "New to Stream" (out to stream or buy in the region in the
+ * last 45 days), as native's NewReleases. */
+export function newReleasesQuery(kind: MediaKind, today: Date, region: string): Record<string, string> {
+  if (kind === "tv") {
+    return {
+      include_adult: "false", "air_date.gte": utcDay(today, -7), "air_date.lte": utcDay(today), sort_by: "popularity.desc",
+      without_genres: notSeries, "vote_count.gte": "10",
+    };
+  }
+  return {
+    include_adult: "false", with_release_type: "4|5", region, "release_date.gte": utcDay(today, -45), "release_date.lte": utcDay(today),
+    sort_by: "release_date.desc", "vote_count.gte": "10",
+  };
+}
+
 /** One TMDB list, by the id used in /list/tmdb/:id. */
 export interface TmdbListSpec {
   id: string;
@@ -97,6 +113,8 @@ export interface TmdbListSpec {
   query: Record<string, string>;
   /** Titles carry a release or premiere date worth showing. */
   dated?: boolean;
+  /** Asked instead when a page comes back empty (New to Stream outside the US: the US catalog). */
+  fallback?: Record<string, string>;
 }
 
 export const tmdbListID = {
@@ -105,6 +123,7 @@ export const tmdbListID = {
   trending: (kind: MediaKind | "all") => `trending-${kind}`,
   genre: (kind: MediaKind, id: number) => `${kind}-genre-${id}`,
   curated: (kind: MediaKind, list: Curated) => `${kind}-${list}`,
+  newReleases: (kind: MediaKind) => `${kind}-new`,
   recommendations: (kind: MediaKind, id: number) => `${kind}-like-${id}`,
   nowPlaying: "movie-now_playing",
   upcomingMovies: "movie-upcoming",
@@ -112,7 +131,7 @@ export const tmdbListID = {
 };
 
 /** What a /list/tmdb/:id address stands for; undefined for an unknown id. */
-export function tmdbListSpec(id: string, today = new Date()): TmdbListSpec | undefined {
+export function tmdbListSpec(id: string, today = new Date(), region: string = browserRegion() ?? "US"): TmdbListSpec | undefined {
   const trending = /^trending-(all|movie|tv)$/.exec(id);
   if (trending) {
     const kind = trending[1] === "all" ? undefined : (trending[1] as MediaKind);
@@ -123,6 +142,13 @@ export function tmdbListSpec(id: string, today = new Date()): TmdbListSpec | und
   const kind = m[1] as MediaKind;
   const rest = m[2];
   const noun = kind === "tv" ? "TV" : "Movies";
+  if (rest === "new") {
+    return {
+      id, kind, title: kind === "tv" ? "New Episodes This Week" : "New to Stream", path: `discover/${kind}`,
+      query: newReleasesQuery(kind, today, region), dated: true,
+      ...(kind === "movie" && region !== "US" ? { fallback: newReleasesQuery("movie", today, "US") } : {}),
+    };
+  }
   if (rest === "popular") return { id, kind, title: `Popular ${noun}`, path: `${kind}/popular`, query: {} };
   if (rest === "top_rated") return { id, kind, title: `Top Rated ${noun}`, path: `${kind}/top_rated`, query: {} };
   if (rest === "now_playing" && kind === "movie") return { id, kind, title: "In Cinemas Now", path: "movie/now_playing", query: { region: "US" } };
@@ -153,7 +179,9 @@ export interface TmdbPage {
 
 /** One page of a list; TMDB serves at most 500 pages of 20. */
 export async function tmdbListPage(spec: TmdbListSpec, page = 1): Promise<TmdbPage> {
-  const raw = await tmdbGet<{ page?: number; total_pages?: number; results: RawItem[] }>(spec.path, { ...spec.query, page: String(page) });
+  type Raw = { page?: number; total_pages?: number; results: RawItem[] };
+  let raw = await tmdbGet<Raw>(spec.path, { ...spec.query, page: String(page) });
+  if (!raw.results.length && spec.fallback) raw = await tmdbGet<Raw>(spec.path, { ...spec.fallback, page: String(page) });
   const dated = raw.results.flatMap((r) => {
     const item = items([r], spec.kind)[0];
     return item ? [{ item, date: r.release_date || r.first_air_date || undefined }] : [];

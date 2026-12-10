@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import { useChart, useIMDbWatchlist, useLatest, useRankedResolved, useResolved, useTmdbList } from "../api/lists/queries";
-import { curatedFor, curatedTitles, genres, tmdbListID } from "../api/lists/tmdbLists";
+import { tmdbListID } from "../api/lists/tmdbLists";
 import { chartFor } from "../api/lists/trakt";
 import { tmdb, type CatalogItem, type MediaKind } from "../api/tmdb";
 import { EntryCard, Poster, PosterCard, titlePath, UpNextCard } from "../components/Cards";
@@ -23,7 +23,7 @@ export function useInPutio() {
   return (item: Pick<CatalogItem, "kind" | "tmdbID">) => set.has(`${item.kind}-${item.tmdbID}`);
 }
 
-const entryRef = (e: LibraryEntry) => matchRef(e.match);
+export const entryRef = (e: LibraryEntry) => matchRef(e.match);
 
 /** A row of titles (a Kids profile: only those rated for the child's age; none left, no row). */
 export function CatalogShelf({ title, items: all, seeAll }: { title: string; items?: CatalogItem[]; seeAll?: string }) {
@@ -56,7 +56,7 @@ export function useNearViewport<T extends Element>(margin = "600px"): [RefObject
 }
 
 /** Holds a row's place until it has titles; a row that fails or comes back empty simply isn't there. */
-function RowSlot({ slot, state }: { slot: RefObject<HTMLDivElement>; state: "waiting" | "empty" }) {
+export function RowSlot({ slot, state }: { slot: RefObject<HTMLDivElement>; state: "waiting" | "empty" }) {
   if (state === "empty") return null;
   return <div ref={slot} className="lists-slot" aria-hidden="true" />;
 }
@@ -98,18 +98,20 @@ export function ChartShelf({ kind }: { kind: MediaKind }) {
 export const rankedRef = ({ entry, item }: { entry: { kind: MediaKind; tmdbID?: number }; item?: CatalogItem }): TitleRef | undefined =>
   item ? { tmdbID: item.tmdbID, kind: item.kind } : entry.tmdbID ? { tmdbID: entry.tmdbID, kind: entry.kind } : undefined;
 
-function RankedCard({ rank, title, item, inPutio }: { rank: number; title: string; item?: CatalogItem; inPutio: boolean }) {
+export function RankedCard({ rank, title, item, inPutio, change }: { rank: number; title: string; item?: CatalogItem; inPutio: boolean; change?: { text: string; label: string; tone: "up" | "down" } }) {
+  const label = `Number ${rank}, ${title}${change ? `, ${change.label}` : ""}`;
   const body = (
     <>
       <span className="ranked-number" aria-hidden="true">{rank}</span>
       <Poster path={item?.posterPath} title={title}>
         {inPutio && <span className="badge-in-putio" role="img" aria-label="In put.io"><CheckIcon size={13} /></span>}
+        {change && <span className={`rank-change rank-change-${change.tone}`} aria-hidden="true">{change.text}</span>}
       </Poster>
     </>
   );
   return item
-    ? <Link to={titlePath(item)} className="ranked-card" aria-label={`Number ${rank}, ${title}`}>{body}</Link>
-    : <div className="ranked-card" role="img" aria-label={`Number ${rank}, ${title}`}>{body}</div>;
+    ? <Link to={titlePath(item)} className="ranked-card" aria-label={label}>{body}</Link>
+    : <div className="ranked-card" role="img" aria-label={label}>{body}</div>;
 }
 
 /** "Latest Movies" / "Latest Shows": MyMoviz's newest. */
@@ -194,38 +196,6 @@ export function Home() {
         )}
         <TmdbShelf id={tmdbListID.popular("movie")} title="Popular Movies" />
         <TmdbShelf id={tmdbListID.popular("tv")} title="Popular TV" />
-      </div>
-    </div>
-  );
-}
-
-/** Movies and TV: what's new (put.io, MyMoviz), IMDb's Top 250, then TMDB's lists and genres, in
- * the iPhone app's order. */
-export function Browse({ kind }: { kind: MediaKind }) {
-  const lib = useLibrary();
-  const kids = useKids();
-  // The slider: New Series for TV (fresh shows rather than long-running ones), Popular for movies.
-  const featuredID = kind === "tv" ? tmdbListID.curated("tv", "new-series") : tmdbListID.popular("movie");
-  const featured = useTmdbList(featuredID);
-  const popular = useTmdbList(tmdbListID.popular(kind));
-  const heroItems = featured.data?.items.some((i) => i.backdropPath) ? featured.data.items : popular.data?.items ?? [];
-  const recent = kids.visible(lib.recentlyAdded(400).filter((e) => e.match?.kind === kind), entryRef).slice(0, 30);
-
-  return (
-    <div className="page">
-      <Hero items={heroItems} label={kind === "tv" && heroItems === featured.data?.items ? "NEW SERIES" : "POPULAR"} />
-      <div className="page-body page-body-under-hero">
-        {recent.length > 0 && (
-          <Shelf title="Recently Added to put.io" seeAll="/library">
-            {recent.map((e) => <EntryCard key={e.id} entry={e} />)}
-          </Shelf>
-        )}
-        <LatestShelf kind={kind} />
-        <ChartShelf kind={kind} />
-        <TmdbShelf id={tmdbListID.popular(kind)} title="Popular" />
-        {curatedFor(kind).map((list) => <TmdbShelf key={list} id={tmdbListID.curated(kind, list)} title={curatedTitles[list]} />)}
-        <TmdbShelf id={tmdbListID.topRated(kind)} title="Top Rated" />
-        {genres[kind].map((g) => <TmdbShelf key={g.id} id={tmdbListID.genre(kind, g.id)} title={g.name} />)}
       </div>
     </div>
   );
