@@ -1,5 +1,6 @@
-/** The episode Next Episode plays (moved from Player.tsx): the same season's next one, else the next season's lowest;
- * among its copies, one from the library the current one plays from (spec 2.6, decision 13), else `best` of them. */
+/** The episode Next Episode plays (moved from Player.tsx): the same season's next one, else the next season's lowest.
+ * Among its copies, `best` of those from the library the current one plays from (spec 2.6, decision 13: a deliberate
+ * departure from native's NextUpFinder.best, which picks across every library), else `best` of all of them. */
 import { sourceKeyOf, type LibraryEntry } from "../library";
 
 export function nextEpisode(entries: LibraryEntry[], current: LibraryEntry | undefined,
@@ -15,5 +16,6 @@ export function nextEpisode(entries: LibraryEntry[], current: LibraryEntry | und
   }
   if (!copies.length) return undefined;
   const key = sourceKeyOf(current);
-  return copies.find((e) => sourceKeyOf(e) === key) ?? best(copies) ?? copies[0];
+  const same = copies.filter((e) => sourceKeyOf(e) === key);
+  return (same.length ? best(same) ?? same[0] : best(copies)) ?? copies[0];
 }

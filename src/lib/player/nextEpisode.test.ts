@@ -13,6 +13,13 @@ describe("next episode", () => {
     expect(nextEpisode([ep(5, 2), ep(6, 3), ep(-3, 3, "s2")], ep(5, 2), (c) => c[c.length - 1])?.id).toBe(6);
     expect(nextEpisode([ep(-1, 2, "s1"), ep(-3, 3, "s2"), ep(7, 3)], ep(-1, 2, "s1"), (c) => c.find((x) => x.id === 7))?.id).toBe(7);
   });
+  it("two versions from the same source: best of those (native's largest resume), not the list's first", () => {
+    const cur = ep(5, 2);
+    const entries = [cur, ep(6, 3), ep(7, 3), ep(-3, 3, "s2")];
+    const resume: Record<number, number> = { 6: 0, 7: 400, [-3]: 900 };
+    const largest = (c: { id: number }[]) => [...c].sort((a, b) => resume[b.id]! - resume[a.id]!)[0] as never;
+    expect(nextEpisode(entries, cur, largest)?.id).toBe(7);
+  });
   it("the next season's first episode", () => {
     const cur = ep(1, 9);
     expect(nextEpisode([cur, ep(2, 1, undefined, 2), ep(3, 2, undefined, 2)], cur, (c) => c[0])?.id).toBe(2);

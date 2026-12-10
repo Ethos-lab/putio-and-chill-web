@@ -43,6 +43,17 @@ describe("what a save tells a media server (native PlaybackSession)", () => {
     reportSave(r, at(14, { peek: true, closing: true }));
     expect(sent).toEqual([{ type: "started", seconds: 0 }, { type: "stopped", seconds: 0 }]);
   });
+  it("a peek closed before it ever started: nothing at all (native stop(at:))", () => {
+    const { sent, r } = reporter();
+    reportSave(r, at(5, { peek: true, closing: true }));
+    expect(sent).toEqual([]);
+  });
+  it("a save before playing: started at the resume point, as native", () => {
+    const { sent, r } = reporter();
+    r.startsAt(600);
+    reportSave(r, at(612, { paused: true }));
+    expect(sent).toEqual([{ type: "started", seconds: 600 }, { type: "progress", seconds: 612, paused: true }]);
+  });
   it("nothing after the close; nothing at all for another profile", () => {
     const { sent, r } = reporter();
     r.playing(0);

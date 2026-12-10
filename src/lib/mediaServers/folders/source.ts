@@ -7,7 +7,7 @@ import { decodeSubtitleBytes, isSubtitleName, sidecarTags } from "../sidecarSubt
 import { folderItemKey, sourceEntryIDs } from "../sourceID";
 import type { FolderRecord } from "../store";
 import type { ChapterAccess, EntrySource, MediaSource, PlaybackReport, PlayStream, SourceItem, SourceLibrary, SourceProgress, SourceSubtitle } from "../types";
-import { FOLDER_TEXT, permissionOf } from "./access";
+import { askPermission, FOLDER_TEXT, permissionOf } from "./access";
 
 type FolderRef = Extract<EntrySource, { kind: "folder" }>;
 
@@ -151,10 +151,25 @@ export class FolderSource implements MediaSource {
     return (await dir.getFileHandle(parts.at(-1)!)).getFile();
   }
 
-  /** The file itself, as a blob address the player can open; `release` frees it. */
+  /** The file itself, as a blob address the player can open; `release` frees it. Without permission (the browser
+   * forgot it after a reload, or refuses the read) it throws FolderPermissionError: the player offers "Allow access". */
   async stream(entry: LibraryEntry): Promise<PlayStream> {
-    const url = URL.createObjectURL(await this.fileAt(this.ref(entry).relativePath));
+    const path = this.ref(entry).relativePath;
+    if ((await permissionOf(this.handle)) !== "granted") throw new FolderPermissionError();
+    let file: File;
+    try {
+      file = await this.fileAt(path);
+    } catch (error) {
+      if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError")) throw new FolderPermissionError();
+      throw error;
+    }
+    const url = URL.createObjectURL(file);
     return { type: "file", url, release: () => URL.revokeObjectURL(url) };
+  }
+
+  /** Asks the browser to let this folder be read again. Call it straight from a click (a user gesture). */
+  askAccess(): Promise<boolean> {
+    return askPermission(this.handle);
   }
 
   /** A folder keeps no watch state: nothing to merge. */

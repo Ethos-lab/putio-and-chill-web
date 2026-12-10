@@ -17,6 +17,7 @@ import { useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { useAccount } from "../state/hooks";
 import { useProfiles } from "../state/profiles";
 import { useSession } from "../state/session";
+import { NOT_SIGNED_IN_PUTIO } from "../lib/player/playerText";
 
 const PutioCodeSignIn = lazy(() => import("../components/PutioCodeSignIn").then((m) => ({ default: m.PutioCodeSignIn })));
 
@@ -128,7 +129,7 @@ function SignedOutCard() {
       <div className="settings-account-row">
         <span className="settings-avatar" aria-hidden="true">p</span>
         <div className="settings-text">
-          <span className="settings-account-name">Not signed in to put.io</span>
+          <span className="settings-account-name">{NOT_SIGNED_IN_PUTIO}</span>
         </div>
         <button type="button" className="pill pill-small pill-primary" onClick={() => setSigningIn(true)}>Sign In</button>
       </div>

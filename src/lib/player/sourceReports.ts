@@ -14,10 +14,10 @@ export interface SaveReport {
   peek: boolean;
 }
 
-export function reportSave(reporter: Pick<PlayReporter, "saved" | "watched" | "closed">, s: SaveReport): void {
+export function reportSave(reporter: Pick<PlayReporter, "saved" | "watched" | "closed" | "closedIfStarted">, s: SaveReport): void {
   if (s.peek && !s.watched) {
-    // The server keeps it watched: stopped without a position.
-    if (s.closing) reporter.closed(0);
+    // The server keeps it watched: stopped without a position, and only if it heard this play start.
+    if (s.closing) reporter.closedIfStarted(0);
     return;
   }
   // No "progress" at the watched point: "played", once.

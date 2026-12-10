@@ -55,6 +55,28 @@ describe("play reporter", () => {
       expect(sent.filter((e) => e.type === "started")).toHaveLength(1);
     }
   });
+  it("as native: started says the resume point when a save, the watched point or the close comes first", () => {
+    for (const first of [(r: PlayReporter) => r.saved(612, true), (r: PlayReporter) => r.watched(), (r: PlayReporter) => r.closed(700)]) {
+      const sent: PlaybackReport[] = [];
+      const r = new PlayReporter({ report: async (e) => { sent.push(e); }, enabled: () => true });
+      r.startsAt(600);
+      first(r);
+      expect(sent[0]).toEqual({ type: "started", seconds: 600 });
+    }
+    const sent: PlaybackReport[] = [];
+    const r = new PlayReporter({ report: async (e) => { sent.push(e); }, enabled: () => true });
+    r.startsAt(600);
+    r.playing(603);
+    expect(sent[0]).toEqual({ type: "started", seconds: 603 });
+  });
+  it("closedIfStarted: stopped only after started (native stop(at:)), once", () => {
+    const sent: PlaybackReport[] = [];
+    const r = new PlayReporter({ report: async (e) => { sent.push(e); }, enabled: () => true });
+    r.closedIfStarted(0);
+    expect(sent).toEqual([]);
+    r.playing(3); r.closedIfStarted(0); r.closedIfStarted(0); r.saved(10, false);
+    expect(sent).toEqual([{ type: "started", seconds: 3 }, { type: "stopped", seconds: 0 }]);
+  });
   it("nothing starts again after the close", () => {
     const sent: PlaybackReport[] = [];
     const r = new PlayReporter({ report: async (e) => { sent.push(e); }, enabled: () => true });
@@ -154,6 +176,20 @@ describe("play sources", () => {
     main = true;
     p.reporter.saved(20, false);
     expect(reports.map((r) => r.type)).toEqual(["started", "progress"]);
+  });
+  it("a folder's access is asked through the play (Allow access); other sources have none", async () => {
+    const askAccess = vi.fn(async () => true);
+    const folderEntry = { id: -12, name: "f.mp4", startFrom: 0, source: { kind: "folder", sourceID: "f1", relativePath: "f.mp4", fileKey: "-1" } } as never;
+    const p = playSourceFor(folderEntry, -12, { source: fakeSource({ kind: "folder", canHaveMarkers: false, askAccess }), isMain: () => true });
+    expect(await p.allowAccess?.()).toBe(true);
+    expect(askAccess).toHaveBeenCalledOnce();
+    expect(playSourceFor(jfEntry, -10, { source: fakeSource(), isMain: () => true }).allowAccess).toBeUndefined();
+  });
+  it("a folder that needs permission: FolderPermissionError, never the couldn't-stream text", async () => {
+    const error = Object.assign(new Error("Allow access"), { name: "FolderPermissionError" });
+    const folderEntry = { id: -12, name: "f.mp4", startFrom: 0, source: { kind: "folder", sourceID: "f1", relativePath: "f.mp4", fileKey: "-1" } } as never;
+    const p = playSourceFor(folderEntry, -12, { source: fakeSource({ kind: "folder", stream: async () => { throw error; } }), isMain: () => true });
+    await expect(p.stream()).rejects.toMatchObject({ name: "FolderPermissionError" });
   });
   it("a Plex entry's markers go by its rating key; a server without markers has none", () => {
     const plexEntry = { id: -11, name: "p.mkv", startFrom: 0, source: { kind: "plex", serverID: "m1", ratingKey: "704", fileKey: "-1" } } as never;

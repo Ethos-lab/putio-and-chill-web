@@ -7,6 +7,7 @@ import type { LibraryEntry } from "../library";
 import type { ChapterAccess, MediaSource, PlaybackReport, PlayStream, SourceKind, SourceProgress } from "../mediaServers/types";
 import { PLAYER_TIMEOUT_MS } from "../positionSync";
 import type { MarkerSource } from "./markers";
+import { couldNotStreamText, WEBDAV_SIGN_IN_TEXT } from "./playerText";
 
 /** The subtitle tracks the menu lists, in put.io's shape, and their text as WebVTT. */
 export interface SubtitleProvider { name: string; list(): Promise<PutioSubtitle[]>; text(key: string): Promise<string> }
@@ -27,6 +28,8 @@ export interface PlaySource {
   subtitles: SubtitleProvider;
   chapters(): Promise<ChapterAccess | undefined>;
   markers?: { source: MarkerSource; itemID: string };
+  /** A folder whose stream threw FolderPermissionError: asks the browser again. Call it straight from a click. */
+  allowAccess?: () => Promise<boolean>;
 }
 
 /** A play that can't start, with the words to show. */
@@ -34,9 +37,7 @@ export class PlayError extends Error {
   constructor(message: string) { super(message); this.name = "PlayError"; }
 }
 
-/** Spec 2.14. */
-export const WEBDAV_SIGN_IN_TEXT = "This browser can't sign in to this WebDAV server for video. Try Chrome, Edge or Safari, or allow reading without a password on your home network.";
-export const couldNotStreamText = (server: string) => `${server} couldn't stream this video right now.`;
+export { couldNotStreamText, WEBDAV_SIGN_IN_TEXT };
 
 const abortError = () => new DOMException("The player closed.", "AbortError");
 
@@ -50,6 +51,7 @@ const abortError = () => new DOMException("The player closed.", "AbortError");
  * after a short rewatch of a watched video, calls `closed(0)` so the server keeps it watched. */
 export class PlayReporter {
   private started = false;
+  private startAt = 0;
   private played = false;
   private closed_ = false;
   private readonly report: (e: PlaybackReport) => Promise<void>;
@@ -68,8 +70,14 @@ export class PlayReporter {
     }
   }
 
+  /** Where this play starts (the resume point). A save, the watched point or the close coming before `playing`
+   * says "started" there, as native's `resumeFrom`. */
+  startsAt(seconds: number): void {
+    this.startAt = clean(seconds);
+  }
+
   /** False (and nothing sent) once closed or for another profile; otherwise started has been sent. */
-  private begin(seconds: number): boolean {
+  private begin(seconds = this.startAt): boolean {
     if (this.closed_ || !this.enabled()) return false;
     if (!this.started) {
       this.started = true;
@@ -85,19 +93,27 @@ export class PlayReporter {
 
   /** A save (every 10 s, and at a pause): "progress". */
   saved(seconds: number, paused: boolean): void {
-    if (this.begin(seconds)) this.send({ type: "progress", seconds: clean(seconds), paused });
+    if (this.begin()) this.send({ type: "progress", seconds: clean(seconds), paused });
   }
 
   /** The watched point was reached: "played", once per play. */
   watched(): void {
-    if (this.played || !this.begin(0)) return;
+    if (this.played || !this.begin()) return;
     this.played = true;
     this.send({ type: "played" });
   }
 
   /** The player is closing: "stopped", once; nothing is sent after it. */
   closed(seconds: number): void {
-    if (!this.begin(seconds)) return;
+    if (!this.begin()) return;
+    this.closed_ = true;
+    this.send({ type: "stopped", seconds: clean(seconds) });
+  }
+
+  /** "stopped" only when "started" was sent (native's `stop(at:)`): a short rewatch closed before it played says
+   * nothing. */
+  closedIfStarted(seconds: number): void {
+    if (!this.started || this.closed_ || !this.enabled()) return;
     this.closed_ = true;
     this.send({ type: "stopped", seconds: clean(seconds) });
   }
@@ -230,5 +246,6 @@ export function playSourceFor(entry: LibraryEntry | undefined, id: number, deps:
     subtitles: mediaSubtitles(source, entry),
     chapters: () => source.rangeRead(entry).catch(() => undefined),
     ...(source.canHaveMarkers && itemID !== undefined ? { markers: { source, itemID } } : {}),
+    ...(source.askAccess ? { allowAccess: () => source.askAccess!() } : {}),
   };
 }

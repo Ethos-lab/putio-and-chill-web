@@ -93,6 +93,36 @@ describe("FolderSource", () => {
     tree.permission.state = "prompt";
     await expect(read(source)).rejects.toBeInstanceOf(FolderPermissionError);
   });
+  it("stream without permission (a reload): FolderPermissionError, nothing opened", async () => {
+    const create = vi.spyOn(URL, "createObjectURL");
+    const { tree, source } = make();
+    const entry = (await read(source)).items[0]!.entry;
+    for (const state of ["prompt", "denied"] as const) {
+      tree.permission.state = state;
+      await expect(source.stream(entry)).rejects.toBeInstanceOf(FolderPermissionError);
+    }
+    expect(create).not.toHaveBeenCalled();
+  });
+  it("stream refused by the browser (NotAllowedError, SecurityError): FolderPermissionError", async () => {
+    const { tree, source } = make();
+    const entry = (await read(source)).items[0]!.entry;
+    for (const name of ["NotAllowedError", "SecurityError"]) {
+      vi.spyOn(tree.root, "getDirectoryHandle").mockRejectedValueOnce(new DOMException("No.", name));
+      await expect(source.stream(entry)).rejects.toBeInstanceOf(FolderPermissionError);
+    }
+    // A file that's gone is not a permission matter.
+    vi.spyOn(tree.root, "getDirectoryHandle").mockRejectedValueOnce(new DOMException("Gone.", "NotFoundError"));
+    await expect(source.stream(entry)).rejects.not.toBeInstanceOf(FolderPermissionError);
+  });
+  it("askAccess asks the browser (the click) and says whether it was allowed", async () => {
+    const { tree, source } = make();
+    tree.permission.state = "prompt";
+    tree.permission.grant = false;
+    expect(await source.askAccess()).toBe(false);
+    tree.permission.grant = true;
+    expect(await source.askAccess()).toBe(true);
+    expect(tree.permission.state).toBe("granted");
+  });
   it("stream is a blob address that release revokes", async () => {
     const create = vi.fn(() => "blob:abc");
     const revoke = vi.fn();

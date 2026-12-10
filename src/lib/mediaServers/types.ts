@@ -49,4 +49,6 @@ export interface MediaSource extends MarkerSource {
   subtitles(entry: LibraryEntry): Promise<SourceSubtitle[]>;
   subtitleText(entry: LibraryEntry, id: string): Promise<string>;
   rangeRead(entry: LibraryEntry): Promise<ChapterAccess | undefined>;
+  /** A folder: asks the browser for read access again (from a click). True when allowed. */
+  askAccess?(): Promise<boolean>;
 }

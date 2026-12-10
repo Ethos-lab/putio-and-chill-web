@@ -541,8 +541,8 @@ Part 3's player (`src/pages/Player.tsx`, lazy) gets a `PlaySource` for the entry
   - Jellyfin: the earliest `Intro` segment with an end after its start, and the latest `Outro` start.
   - Plex: the first `intro` marker with an end after its start, and the `credits` marker flagged `final`, else the
     latest credits marker.
-- **Next Episode** picks, among the next episode's copies, one from the same source first, then the best copy
-  (2.8).
+- **Next Episode** picks, among the next episode's copies, the best one from the same source first, then the best
+  copy of all (2.8; decision 13, a deliberate departure from native).
 
 ### 2.7 The credits tracker (part 3's leftovers)
 
@@ -1027,7 +1027,13 @@ Native's test vectors for `SourceID.stable`, computed with native's algorithm:
     `resetToMainOrDefaults(withoutPutio:)`.
 12. **The Get gate hides entry points** instead of disabling them, as native. Search's disabled button goes.
 13. **Play uses the copy watched last** across libraries, then put.io, then the order the libraries are listed in.
-    Next Episode prefers the same source.
+    Next Episode prefers the same source: among the next episode's copies from the library playing now, the best one
+    (the copy watched last, as `bestCopy`); only when that library has none, the best of all copies.
+    - **A deliberate departure from native.** Native's `NextUpFinder.best` picks across every library the copy with
+      the largest `resumeSeconds`, with no source preference.
+    - **Why.** The web's copy rule (`resumeForTitleOf`) already carries the position of the copy watched last into
+      whichever copy plays ("Resumed at … from another version"). So native's largest-resume pick keeps no progress
+      that this doesn't. Staying on one library also avoids switching servers, reach or sign-in mid-binge.
 14. **Folders only with File System Access** (Chromium on a computer). A per-visit `webkitdirectory` fallback for
     Safari and Firefox was left out: a library that empties on every reload, with watch state pointing at nothing, is
     worse than an honest "needs Chrome or Edge".
