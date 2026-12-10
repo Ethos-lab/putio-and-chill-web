@@ -1055,6 +1055,19 @@ describe("a Kids profile can't be left without the PIN", () => {
     expect(s.controller.activeKidsAge()).toBeUndefined();
   });
 
+  it("locking again tells the listeners (an open PIN gate closes), only when it was open", async () => {
+    const s = await withPin("main-pin.json", { inKids: true });
+    const listener = vi.fn();
+    s.controller.subscribe(listener);
+    s.controller.relockKids();
+    expect(listener).not.toHaveBeenCalled();
+    await s.controller.checkKidsPin("1234");
+    listener.mockClear();
+    s.controller.relockKids();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(s.controller.kidsLocked()).toBe(true);
+  });
+
   it("picking a Kids profile never asks; going into another Kids profile locks it again", async () => {
     const s = await withPin("main-pin.json");
     const { id: mia } = await s.controller.add({ name: "Mia", icon: "star", takeHistory: false, kids: { birthYear: 2019, birthMonth: 3 } });

@@ -954,7 +954,10 @@ export class ProfileController {
 
   /** What the PIN opened closes again (the app left Settings and Who's watching?). */
   relockKids(): void {
+    const wasOpen = this.kidsPass;
     this.relock();
+    // An open PIN gate (a screen's `kidsLocked`) closes again.
+    if (wasOpen) this.changed();
   }
 
   private relock(): void {
