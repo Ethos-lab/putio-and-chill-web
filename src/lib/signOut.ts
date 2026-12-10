@@ -8,6 +8,7 @@ import { clearChapters } from "./player/chapters/cache";
 import { clearPerson } from "./personClear";
 import { readApplied, writeApplied } from "./profiles/appliedRecord";
 import { forgetProfileCopies } from "./profiles/forgetCopies";
+import { clearRatingAsks } from "./ratings";
 import { clearPendingTransfers } from "./smartGet";
 import { clearSourcesFile } from "./sourcesFile";
 
@@ -46,6 +47,7 @@ export const accountEpoch = (): number => epoch;
 export function forgetAccount(): void {
   epoch += 1;
   clearPerson();
+  clearRatingAsks();
   clearChapters();
   // Nothing of a profile is held any more (also when the profile code never loaded): the record, and the family's
   // profile copies kept in this browser (the controller's leave already did this when it ran).

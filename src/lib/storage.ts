@@ -89,6 +89,10 @@ export const keys = {
   sourcesFile: "pc.sourcesFile.v1",
   /** The person's seen marks per title (lib/profiles/titleMarks.ts). */
   titleMarks: "pc.titleMarks.v1",
+  /** The person's ratings: key → { value: 1–10 or null, at } (lib/ratings.ts). */
+  ratings: "pc.ratings.v1",
+  /** Titles already asked "How was it?" about, per profile id, newest last (lib/ratings.ts). */
+  ratingAsks: "pc.ratingAsks.v1",
   /** The person's plays on every device, newest first (lib/profiles/logs.ts). */
   watchLog: "pc.watchLog.v1",
   /** put.io files known to be gone: `{ missingSince: {id: ms}, gone: [id] }` (lib/library.ts). */

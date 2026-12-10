@@ -14,7 +14,7 @@ import type { PutioAccount, PutioClient } from "../../api/putio";
 import { loadAttempts, lockedFor, makePin, MAX_WRONG, pinMatches, recordAttempt, saveAttempts } from "../kids/kidsPin";
 import { APPLIED_KEY, readApplied, writeApplied, type AppliedRecord } from "./appliedRecord";
 import { browserKeyValue, type KeyValue } from "./keyValue";
-import { mergeChanges, mergeWatchLog, setOwn } from "./logs";
+import { mergeChanges, mergeRatings, mergeWatchLog, setOwn } from "./logs";
 import { applied, capture, hasOwnHistory, personalFrom, withPersonal, type Applied, type PersonIO, type PersonState } from "./personState";
 import {
   asSaved, clearedPin, defaultPersonalSettings, hasKidsPin, isKidsProfile, kidsAge, newProfile, sameContent, type KidsInfo, type Profile,
@@ -506,6 +506,8 @@ export class ProfileController {
       const restored = profile.isMain && Object.keys(this.mainUnsent()).length > 0;
       const watch = this.watchState(target, current);
       const result = applied({ ...target, watch: { positions: watch.positions, hiddenCards: watch.hiddenCards, log: watch.log }, seen: watch.seen }, current.settings);
+      // The profile the browser holds already keeps the ratings made here that are newer.
+      if (this.holds(target)) result.ratings = mergeRatings(target.ratings, current.ratings);
       this.deps.person.write(result, target);
       // Picked again after it was gone (put.io listed it again): it's in use, so it's saved again.
       this.forgotten.delete(target.id);
@@ -734,7 +736,8 @@ export class ProfileController {
     const unchangedHere = JSON.stringify(current.recentSearches) === JSON.stringify(before.recentSearches);
     const result: Applied = {
       watch, settings, myList: mergeChanges(after.myList, current.myList, this.clock()),
-      recentSearches: unchangedHere ? [...after.recentSearches] : current.recentSearches, subtitleChoices: choices, followsShared: after.isMain,
+      recentSearches: unchangedHere ? [...after.recentSearches] : current.recentSearches, subtitleChoices: choices,
+      ratings: mergeRatings(after.ratings, current.ratings), followsShared: after.isMain,
     };
     this.applying += 1;
     try {

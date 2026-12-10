@@ -7,12 +7,13 @@ import { library, type PersonWatch } from "../library";
 import { clearPerson } from "../personClear";
 import { myListChanges, replaceMyList } from "../myList";
 import { changedAt, resetChanges, type PersonPart } from "../personChanges";
+import { allRatings, replaceRatings } from "../ratings";
 import { recentSearches, replaceRecentSearches } from "../recentSearches";
 import { loadSettings, replaceSettings, type AppSettings } from "../settings";
-import { mergeChanges, mergeWatchLog, savedTitles, setOwn } from "./logs";
+import { mergeChanges, mergeRatings, mergeWatchLog, savedTitles, setOwn } from "./logs";
 import {
   asSaved, isKidsProfile, mergeProfiles, sameContent, type MyListChange, type PersonalSettings, type Profile, type SubtitleChoiceRecord,
-  type WatchProgressRecord,
+  type TitleRating, type WatchProgressRecord,
 } from "./profileFile";
 import { mergeMarks } from "./titleMarks";
 
@@ -23,6 +24,7 @@ export interface PersonState {
   myList: MyListChange[];
   recentSearches: string[];
   subtitleChoices: Record<string, SubtitleChoiceRecord>;
+  ratings: Record<string, TitleRating>;
   /** Files gone from the library long enough (`LibraryIndex.longGone`): they leave the profile. */
   longGone: ReadonlySet<number>;
   /** Files whose watched mark has no position (`LibraryIndex.marksWithoutPosition`): exported as this browser's, but
@@ -36,6 +38,7 @@ export interface Applied {
   myList: MyListChange[];
   recentSearches: string[];
   subtitleChoices: Record<string, SubtitleChoiceRecord>;
+  ratings: Record<string, TitleRating>;
   /** The main profile: put.io's positions are read and sent. */
   followsShared: boolean;
 }
@@ -57,6 +60,7 @@ export function personalFrom(settings: AppSettings, base: PersonalSettings): Per
   else out.defaultResolution = settings.defaultResolution;
   out.oneTapGet = settings.oneTapGet;
   out.skipIntros = settings.skipIntros;
+  out.askForRating = settings.askForRating;
   out.smartGet = {};
   if (settings.smartGet.resolution !== null) out.smartGet.resolution = settings.smartGet.resolution;
   if (settings.smartGet.maxSizeGB !== null) out.smartGet.maxSizeGB = settings.smartGet.maxSizeGB;
@@ -76,6 +80,7 @@ export function withPersonal(settings: AppSettings, personal: PersonalSettings, 
     defaultResolution: personal.defaultResolution ?? null,
     oneTapGet: personal.oneTapGet,
     skipIntros: personal.skipIntros,
+    askForRating: personal.askForRating,
     smartGet: { resolution: personal.smartGet.resolution ?? null, maxSizeGB: personal.smartGet.maxSizeGB ?? null },
     imdbWatchlist: imdbLink,
   };
@@ -85,7 +90,7 @@ export function withPersonal(settings: AppSettings, personal: PersonalSettings, 
 function samePersonal(a: PersonalSettings, b: PersonalSettings): boolean {
   const s = (p: PersonalSettings) => [
     p.audioLanguage, p.subtitleLanguages, p.subtitleStyle.size, p.subtitleStyle.background, p.subtitleStyle.color, p.subtitleStyle.typeface,
-    p.autoPlayNextEpisode, p.autoPlayCountdown, p.defaultResolution, p.oneTapGet, p.skipIntros, p.smartGet.resolution, p.smartGet.maxSizeGB,
+    p.autoPlayNextEpisode, p.autoPlayCountdown, p.defaultResolution, p.oneTapGet, p.skipIntros, p.askForRating, p.smartGet.resolution, p.smartGet.maxSizeGB,
   ];
   return JSON.stringify(s(a)) === JSON.stringify(s(b));
 }
@@ -131,6 +136,7 @@ export function capture(state: PersonState, into: Profile, now: number): Profile
   }
   mine.watch = { positions, hiddenCards: { ...state.watch.hiddenCards }, log: mergeWatchLog(into.watch.log, state.watch.log) };
   mine.seen = mergeMarks(into.seen, state.watch.seen, now);
+  mine.ratings = mergeRatings(into.ratings, state.ratings);
 
   const settingsAt = state.changedAt.settings;
   if (settingsAt !== undefined && settingsAt > into.settingsAt) {
@@ -185,6 +191,7 @@ export function applied(profile: Profile, current: AppSettings): Applied {
     myList: p.myList,
     recentSearches: p.recentSearches,
     subtitleChoices: p.subtitleChoices,
+    ratings: p.ratings,
     followsShared: p.isMain,
   };
 }
@@ -216,7 +223,7 @@ export const browserPerson: PersonIO = {
     for (const [id, choice] of Object.entries(allChoices())) setOwn(choices, id, toChoiceRecord(choice));
     return {
       watch: library.exportWatchState(), settings: loadSettings(), changedAt: changedAt(), myList: myListChanges(),
-      recentSearches: recentSearches(), subtitleChoices: choices, longGone: library.longGone(),
+      recentSearches: recentSearches(), subtitleChoices: choices, ratings: allRatings(), longGone: library.longGone(),
       marksOnly: library.marksWithoutPosition(),
     };
   },
@@ -233,6 +240,7 @@ export const browserPerson: PersonIO = {
       if (choice) setOwn(choices, id, choice);
     }
     replaceChoices(choices);
+    replaceRatings(a.ratings);
     resetChanges();
   },
   holdShared(held) {

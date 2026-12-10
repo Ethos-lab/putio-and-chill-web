@@ -15,7 +15,7 @@ const kid = () => fixture("kid.json");
 function state(extra: Partial<PersonState> = {}): PersonState {
   return {
     watch: { positions: {}, hiddenCards: {}, log: [], seen: {} }, settings: defaultSettings, changedAt: {}, myList: [],
-    recentSearches: [], subtitleChoices: {}, longGone: new Set(), ...extra,
+    recentSearches: [], subtitleChoices: {}, ratings: {}, longGone: new Set(), ...extra,
   };
 }
 const position = (source: WatchProgressRecord["source"], at: number, extra: Partial<WatchProgressRecord> = {}): WatchProgressRecord =>
@@ -24,7 +24,7 @@ const watch = (positions: Record<string, WatchProgressRecord>, hiddenCards: Reco
 /** What this browser holds right after `profile` was applied. */
 function stateOf(profile: Profile, settings: AppSettings = defaultSettings): PersonState {
   const a = applied(profile, settings);
-  return state({ watch: a.watch, settings: a.settings, myList: a.myList, recentSearches: a.recentSearches, subtitleChoices: a.subtitleChoices });
+  return state({ watch: a.watch, settings: a.settings, myList: a.myList, recentSearches: a.recentSearches, subtitleChoices: a.subtitleChoices, ratings: a.ratings });
 }
 
 describe("personal settings", () => {
@@ -59,6 +59,20 @@ describe("personal settings", () => {
     const profile = { ...sara(), settings: { ...sara().settings, skipIntros: true } };
     expect(applied(profile, defaultSettings).settings.skipIntros).toBe(true);
     expect(withPersonal(defaultSettings, profile.settings, null).skipIntros).toBe(true);
+  });
+
+  it("askForRating round-trips through the profile", () => {
+    const profile = { ...sara(), settings: { ...sara().settings, askForRating: false } };
+    expect(applied(profile, defaultSettings).settings.askForRating).toBe(false);
+    const out = capture(state({ settings: { ...defaultSettings, askForRating: false }, changedAt: { settings: sara().settingsAt + 5000 } }), sara(), sara().settingsAt + 60_000);
+    expect(out.settings.askForRating).toBe(false);
+  });
+
+  it("ratings: the newer entry wins either way, and applying gives the profile's", () => {
+    const into = { ...sara(), ratings: { "m:949": { value: 6, at: 10 } } };
+    expect(capture(state({ ratings: { "m:949": { value: 8, at: 5 } } }), into, t0).ratings).toEqual({ "m:949": { value: 6, at: 10 } });
+    expect(capture(state({ ratings: { "m:949": { value: 8, at: 5 } } }), { ...sara(), ratings: {} }, t0).ratings).toEqual({ "m:949": { value: 8, at: 5 } });
+    expect(applied(into, defaultSettings).ratings).toEqual(into.ratings);
   });
 
   it("turning skipIntros on here is written into the profile", () => {

@@ -95,7 +95,7 @@ class FakePutio implements ProfilePutio {
 function emptyState(): PersonState {
   return {
     watch: { positions: {}, hiddenCards: {}, log: [], seen: {} }, settings: { ...defaultSettings }, changedAt: {}, myList: [],
-    recentSearches: [], subtitleChoices: {}, longGone: new Set(),
+    recentSearches: [], subtitleChoices: {}, ratings: {}, longGone: new Set(),
   };
 }
 
@@ -110,7 +110,7 @@ class FakePerson implements PersonIO {
   write(a: Applied, profile: Profile) {
     this.state = {
       ...this.state, watch: structuredClone(a.watch), settings: { ...a.settings }, changedAt: {}, myList: structuredClone(a.myList),
-      recentSearches: [...a.recentSearches], subtitleChoices: structuredClone(a.subtitleChoices),
+      recentSearches: [...a.recentSearches], subtitleChoices: structuredClone(a.subtitleChoices), ratings: structuredClone(a.ratings),
     };
     this.follows = a.followsShared;
     this.held = false;
@@ -290,6 +290,20 @@ describe("a browser joining an account with profiles", () => {
     expect(controller.hasUnclaimedHistory()).toBe(false);
     expect(controller.needsPicker()).toBe(false);
     expect(controller.activeProfile()?.id).toBe(main.id);
+  });
+
+  it("switching to a profile writes its ratings to the browser", async () => {
+    const s = setup();
+    const main = profile("Amir", { isMain: true });
+    const sara = { ...profile("Sara"), ratings: { "m:949": { value: 8, at: t0 } } };
+    s.putio.put(main);
+    s.putio.put(sara);
+    s.kv.write(activeProfileKey(ACCOUNT), main.id);
+    s.kv.write(APPLIED_KEY, JSON.stringify({ account: ACCOUNT, id: main.id, isMain: true, isKids: false }));
+    await s.controller.start();
+    await s.controller.pick(sara.id);
+    expect(s.person.writes.at(-1)?.applied.ratings).toEqual({ "m:949": { value: 8, at: t0 } });
+    expect(s.person.state.ratings).toEqual({ "m:949": { value: 8, at: t0 } });
   });
 
   it("picking another profile gives main the history first; Sara's file doesn't get it", async () => {

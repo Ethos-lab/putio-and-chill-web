@@ -3,8 +3,8 @@
  * profile's copy did (lib/profiles/personState.ts). Applying a profile starts them over. */
 import { keys, readJSON, writeJSON, writeString } from "./storage";
 
-export type PersonPart = "settings" | "searches" | "imdb";
-const PARTS: readonly PersonPart[] = ["settings", "searches", "imdb"];
+export type PersonPart = "settings" | "searches" | "imdb" | "ratings";
+const PARTS: readonly PersonPart[] = ["settings", "searches", "imdb", "ratings"];
 
 export function changedAt(): Partial<Record<PersonPart, number>> {
   const saved = readJSON<Record<string, unknown>>(keys.personChangedAt, {});

@@ -33,6 +33,9 @@ export function PlaybackPage() {
       <Group footer="Skips the opening titles of TV episodes when their times are known. Otherwise a Skip Intro button shows while they play.">
         <ToggleRow label="Skip intros automatically" checked={s.skipIntros} onChange={(skipIntros) => updateSettings({ skipIntros })} />
       </Group>
+      <Group footer="When you finish a movie or an episode, the app asks how it was, once. Your ratings stay in your profile.">
+        <ToggleRow label="Ask for a rating after watching" checked={s.askForRating} onChange={(askForRating) => updateSettings({ askForRating })} />
+      </Group>
     </>
   );
 }

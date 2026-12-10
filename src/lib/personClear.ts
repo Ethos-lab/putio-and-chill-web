@@ -4,6 +4,7 @@ import { replaceChoices } from "../components/player/subtitleChoices";
 import { library } from "./library";
 import { clearMyList } from "./myList";
 import { resetChanges } from "./personChanges";
+import { clearRatings } from "./ratings";
 import { replaceRecentSearches } from "./recentSearches";
 import { loadSettings, replaceSettings, withoutPerson } from "./settings";
 
@@ -12,6 +13,7 @@ export function clearPerson(): void {
   clearMyList();
   replaceRecentSearches([]);
   replaceChoices({});
+  clearRatings();
   replaceSettings(withoutPerson(loadSettings()));
   resetChanges();
 }

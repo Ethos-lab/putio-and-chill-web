@@ -43,6 +43,8 @@ export interface AppSettings {
   autoPlayCountdown: boolean;
   /** TV episodes skip their intro by themselves when its times are known (per profile). */
   skipIntros: boolean;
+  /** Ask "How was it?" after a movie or episode is watched (per profile). */
+  askForRating: boolean;
   /** Preferred subtitle languages in order (ISO 639-1); empty = off. Set this list: `subtitleLanguage` follows it. */
   subtitleLanguages: string[];
   /** The list's first entry, null = off (what older builds read). */
@@ -78,6 +80,7 @@ export const defaultSettings: AppSettings = {
   autoPlayNextEpisode: true,
   autoPlayCountdown: true,
   skipIntros: false,
+  askForRating: true,
   subtitleLanguages: [],
   subtitleLanguage: null,
   audioLanguage: null,
@@ -98,7 +101,7 @@ export const defaultSettings: AppSettings = {
  * The IMDb link is the person's too, kept in the profile beside them (`imdbWatchlist`). */
 export const PERSONAL_KEYS: readonly (keyof AppSettings)[] = [
   "audioLanguage", "subtitleLanguage", "subtitleLanguages", "subtitleStyle", "autoPlayNextEpisode", "autoPlayCountdown",
-  "defaultResolution", "oneTapGet", "smartGet", "skipIntros",
+  "defaultResolution", "oneTapGet", "smartGet", "skipIntros", "askForRating",
 ];
 
 /** The same settings with the person's (their settings and IMDb link) back to the defaults; the house's and this

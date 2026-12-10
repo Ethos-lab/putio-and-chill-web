@@ -3,6 +3,7 @@ import { lastSourceError, searchReleases } from "../api/sources";
 import { SourceError, type SourceProvider } from "../api/sources/types";
 import { cachedChapters, fileChapters } from "./player/chapters";
 import { myListChanges, toggleMyList } from "./myList";
+import { markAsked, rate } from "./ratings";
 import { noteSearch, recentSearches } from "./recentSearches";
 import { accountEpoch, forgetAccount, leaveAccount, setLeaveAccount } from "./signOut";
 import { APPLIED_KEY } from "./profiles/appliedRecord";
@@ -35,6 +36,14 @@ describe("forgetAccount (sign-out)", () => {
     expect(lastSourceError("down")).toBeUndefined();
     expect(versionsReplaced("acct")).toEqual([1]);
     expect(cachedChapters(5)).toBeUndefined();
+  });
+
+  it("forgets the ratings and the asked-about lists", () => {
+    rate("m:949", 8);
+    markAsked("p1", "m:949");
+    forgetAccount();
+    expect(localStorage.getItem("pc.ratings.v1")).toBeNull();
+    expect(localStorage.getItem("pc.ratingAsks.v1")).toBeNull();
   });
 
   it("forgets the person: My List and recent searches too", () => {
