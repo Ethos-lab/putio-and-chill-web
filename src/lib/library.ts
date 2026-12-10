@@ -824,13 +824,25 @@ export class LibraryIndex {
   // MARK: Media servers
 
   /** The media servers' writes (reads put in place, removals, their watch state): a lazy chunk, loaded only when a
-   * media server is there. */
+   * media server is there. Fetch them before a server's read starts: a sign-out or removal after this drops the read.
+   * Rejects when the chunk can't load (a stale deploy, offline). */
   sources(): Promise<LibrarySources> {
     return import("./mediaServers/librarySources").then((m) => m.librarySources(this));
   }
 
   /** A media server's last read, if it was read. */
   sourceStatus(key: SourceKey): SourceStatus | undefined { return this.snapshot.sources?.[key]; }
+  /** When the media servers were last read: the oldest of their reads (0: none read yet). */
+  sourcesReadAt(): number {
+    const reads = Object.values(this.snapshot.sources ?? {}).map((s) => s.readAt);
+    return reads.length ? Math.min(...reads) : 0;
+  }
+  /** The media servers the library holds something of: entries or a read. */
+  heldSourceKeys(): SourceKey[] {
+    return [...new Set([...this.snapshot.entries.map(sourceKeyOf), ...Object.keys(this.snapshot.sources ?? {})])].filter((k) => k !== "putio");
+  }
+  /** Shows a change made from outside (`sourcesRefreshing`, set while media servers are read). */
+  touch(): void { this.emit(); }
 
   // MARK: Files gone
 

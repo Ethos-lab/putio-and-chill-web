@@ -266,6 +266,10 @@ h2 { font-size: 21px; font-weight: 600; }
 /* Sign in */
 .signin { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; background: radial-gradient(900px 500px at 70% 0%, rgba(91, 79, 224, 0.25), transparent 60%), var(--bg); }
 .signin-card { width: min(460px, 100%); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.signin-panel { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.signin-panel-compact { gap: 10px; }
+.signin-panel-compact .device-code { font-size: 32px; padding: 10px 22px; }
+.signin-panel-compact .signin-token { margin-top: 6px; text-align: start; }
 .signin-steps { margin: 4px 0 0; padding: 0; list-style-position: inside; color: rgba(255, 255, 255, 0.85); }
 .device-code { font-size: 44px; font-weight: 300; letter-spacing: 0.3em; padding: 14px 28px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .signin-token { width: 100%; margin-top: 18px; color: var(--muted); font-size: 14px; }

@@ -1,7 +1,8 @@
 /** Settings: a hub of pages, like the iPhone app's (account card, then Playback, Smart Get, Library, services).
  * The open page is in the address (?page=…), so Back returns to the hub. */
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { Dialog } from "../components/files/Dialog";
 import { PinPad } from "../components/profiles/PinPad";
 import { Group, NavRow, glyphs } from "../components/settings/Controls";
 import {
@@ -15,6 +16,8 @@ import { useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { useAccount } from "../state/hooks";
 import { useProfiles } from "../state/profiles";
 import { useSession } from "../state/session";
+
+const PutioCodeSignIn = lazy(() => import("../components/PutioCodeSignIn").then((m) => ({ default: m.PutioCodeSignIn })));
 
 const pages: Record<string, { title: string; render: () => ReactNode }> = {
   playback: { title: "Playback", render: () => <PlaybackPage /> },
@@ -104,8 +107,40 @@ function sourcesValue(status: SourcesStatus, isOn: (id: string) => boolean): str
   return undefined;
 }
 
-/** put.io account: who, how much space, sign out (asks first; inside a Kids profile that's locked, the PIN first). */
+/** put.io account: who, how much space, sign out (asks first; inside a Kids profile that's locked, the PIN first).
+ * Without put.io: sign in with a code. */
 function AccountCard() {
+  const session = useSession();
+  if (!session.putio) return <SignedOutCard />;
+  return <SignedInCard />;
+}
+
+function SignedOutCard() {
+  const [signingIn, setSigningIn] = useState(false);
+  return (
+    <section className="settings-account" aria-label="put.io account">
+      <div className="settings-account-row">
+        <span className="settings-avatar" aria-hidden="true">p</span>
+        <div className="settings-text">
+          <span className="settings-account-name">Not signed in to put.io</span>
+        </div>
+        <button type="button" className="pill pill-small pill-primary" onClick={() => setSigningIn(true)}>Sign In</button>
+      </div>
+      {signingIn && (
+        <Dialog title="Sign in to put.io" onClose={() => setSigningIn(false)}>
+          <Suspense fallback={<div className="device-code" aria-hidden="true">······</div>}>
+            <PutioCodeSignIn compact onSignedIn={() => setSigningIn(false)} />
+          </Suspense>
+          <div className="actions">
+            <button type="button" className="pill" onClick={() => setSigningIn(false)}>Cancel</button>
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
+}
+
+function SignedInCard() {
   const session = useSession();
   const { controller, kidsAge } = useProfiles();
   const account = useAccount().data;
@@ -139,7 +174,7 @@ function AccountCard() {
       )}
       {confirming && (
         <div className="settings-confirm" role="alertdialog" aria-label="Sign out of put.io?">
-          <span>Sign out of put.io? This browser forgets your library and sign-ins.</span>
+          <span>Sign out of put.io? This browser forgets your put.io library and profiles. Your media servers stay.</span>
           <div className="chips">
             <button type="button" className="pill pill-small" onClick={() => setConfirming(false)}>Cancel</button>
             <button type="button" className="pill pill-small pill-danger" onClick={signOut}>Sign Out</button>

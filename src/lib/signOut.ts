@@ -3,7 +3,8 @@
  * the chapter cache, the lists of titles asked "How was it?" about, the search sources file, the downloads sent from here (as the native TransferMonitor
  * does) and the sources' last errors, and the IMDb watch history (its saved key and ratings index, and a loaded store's memory, so a load still running can't write it back). Records kept per account (Keep one version's handled transfers) stay: they're
  * already that account's own. Before that, the profile in use gets its last save (`leaveAccount`). The profile copies
- * go too, only the deleted-here memory stays. */
+ * go too, only the deleted-here memory stays. Media servers and their sign-ins stay: they are this browser's, not the
+ * put.io account's. */
 import { clearLastSourceErrors } from "../api/sources";
 import { clearIMDbRatings } from "./imdbRatings";
 import { keys, writeString } from "./storage";

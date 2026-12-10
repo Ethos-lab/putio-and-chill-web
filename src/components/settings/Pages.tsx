@@ -10,7 +10,8 @@ import { isSourceOn, cleanLanguages, languageName, languages, moveLanguage, qual
 import { reloadSourcesFile, useSearchSources } from "../../lib/sourcesFile";
 import { defaultMoviesPath, defaultTVPath, displayPath } from "../../lib/smartGet";
 import { useProfiles } from "../../state/profiles";
-import { refreshLibrary, useLibrary } from "../../state/hooks";
+import { refreshAllLibraries, useLibrary } from "../../state/hooks";
+import { useMediaServers } from "../../lib/mediaServers/store";
 import { useSession } from "../../state/session";
 import { ChevronRight } from "../Icons";
 import { AsyncSaveField, Group, Row, SaveField, SelectRow, ToggleRow, type Option } from "./Controls";
@@ -206,12 +207,17 @@ export function LibraryPage() {
   const s = useSettings();
   const lib = useLibrary();
   const { putio } = useSession();
+  const servers = useMediaServers();
   const [status, setStatus] = useState<string>();
+  // put.io or a media server being read.
+  const updating = lib.isRefreshing || lib.sourcesRefreshing;
+  const canUpdate = Boolean(putio) || servers.jellyfin.length + servers.plexServers.length + servers.webdav.length + servers.folders.length > 0;
+  const readAt = Math.max(lib.updatedAt, lib.sourcesReadAt());
   async function updateNow() {
-    if (!putio) return;
+    if (!canUpdate) return;
     const before = lib.entries.length;
     setStatus(undefined);
-    await refreshLibrary(putio);
+    await refreshAllLibraries(putio);
     const added = lib.entries.length - before;
     setStatus(added > 0 ? `Updated · ${added} new` : "Up to date");
   }
@@ -225,9 +231,9 @@ export function LibraryPage() {
       </Group>
       <Group>
         <Row label="Videos" description={lib.isRefreshing ? lib.progressText : undefined}><span className="muted">{lib.entries.length}</span></Row>
-        <Row label="Last updated"><span className="muted" aria-live="polite">{lib.isRefreshing ? "Updating…" : status ?? ago(lib.updatedAt)}</span></Row>
+        <Row label="Last updated"><span className="muted" aria-live="polite">{updating ? "Updating…" : status ?? ago(readAt)}</span></Row>
         <Row label="Update now" description="Reads Movies, TV Series, your picked folders and the videos at the top of put.io again.">
-          <button type="button" className="pill pill-small" disabled={lib.isRefreshing || !putio} onClick={() => void updateNow()}>{lib.isRefreshing ? "Updating…" : "Update Now"}</button>
+          <button type="button" className="pill pill-small" disabled={updating || !canUpdate} onClick={() => void updateNow()}>{updating ? "Updating…" : "Update Now"}</button>
         </Row>
       </Group>
     </>

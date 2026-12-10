@@ -253,6 +253,39 @@ describe("library with media servers", () => {
     expect(lib.entries.map((e) => e.id)).toEqual([-20]);
     expect(lib.sourceStatus("jf:s1")).toBeUndefined();
   });
+  it("the sign-out checkpoint is when the writes are handed out: a sign-out during the server's read drops it", async () => {
+    const s = await lib.sources();
+    // The server's network read runs here, after the writes were fetched; put.io is signed out meanwhile.
+    lib.clear({ keepSources: true });
+    await s.applySource("jf:s1", { items: [{ entry: jf(-10, "a") }], complete: true }, deps);
+    expect(lib.entries).toEqual([]);
+    expect(lib.sourceStatus("jf:s1")).toBeUndefined();
+  });
+  it("the removal checkpoint is when the writes are handed out: a source removed during its read writes nothing", async () => {
+    const s = await lib.sources();
+    (await lib.sources()).removeSource("jf:s1");
+    await s.applySource("jf:s1", { items: [{ entry: jf(-10, "a") }], complete: true }, deps);
+    await s.applySource("dav:d1", { items: [{ entry: { id: -20, name: "x.mkv", startFrom: 0, source: { kind: "webdav", sourceID: "d1", path: "/x.mkv", fileKey: "-40960" } } }], complete: true }, deps);
+    expect(lib.entries.map((e) => e.id)).toEqual([-20]);
+    // Writes fetched after the removal (the server added again) read it as usual.
+    await (await lib.sources()).applySource("jf:s1", { items: [{ entry: jf(-10, "a") }], complete: true }, deps);
+    expect(lib.entries.map((e) => e.id).sort((a, b) => a - b)).toEqual([-20, -10]);
+  });
+  it("sourcesReadAt: the oldest media-server read (0 when none); heldSourceKeys: the servers with entries or a read", async () => {
+    expect(lib.sourcesReadAt()).toBe(0);
+    expect(lib.heldSourceKeys()).toEqual([]);
+    const s = await lib.sources();
+    await s.applySource("jf:s1", { items: [{ entry: jf(-10, "a") }], complete: true }, deps, 3000);
+    await s.applySource("dav:d1", { items: [], complete: true }, deps, 2000);
+    expect(lib.sourcesReadAt()).toBe(2000);
+    expect(lib.heldSourceKeys().sort()).toEqual(["dav:d1", "jf:s1"]);
+  });
+  it("touch shows a change made outside (media servers being read)", () => {
+    let shown = 0;
+    lib.subscribe(() => { shown++; });
+    lib.touch();
+    expect(shown).toBe(1);
+  });
   it("a put.io update replaces only put.io's entries", async () => {
     await (await lib.sources()).applySource("jf:s1", { items: [{ entry: jf(-10, "a") }], complete: true }, deps);
     const fakePutio = { list: async () => ({ files: [], parent: { id: 0, name: "", file_type: "FOLDER" } }) } as unknown as import("../api/putio").PutioClient;

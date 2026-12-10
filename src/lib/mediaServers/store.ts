@@ -47,9 +47,17 @@ export class MediaServerStore {
   private secrets: Record<string, string>;
   private device: string | undefined;
   private listeners = new Set<() => void>();
+  /** The list was read from storage (false: never saved, or unreadable). Only a list that was read says a server is
+   * gone, so its library entries and watch state can go. */
+  loaded = false;
   constructor(private readonly k: { list: string; secrets: string; device: string } = { list: keys.mediaServers, secrets: keys.mediaServerSecrets, device: keys.deviceID }) {
-    this.list = readList(k.list);
+    this.list = this.readList();
     this.secrets = readSecrets(k.secrets);
+  }
+  private readList(): MediaServers {
+    const raw = readJSON<unknown>(this.k.list, null);
+    this.loaded = typeof raw === "object" && raw !== null && !Array.isArray(raw);
+    return readList(this.k.list);
   }
   get value(): MediaServers { return this.list; }
   subscribe(listener: () => void): () => void {
@@ -58,13 +66,14 @@ export class MediaServerStore {
   }
   /** Another tab changed the servers: read them again. */
   reload(): void {
-    this.list = readList(this.k.list);
+    this.list = this.readList();
     this.secrets = readSecrets(this.k.secrets);
     this.emit();
   }
 
   private save(list: MediaServers, secrets?: Record<string, string>) {
     this.list = list;
+    this.loaded = true;
     writeJSON(this.k.list, list);
     if (secrets) { this.secrets = secrets; writeJSON(this.k.secrets, secrets); }
     this.emit();

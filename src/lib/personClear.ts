@@ -9,7 +9,8 @@ import { replaceRecentSearches } from "./recentSearches";
 import { loadSettings, replaceSettings, withoutPerson } from "./settings";
 
 export function clearPerson(): void {
-  library.clear();
+  // The media servers' entries and their files' watch state stay: they are this browser's (lib/library.ts `clear`).
+  library.clear({ keepSources: true });
   clearMyList();
   replaceRecentSearches([]);
   replaceChoices({});

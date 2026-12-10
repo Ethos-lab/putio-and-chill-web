@@ -19,6 +19,17 @@ describe("media server store", () => {
     expect(s.secret("jellyfin.s1")).toBeUndefined();
     expect(s.value.jellyfin).toEqual([]);
   });
+  it("loaded: only a list read from storage (or saved here) counts", () => {
+    expect(new MediaServerStore(K).loaded).toBe(false);
+    disk.set("t.list", "{broken");
+    expect(new MediaServerStore(K).loaded).toBe(false);
+    disk.set("t.list", JSON.stringify({ version: 1, jellyfin: [], plexServers: [], webdav: [], folders: [] }));
+    expect(new MediaServerStore(K).loaded).toBe(true);
+    disk.delete("t.list");
+    const s = new MediaServerStore(K);
+    s.addFolder({ id: "f", name: "F" });
+    expect(s.loaded).toBe(true);
+  });
   it("one device id, made once", () => {
     const id = new MediaServerStore(K).deviceID();
     expect(id).toMatch(/^[0-9a-f-]{36}$/);

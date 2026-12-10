@@ -19,9 +19,9 @@ import { settledPacks } from "../lib/seasonPack";
 import { pendingTransfers, savePendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { isDone, isFailed, statusText } from "../lib/transfers";
 import { matchRef } from "../lib/kids/kidsAccess";
-import { refreshLibrary, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
+import { refreshAllLibraries, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
 import { useKids } from "../state/kids";
-import { usePutio } from "../state/session";
+import { usePutio, useSession } from "../state/session";
 import { useEveryTransfer, useTransfers } from "../state/transfers";
 
 type Filter = "all" | "movie" | "tv" | "other";
@@ -31,13 +31,15 @@ export function Library() {
   const lib = useLibrary();
   // put.io or a media server being read.
   const updating = lib.isRefreshing || lib.sourcesRefreshing;
-  const putio = usePutio();
+  // Files and the downloads are put.io's: shown only when signed in.
+  const { putio } = useSession();
+  const readAt = Math.max(lib.updatedAt, lib.sourcesReadAt());
   const account = useAccount();
   const myList = useMyList();
   const [filter, setFilter] = useState<Filter>("all");
   const [cardMenu, setCardMenu] = useState<{ entries: LibraryEntry[]; label: string; place: MenuPlace } | null>(null);
   const [fixing, setFixing] = useState<FixMatchRequest | null>(null);
-  const disk = account.data?.disk;
+  const disk = putio ? account.data?.disk : undefined;
   // A Kids profile: matched files of titles rated for the child's age only; no Files, transfers, Make Room or Fix
   // Match (Update stays).
   const kids = useKids();
@@ -63,7 +65,7 @@ export function Library() {
         <div className="library-head">
           <div className="stack-small">
             <h1 className="display-small">Library</h1>
-            <div className="muted small">{updating ? lib.progressText || "Updating…" : lib.updatedAt ? `Updated ${ago(lib.updatedAt)}` : "Not read yet"}</div>
+            <div className="muted small">{updating ? lib.progressText || "Updating…" : readAt ? `Updated ${ago(readAt)}` : "Not read yet"}</div>
             {disk && (
               <>
                 <div className="meter" role="img" aria-label={`${Math.round((disk.used / disk.size) * 100)}% of put.io storage used`}>
@@ -74,14 +76,14 @@ export function Library() {
             )}
           </div>
           <div className="actions">
-            {!kids.active && <Link to="/files" className="pill"><FolderIcon />Files</Link>}
-            <button type="button" className="pill" disabled={updating} onClick={() => { void refreshLibrary(putio).then(() => account.refetch()); }}>
+            {putio && !kids.active && <Link to="/files" className="pill"><FolderIcon />Files</Link>}
+            <button type="button" className="pill" disabled={updating} onClick={() => { void refreshAllLibraries(putio).then(() => { if (putio) void account.refetch(); }); }}>
               <RefreshIcon />{updating ? "Updating…" : "Update"}
             </button>
           </div>
         </div>
 
-        {!kids.active && <Transfers />}
+        {putio && !kids.active && <Transfers />}
 
         <section className="stack">
           <div className="section-head">

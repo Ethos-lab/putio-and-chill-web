@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { PutioError } from "./api/putio";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { PinGate } from "./components/profiles/PinGate";
@@ -14,6 +14,7 @@ import { Search } from "./pages/Search";
 import { SignIn } from "./pages/SignIn";
 import { Title } from "./pages/Title";
 import { useIMDbSync } from "./lib/imdbSync";
+import { keys, readString } from "./lib/storage";
 import { MyListProvider, ToastProvider, useAccount, useOldFolderMerge, usePositionChecks } from "./state/hooks";
 import { ProfilesProvider, useProfiles } from "./state/profiles";
 import { SessionProvider, useSession } from "./state/session";
@@ -35,6 +36,21 @@ const Profiles = lazy(() => import("./pages/Profiles").then((m) => ({ default: m
 const Files = lazy(() => import("./pages/Files").then((m) => ({ default: m.Files })));
 const Trash = lazy(() => import("./pages/Trash").then((m) => ({ default: m.Trash })));
 
+/** "Continue without put.io" on the revoked page: for this tab's session (sessionStorage). */
+const DISMISSED_KEY = "pc.putioDismissed";
+function readDismissed(): boolean {
+  try { return sessionStorage.getItem(DISMISSED_KEY) === "1"; } catch { return false; }
+}
+function saveDismissed(): void {
+  try { sessionStorage.setItem(DISMISSED_KEY, "1"); } catch { /* shown for this page only */ }
+}
+
+/** put.io's pages (Files, Trash): without put.io, Settings → Media Servers instead. */
+function PutioOnly({ children }: { children: ReactNode }) {
+  const { putio } = useSession();
+  return putio ? <Suspense fallback={<div className="page" />}>{children}</Suspense> : <Navigate to="/settings?page=media-servers" replace />;
+}
+
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
 function Routed() {
@@ -43,6 +59,7 @@ function Routed() {
   const location = useLocation();
   const navigate = useNavigate();
   const account = useAccount();
+  const [dismissed, setDismissed] = useState(readDismissed);
   useOldFolderMerge();
   usePositionChecks({ onFocus: true });
   useIMDbSync();
@@ -51,11 +68,14 @@ function Routed() {
   useEffect(() => {
     if (!behindPin) controller?.relockKids();
   }, [behindPin, controller]);
-  // put.io no longer accepts the sign-in (revoked or expired): back to signing in (a Kids profile too).
+  // put.io no longer accepts the sign-in (revoked or expired): signed out (a Kids profile too), and told so.
   useEffect(() => {
     if (account.error instanceof PutioError && account.error.status === 401) signOut({ revoked: true });
   }, [account.error, signOut]);
-  if (!putio) return <SignIn />;
+  // Without put.io the app is for whoever uses this browser (media servers); only a revoked sign-in asks first.
+  if (!putio && readString(keys.putioRevoked) === "1" && !dismissed) {
+    return <SignIn onContinue={() => { saveDismissed(); setDismissed(true); }} />;
+  }
   // Who's watching? takes the app's place until a profile is picked in this browser; then the page asked for shows
   // (not /profiles again).
   if (needsPicker) {
@@ -74,8 +94,8 @@ function Routed() {
       <Route path="/coming-up" element={<ComingUp />} />
       <Route path="/search" element={<Search />} />
       <Route path="/library" element={<Library />} />
-      <Route path="/files" element={<Suspense fallback={<div className="page" />}><Files /></Suspense>} />
-      <Route path="/files/:folderID" element={<Suspense fallback={<div className="page" />}><Files /></Suspense>} />
+      <Route path="/files" element={<PutioOnly><Files /></PutioOnly>} />
+      <Route path="/files/:folderID" element={<PutioOnly><Files /></PutioOnly>} />
       <Route path="/title/:kind/:id" element={<Title />} />
       <Route path="/play/:fileID" element={<PlayerGate><Suspense fallback={<div className="player" />}><Player /></Suspense></PlayerGate>} />
       {/* Inside a Kids profile both are behind the parent PIN. */}
@@ -84,7 +104,7 @@ function Routed() {
       <Route path="/person/:id" element={<Person />} />
       <Route path="/surprise" element={<Suspense fallback={<div className="page" />}><Surprise key="surprise" mode="surprise" /></Suspense>} />
       <Route path="/blast" element={<Suspense fallback={<div className="page" />}><Surprise key="blast" mode="blast" /></Suspense>} />
-      <Route path="/trash" element={<Suspense fallback={<div className="page" />}><Trash /></Suspense>} />
+      <Route path="/trash" element={<PutioOnly><Trash /></PutioOnly>} />
       <Route path="/mdblist/:kind" element={<Suspense fallback={<div className="page" />}><MDBListsPage /></Suspense>} />
       <Route path="/mdblist/chart/:kind/:chart" element={<Suspense fallback={<div className="page" />}><MDBChartPage /></Suspense>} />
       <Route path="/mdblist/list/:id" element={<Suspense fallback={<div className="page" />}><MDBListPage /></Suspense>} />

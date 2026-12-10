@@ -55,8 +55,13 @@ type Internals = {
   match: LibraryIndex["match"];
 };
 
+/** The writes, checkpointed now: a read applied through them after a sign-out (or after its source was removed) from
+ * here on writes nothing. Fetch them before a server's network read starts, so a sign-out during it counts. */
 export function librarySources(lib: LibraryIndex): LibrarySources {
   const a = lib as unknown as Internals;
+  const generation = a.generation;
+  const removals = new Map(a.sourceRemovals);
+  const removedSince = (key: SourceKey) => generation !== a.generation || (removals.get(key) ?? 0) !== (a.sourceRemovals.get(key) ?? 0);
 
   /** A source's match for an item: a Fix Match choice, else TMDB's details for an id the server knows (native: never
    * matched by name then; a failed lookup is tried again on the next read), else by name, as put.io's files. */
@@ -119,8 +124,7 @@ export function librarySources(lib: LibraryIndex): LibrarySources {
   }
 
   async function applySource(key: SourceKey, read: SourceLibrary, deps: SourceMatchDeps, readAt = Date.now()): Promise<void> {
-    const generation = a.generation;
-    const removals = a.sourceRemovals.get(key) ?? 0;
+    if (removedSince(key)) return;
     const firstRead = a.snapshot.sources?.[key] === undefined;
     sourceKeys.rememberAll(read.items.flatMap(({ entry }) => (entry.source ? [[entry.id, entry.source.fileKey] as const] : [])));
     const matched: LibraryEntry[] = new Array(read.items.length);
@@ -133,8 +137,8 @@ export function librarySources(lib: LibraryIndex): LibrarySources {
       }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
-    // Signed out, or this source removed, meanwhile.
-    if (generation !== a.generation || removals !== (a.sourceRemovals.get(key) ?? 0)) return;
+    // Signed out, or this source removed, since the writes were handed out.
+    if (removedSince(key)) return;
     const seen = new Set(matched.map((e) => e.id));
     const others = a.snapshot.entries.filter((e) => sourceKeyOf(e) !== key);
     const unseen = read.complete ? [] : a.snapshot.entries.filter((e) => sourceKeyOf(e) === key && !seen.has(e.id));

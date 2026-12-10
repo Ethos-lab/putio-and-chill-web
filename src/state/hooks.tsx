@@ -11,27 +11,51 @@ import { positionSync } from "../lib/positionSync";
 import { loadSettings, useSettings } from "../lib/settings";
 import { placesFrom } from "../lib/versionReplacer";
 import { replaceOldVersions } from "../lib/versionReplaceRun";
-import type { PutioTransfer } from "../api/putio";
+import type { PutioClient, PutioTransfer } from "../api/putio";
+import { mediaServers } from "../lib/mediaServers/store";
+import type { SourceKey } from "../lib/mediaServers/types";
 import { mergeOldFoldersOnce } from "./oldFolderMerge";
 import { useSession } from "./session";
 
-/** The library, re-rendering when it changes. With automatic updates on (Settings → Library), it's read again from
- * put.io when older than the chosen interval, checked once a minute while the app is open; with them off, only
- * when it has never been read, when what it reads changed (libraryScope.ts), or on Update Now. */
+/** The library, re-rendering when it changes. With automatic updates on (Settings → Library), put.io (when signed
+ * in) and the media servers are read again when older than the chosen interval, checked once a minute while the app
+ * is open; with them off, only when never read (this page load, for the servers), when what put.io's walk reads
+ * changed (libraryScope.ts), or on Update Now. */
 export function useLibrary() {
   useSyncExternalStore(library.subscribe, library.getVersion);
   const { putio } = useSession();
   const { libraryAutoUpdate, libraryUpdateMinutes, moviesFolder, tvFolder } = useSettings();
   useEffect(() => {
-    if (!putio) return;
     const check = () => {
-      const due = libraryAutoUpdate && library.isStale(libraryUpdateMinutes * 60_000);
-      if (due || library.updatedAt === 0 || library.needsRescan(libraryScope(loadSettings()))) void refreshLibrary(putio);
+      const due = (since: number) => since === 0 || (libraryAutoUpdate && Date.now() - since > libraryUpdateMinutes * 60_000);
+      if (putio && (due(library.updatedAt) || library.needsRescan(libraryScope(loadSettings())))) void refreshLibrary(putio);
+      // A server that didn't answer isn't asked again every minute: the last try counts too.
+      if (hasMediaServers() && due(Math.max(library.sourcesReadAt(), sourcesTriedAt))) void refreshAllLibraries(undefined);
     };
     check();
     return everyMinute(check);
   }, [putio, libraryAutoUpdate, libraryUpdateMinutes, moviesFolder, tvFolder]);
   return library;
+}
+
+/** Media servers listed here, or entries of one the library still holds (removed in another tab: the read takes them
+ * away). */
+const hasMediaServers = () => mediaServers.hasAny() || library.heldSourceKeys().length > 0;
+/** When this page last started reading every media server (0: not yet). */
+let sourcesTriedAt = 0;
+
+/** put.io's library (when signed in) and every media server, side by side. `only`: that media server alone (just
+ * added, shown again, or access allowed). Never rejects. */
+export function refreshAllLibraries(putio: PutioClient | undefined, options: { afterChanges?: boolean; only?: SourceKey } = {}): Promise<void> {
+  const jobs: Promise<unknown>[] = [];
+  if (putio && !options.only) jobs.push(refreshLibrary(putio, options.afterChanges));
+  if (hasMediaServers()) {
+    if (!options.only) sourcesTriedAt = Date.now();
+    const match = { search: catalogSearch, details: catalogDetails, seasonCount: catalogSeasonCount };
+    jobs.push(import("../lib/mediaServers/refresh").then((m) => m.refreshFromApp(options.only, match))
+      .catch((error: unknown) => console.warn("Media servers: the update didn't run.", error)));
+  }
+  return Promise.all(jobs).then(() => {});
 }
 
 /** One shared minute timer for every mounted useLibrary (many screens use it at once); runs the latest check. */
@@ -49,6 +73,8 @@ function everyMinute(check: () => void) {
 /** How the library looks files up on TMDB (also Fix Match's Match Automatically). */
 export const catalogSearch = (kind: MediaKind, title: string, year?: number) => tmdb.searchKind(kind, title, year);
 export const catalogSeasonCount = (tmdbID: number) => tmdb.seasonCount(tmdbID);
+/** TMDB's title, year and artwork for an id a media server knows. */
+const catalogDetails = (kind: MediaKind, tmdbID: number) => tmdb.item(kind, tmdbID);
 /** How many episodes a show's season has (TMDB); undefined when unknown. Sizes Smart Get's limit for a season pack. */
 export const catalogSeasonEpisodes = (tmdbID: number, season: number): Promise<number | undefined> =>
   tmdb.detail("tv", tmdbID).then((d) => d.seasons.find((s) => s.number === season)?.episodeCount || undefined);

@@ -24,6 +24,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setPutioToken = useCallback((token: string | null) => {
     writeString(keys.putioToken, token);
+    // Signed in again: put.io's earlier sign-out is no longer news.
+    if (token) writeString(keys.putioRevoked, null);
     setPutio(token);
   }, []);
   const signingOut = useRef(false);
@@ -38,6 +40,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         left = await leaveAccount({ force: options?.revoked === true });
       } finally {
         if (left) {
+          // Before the token goes, so the app says why at once (App.tsx).
+          if (options?.revoked) writeString(keys.putioRevoked, "1");
           setPutioToken(null);
           // Another account must never see this one's person, library, sources or sent downloads.
           forgetAccount();
@@ -68,7 +72,7 @@ export function useSession(): Session {
   return session;
 }
 
-/** For screens shown only when signed in. */
+/** For put.io-only screens (Files, Trash, Library's downloads), shown only when signed in. */
 export function usePutio(): PutioClient {
   const { putio } = useSession();
   if (!putio) throw new Error("Not signed in to put.io");

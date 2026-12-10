@@ -70,6 +70,8 @@ export const keys = {
   /** IMDb ratings by title for the title page (lib/imdbRatings.ts). */
   imdbRatings: "pc.imdbRatings.v1",
   putioToken: "pc.putio.token",
+  /** "1" once put.io stopped accepting the sign-in (revoked or expired): the app says so until a sign-in. */
+  putioRevoked: "pc.putio.revoked",
   /** Left by older versions (a second account's token); removed at launch. */
   oldChillToken: "pc.chill.token",
   library: "pc.library.v1",
