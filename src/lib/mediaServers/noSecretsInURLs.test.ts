@@ -7,6 +7,8 @@ import { PlexTV } from "./plex/plexTV";
 import { PlexPinSignIn } from "./plex/signIn";
 import { PlexSource } from "./plex/source";
 import { fakePlex } from "./plex/testServer";
+import { WebDAVSource } from "./webdav/source";
+import { fakeWebDAV } from "./webdav/testServer";
 
 const SECRET = "SECRET-123";
 /** Every URL a source makes, and every URL it hands out, while it reads, plays, reports and lists subtitles. */
@@ -14,6 +16,8 @@ async function exercise(source: import("./types").MediaSource, urls: string[]) {
   const read = await source.libraryRead(new AbortController().signal);
   for (const item of read.items.slice(0, 3)) {
     const stream = await source.stream(item.entry);
+    // No PlayStream carries a user or password in its address (user:pass@host).
+    expect(stream.url).not.toContain("@");
     urls.push(stream.url);
     await source.report({ type: "started", seconds: 1 }, item.entry);
     await source.report({ type: "progress", seconds: 11, paused: false }, item.entry);
@@ -117,6 +121,44 @@ describe("no secret in any URL", () => {
       const e = await source.libraryRead(new AbortController().signal).catch((x: Error) => x);
       expect(String(e)).not.toContain(SECRET);
       expect(String(e)).not.toContain("plex.direct");
+    }
+  });
+  it("WebDAV: the password only in the Basic header", async () => {
+    memoryLocalStorage();
+    const srv = fakeWebDAV({ username: "alex", password: SECRET });
+    const urls: string[] = [];
+    const server = { id: "d1", name: "NAS", address: "https://dav.example.com", username: "alex", hasPassword: true };
+    await exercise(new WebDAVSource({ server, password: SECRET, fetch: srv.fetch, localNetwork: false }), urls);
+    urls.push(...srv.requests.map((r) => r.url));
+    expect(urls.length).toBeGreaterThan(5);
+    const encoded = btoa(`alex:${SECRET}`);
+    for (const u of urls) {
+      expect(u).not.toContain(SECRET);
+      expect(u).not.toContain(encoded);
+      expect(u).not.toContain("@");
+    }
+    // The fake answers 401 without the header, so every request carried it there: listings, the subtitle and chapters.
+    for (const r of srv.requests) expect(r.authorization).toBe(`Basic ${encoded}`);
+    expect(srv.requests.some((r) => r.method === "GET" && r.path.endsWith(".en.srt"))).toBe(true);
+    expect(srv.requests.some((r) => r.method === "GET" && r.range === "bytes=0-15")).toBe(true);
+  });
+  it("WebDAV: an address typed with user:pass@ never reaches a URL", async () => {
+    memoryLocalStorage();
+    const srv = fakeWebDAV({ username: "alex", password: SECRET });
+    const urls: string[] = [];
+    const server = { id: "d1", name: "NAS", address: `https://alex:${SECRET}@dav.example.com`, username: "alex", hasPassword: true };
+    await exercise(new WebDAVSource({ server, password: SECRET, fetch: srv.fetch, localNetwork: false }), urls);
+    urls.push(...srv.requests.map((r) => r.url));
+    for (const u of urls) { expect(u).not.toContain(SECRET); expect(u).not.toContain("@"); }
+  });
+  it("WebDAV errors name the service only", async () => {
+    const server = { id: "d1", name: "NAS", address: "https://dav.example.com", username: "alex", hasPassword: true };
+    for (const f of [async () => new Response("", { status: 401 }), async () => { throw new TypeError("down"); }, async () => new Response("<html>")] as (typeof fetch)[]) {
+      const e = await new WebDAVSource({ server, password: SECRET, fetch: f, localNetwork: false }).libraryRead(new AbortController().signal).catch((x: Error) => x);
+      expect(e).toBeInstanceOf(Error);
+      expect(String(e)).not.toContain(SECRET);
+      expect(String(e)).not.toContain(btoa(`alex:${SECRET}`));
+      expect(String(e)).not.toContain("dav.example.com");
     }
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HttpError, ReachError, request, requestJSON, requestText, TimeoutError } from "./http";
+import { HttpError, ParseError, ReachError, request, requestCappedText, requestJSON, requestText, TimeoutError } from "./http";
 
 const r = (f: typeof fetch, timeoutMs = 1000) => ({ fetch: f, service: "Jellyfin", timeoutMs });
 
@@ -87,5 +87,20 @@ describe("requests", () => {
     await requestJSON(r(spy), "https://x", { headers: [["X-B", "2"], ["accept", "text/plain"]] });
     expect(seen?.get("x-b")).toBe("2");
     expect(seen?.get("accept")).toBe("text/plain");
+  });
+  it("a capped read: a bigger Content-Length or a body that runs past the cap is a ParseError", async () => {
+    let cancelled = false;
+    const big = () => new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(4)); }, cancel() { cancelled = true; } }));
+    expect(await requestCappedText(r(async () => big()), "https://x", {}, 10).catch((x) => x)).toBeInstanceOf(ParseError);
+    expect(cancelled).toBe(true);
+    const declared = async () => new Response("small", { headers: { "content-length": "11" } });
+    expect(await requestCappedText(r(declared), "https://x", {}, 10).catch((x) => x)).toBeInstanceOf(ParseError);
+    expect(await requestCappedText(r(async () => new Response("caf\u00e9")), "https://x", {}, 10)).toBe("caf\u00e9");
+  });
+  it("a capped read's timeout covers the body", async () => {
+    const stalled: typeof fetch = async (_u, init) => new Response(new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array(1)); init?.signal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError"))); },
+    }));
+    expect(await requestCappedText(r(stalled, 10), "https://x", {}, 10).catch((x) => x)).toBeInstanceOf(TimeoutError);
   });
 });

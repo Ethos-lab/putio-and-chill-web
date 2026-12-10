@@ -84,6 +84,35 @@ export async function requestText(r: Requester, url: string, init: RequestInit =
   }
 }
 
+/** The body as UTF-8 text, at most `maxBytes` of it, read while the timeout and the caller's abort still run. A
+ * `Content-Length` above the cap, or a body that runs past it, is a ParseError, and nothing more is read. */
+export async function requestCappedText(r: Requester, url: string, init: RequestInit, maxBytes: number, signal?: AbortSignal): Promise<string> {
+  const { response, finish, fail } = await send(r, url, init, signal);
+  const reader = response.body?.getReader();
+  try {
+    if (Number(response.headers.get("content-length")) > maxBytes) throw new ParseError(r.service);
+    if (!reader) return "";
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) throw new ParseError(r.service);
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
+    return new TextDecoder().decode(bytes);
+  } catch (error) {
+    reader?.cancel().catch(() => {});
+    return fail(error);
+  } finally {
+    finish();
+  }
+}
+
 /** fetch's option for Chromium's Local Network Access; ignored elsewhere. */
 export const localNetworkInit = (reach: "direct" | "localNetwork" | "blocked"): RequestInit =>
   reach === "localNetwork" ? ({ targetAddressSpace: "local" } as RequestInit) : {};
