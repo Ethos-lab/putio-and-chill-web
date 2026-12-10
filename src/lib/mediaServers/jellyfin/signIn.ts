@@ -147,6 +147,14 @@ export class JellyfinSignIn {
     if (!stopped()) failed(JELLYFIN_TEXT.codeTimedOut);
   }
 
+  /** The dialog's Back: stops whatever runs, then shows the server choice again when the server was checked (after a
+   * failed sign-in or Quick Connect), else the address. */
+  back(): void {
+    this.generation++;
+    const toChoice = this.checked && !(this.state.step === "failed" && this.state.back === "address");
+    this.set(toChoice ? this.checked!.choice : { step: "address" });
+  }
+
   /** Stops whatever runs: back to the choice when the server was checked, else to the address. */
   cancel(): void {
     this.generation++;

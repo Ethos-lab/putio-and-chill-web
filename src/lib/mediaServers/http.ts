@@ -72,6 +72,18 @@ export async function requestJSON<T>(r: Requester, url: string, init: RequestIni
   }
 }
 
+/** The body as text, read while the timeout and the caller's abort still run. */
+export async function requestText(r: Requester, url: string, init: RequestInit = {}, signal?: AbortSignal): Promise<string> {
+  const { response, finish, fail } = await send(r, url, init, signal);
+  try {
+    return await response.text();
+  } catch (error) {
+    return fail(error);
+  } finally {
+    finish();
+  }
+}
+
 /** fetch's option for Chromium's Local Network Access; ignored elsewhere. */
 export const localNetworkInit = (reach: "direct" | "localNetwork" | "blocked"): RequestInit =>
   reach === "localNetwork" ? ({ targetAddressSpace: "local" } as RequestInit) : {};

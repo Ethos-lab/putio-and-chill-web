@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HttpError, ReachError, request, requestJSON, TimeoutError } from "./http";
+import { HttpError, ReachError, request, requestJSON, requestText, TimeoutError } from "./http";
 
 const r = (f: typeof fetch, timeoutMs = 1000) => ({ fetch: f, service: "Jellyfin", timeoutMs });
 
@@ -46,6 +46,29 @@ describe("requests", () => {
       return new Response(body);
     };
     expect(await requestJSON(r(stalled, 20), "https://x").catch((x) => x)).toBeInstanceOf(TimeoutError);
+  });
+  it("text: the timeout and the caller's abort cover reading the body", async () => {
+    expect(await requestText(r(async () => new Response("WEBVTT")), "https://x")).toBe("WEBVTT");
+    const stalled: typeof fetch = async (_u, init) => {
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode("WEBVTT\n"));
+          init?.signal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")));
+        },
+      });
+      return new Response(body);
+    };
+    expect(await requestText(r(stalled, 20), "https://x").catch((x) => x)).toBeInstanceOf(TimeoutError);
+    const c = new AbortController();
+    const p = requestText(r(stalled, 1000), "https://x", {}, c.signal);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    c.abort();
+    expect((await p.catch((x) => x)).name).toBe("AbortError");
+  });
+  it("text: an HTTP error carries only the service and status", async () => {
+    const e = await requestText(r(async () => new Response("", { status: 404 })), "https://x/y?token=SECRET").catch((x) => x);
+    expect(e).toBeInstanceOf(HttpError);
+    expect(String(e.message)).not.toContain("SECRET");
   });
   it("a signal in init is kept and combined with the timeout", async () => {
     const slow: typeof fetch = (_u, init) => new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));

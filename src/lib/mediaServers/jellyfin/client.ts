@@ -1,6 +1,6 @@
 /** Jellyfin's HTTP API (10.9 and later), a port of native's JellyfinClient and JellyfinModels. One change for the web:
  * the token rides only in the `Authorization` header, never in a URL (native puts `ApiKey` in stream URLs). */
-import { CLIENT_NAME, CLIENT_VERSION, localNetworkInit, ParseError, request, requestJSON, type Requester } from "../http";
+import { CLIENT_NAME, CLIENT_VERSION, localNetworkInit, ParseError, request, requestJSON, requestText, type Requester } from "../http";
 
 const TICKS = 10_000_000;
 const PAGE = 500;
@@ -239,7 +239,7 @@ export class JellyfinClient {
   }
   /** The text of a subtitle stream, as WebVTT. */
   async subtitleText(itemID: string, mediaSourceID: string, index: number): Promise<string> {
-    return (await request(this.r, this.subtitleURL(itemID, mediaSourceID, index), { ...this.init, headers: this.headers() })).text();
+    return requestText(this.r, this.subtitleURL(itemID, mediaSourceID, index), { ...this.init, headers: this.headers() });
   }
   /** A fetch for this server's own addresses with the header added (other hosts get the request untouched). */
   readerFetch(): typeof fetch {

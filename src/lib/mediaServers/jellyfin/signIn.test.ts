@@ -45,7 +45,6 @@ describe("Jellyfin sign-in", () => {
     let asked = 0;
     const s = new JellyfinSignIn({ fetch: async () => { asked++; return new Response("{}"); }, deviceID: "d", page: { protocol: "https:" }, localNetworkAccess: async () => false });
     await s.check("192.168.1.20:8096");
-    expect(s.state).toMatchObject({ step: "failed", back: "address" });
     expect(s.state).toEqual({ step: "failed", message: REACH_BLOCKED, back: "address" });
     expect(asked).toBe(0);
   });
@@ -145,6 +144,30 @@ describe("Jellyfin sign-in", () => {
     await s.check("https://jf.example.com");
     await s.withPassword("alex", "pw");
     expect(s.state).toEqual({ step: "failed", message: JELLYFIN_TEXT.couldntSignIn, back: "choose" });
+  });
+  it("back: from a failed sign-in to the server choice, and from a failed address to the address", async () => {
+    const s = make(server().f);
+    const seen: string[] = [];
+    s.onChange = (st) => seen.push(st.step);
+    await s.check("https://jf.example.com");
+    await s.withPassword("alex", "nope");
+    s.back();
+    expect(s.state).toEqual({ step: "choose", address: "https://jf.example.com", serverName: "Home", quickConnect: true, reach: "direct" });
+    expect(seen.at(-1)).toBe("choose");
+    await s.withPassword("alex", "pw");
+    expect(s.state).toMatchObject({ step: "done", token: "T" });
+    await s.check("http://jf.example.com");
+    s.back();
+    expect(s.state).toEqual({ step: "address" });
+  });
+  it("back stops a running Quick Connect", async () => {
+    const s = new JellyfinSignIn({ fetch: server({ approveAfterPolls: 1e9 }).f, deviceID: "d", page: { protocol: "https:" }, localNetworkAccess: async () => true, sleep: () => new Promise((r) => setTimeout(r, 0)) });
+    await s.check("https://jf.example.com");
+    const running = s.withQuickConnect();
+    await new Promise((r) => setTimeout(r, 5));
+    s.back();
+    await running;
+    expect(s.state).toMatchObject({ step: "choose", address: "https://jf.example.com" });
   });
   it("the texts are spec 2.14's", () => {
     expect(JELLYFIN_TEXT).toEqual({
