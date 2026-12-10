@@ -2,15 +2,18 @@
  * address the app uses from memory, so nothing reaches api.put.io and no real account is read or changed. main.tsx
  * loads it only in development with that variable set, so it is never in a production build.
  *
- * Seed: the account "alex-fake"; profiles Alex (main, popcorn), Sam (film) and Mia (Kids, 8 years old, paw print);
- * the Kids PIN 1234, made with the app's own PBKDF2 code; two movies and one episode in Movies and TV Series. */
+ * Seed: the account "alex-fake"; profiles Alex (main, popcorn), Sam (film, with the fake IMDb) and Mia (Kids, 8 years old, paw print);
+ * the Kids PIN 1234, made with the app's own PBKDF2 code; two movies and one episode in Movies and TV Series.
+ * Sam has a fake IMDb (ratings, check-ins, watchlist); MDBList answers made-up charts and lists to the fake key. */
 import { PutioClient, type PutioAccount, type PutioFile } from "../api/putio";
 import { makePin } from "../lib/kids/kidsPin";
 import { defaultPersonalSettings, encodeProfile, newProfile, type Profile } from "../lib/profiles/profileFile";
 import { fromBase64, toBase64 } from "../lib/profiles/profileJSON";
 import { PROFILES_FOLDER } from "../lib/profiles/profilesFolder";
 import { mkvWithChapters } from "../lib/player/chapters/sampleFiles";
+import { loadSettings, updateSettings } from "../lib/settings";
 import { keys } from "../lib/storage";
+import { FAKE_IMDB_LINK, FAKE_MDBLIST_KEY, handleDiscovery, ownsDiscovery } from "./fakeDiscovery";
 
 /** Found in this module only: a production build must not contain it (see docs/DEVELOPMENT.md). */
 export const FAKE_PUTIO_MARKER = "fake-putio-dev-only-7c41e9";
@@ -46,7 +49,7 @@ const BLUEY_SUBTITLES = [
 
 type FakeFile = PutioFile & { id: number; parent_id: number };
 interface TrashEntry { file: FakeFile; inside: FakeFile[]; deleted_at: string }
-interface SavedState { version: 2; nextID: number; files: FakeFile[]; trash: TrashEntry[]; bytes: Record<string, string>; startFrom: Record<string, number> }
+interface SavedState { version: 3; nextID: number; files: FakeFile[]; trash: TrashEntry[]; bytes: Record<string, string>; startFrom: Record<string, number> }
 
 /** put.io's dates: UTC without a zone. */
 const putioDate = (ms: number) => new Date(ms).toISOString().slice(0, 19);
@@ -92,7 +95,7 @@ export class FakePutio {
   static restore(text: string): FakePutio | undefined {
     try {
       const saved = JSON.parse(text) as SavedState;
-      if (saved.version !== 2) return undefined;
+      if (saved.version !== 3) return undefined;
       const fake = new FakePutio();
       fake.nextID = saved.nextID;
       for (const file of saved.files) fake.files.set(file.id, file);
@@ -111,13 +114,15 @@ export class FakePutio {
   serialize(): string {
     const bytes: Record<string, string> = {};
     for (const [id, data] of this.bytes) bytes[id] = toBase64(data);
-    const saved: SavedState = { version: 2, nextID: this.nextID, files: [...this.files.values()], trash: this.trash, bytes, startFrom: Object.fromEntries(this.startFrom) };
+    const saved: SavedState = { version: 3, nextID: this.nextID, files: [...this.files.values()], trash: this.trash, bytes, startFrom: Object.fromEntries(this.startFrom) };
     return JSON.stringify(saved);
   }
 
   /** Whether the address is one this fake answers (and so must never go to the network). */
   static owns(url: URL, origin?: string): boolean {
     if (url.hostname === DOWNLOAD_HOST || url.hostname === "put.io" || url.hostname.endsWith(".put.io")) return true;
+    // IMDb (through the app's proxy) and MDBList: fake answers, so no real account or key is used.
+    if (ownsDiscovery(url, origin)) return true;
     // The dev source proxy would send the fake token on to api.put.io.
     return origin !== undefined && url.origin === origin && url.pathname.startsWith("/proxy/source/");
   }
@@ -125,6 +130,7 @@ export class FakePutio {
   /** put.io's answer to the request. */
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (url.hostname === "api.mdblist.com" || url.pathname === "/proxy/imdb/") return handleDiscovery(request);
     if (url.hostname === DOWNLOAD_HOST) return this.download(url, request);
     if (url.pathname.startsWith("/proxy/source/")) return failure(503, "Search sources aren't read with the fake put.io.");
     if (url.hostname === "upload.put.io" && url.pathname === "/v2/files/upload" && request.method === "POST") {
@@ -346,12 +352,12 @@ export class FakePutio {
   }
 }
 
-/** Alex (main, popcorn, holding the Kids PIN 1234), Sam (film) and Mia (Kids, born 8 years before `now`, paw print). */
+/** Alex (main, popcorn, holding the Kids PIN 1234), Sam (film, with the fake IMDb) and Mia (Kids, born 8 years before `now`, paw print). */
 export async function seedProfiles(now: number): Promise<Profile[]> {
   const make = (id: string, name: string, icon: "popcorn" | "film" | "paw", isMain: boolean) =>
     newProfile({ id, name, icon, isMain, settings: defaultPersonalSettings, now });
   const alex: Profile = { ...make(FAKE_PROFILE_IDS.alex, "Alex", "popcorn", true), kidsPin: await makePin(FAKE_PIN, now) };
-  const sam = make(FAKE_PROFILE_IDS.sam, "Sam", "film", false);
+  const sam: Profile = { ...make(FAKE_PROFILE_IDS.sam, "Sam", "film", false), imdbLink: FAKE_IMDB_LINK, imdbLinkAt: now };
   const today = new Date(now);
   const mia: Profile = { ...make(FAKE_PROFILE_IDS.mia, "Mia", "paw", false), kids: { birthYear: today.getFullYear() - 8, birthMonth: today.getMonth() + 1 } };
   return [alex, sam, mia];
@@ -378,6 +384,8 @@ export async function installFakePutio(): Promise<void> {
   PutioClient.prototype.hlsURL = function (fileID: number) {
     return hasMedia && fake.isBlueyEpisode(fileID) ? "/fake-media/bluey/index.m3u8" : `https://${DOWNLOAD_HOST}/hls/${fileID}.m3u8`;
   };
+  // MDBList's rows need a key: the fake one, which only the fake MDBList accepts.
+  if (!loadSettings().mdblistKey) updateSettings({ mdblistKey: FAKE_MDBLIST_KEY });
   if (stored === null) localStorage.setItem(keys.putioToken, FAKE_PUTIO_TOKEN);
-  console.info(`[${FAKE_PUTIO_MARKER}] Fake put.io: nothing reaches api.put.io. Profiles Alex, Sam and Mia (Kids); the Kids PIN is ${FAKE_PIN}. Bluey plays a test stream when "npm run fake:media" has been run.`);
+  console.info(`[${FAKE_PUTIO_MARKER}] Fake put.io: nothing reaches api.put.io. Profiles Alex, Sam and Mia (Kids); the Kids PIN is ${FAKE_PIN}. Bluey plays a test stream when "npm run fake:media" has been run. Sam has a fake IMDb; MDBList's rows use made-up charts.`);
 }

@@ -5,6 +5,7 @@ import { encodeProfile, kidsAge } from "../lib/profiles/profileFile";
 import { ProfileStore } from "../lib/profiles/profileStore";
 import { mkvChapters } from "../lib/player/chapters/mkv";
 import { rangeReader } from "../lib/player/chapters/rangeReader";
+import { FAKE_IMDB_LINK } from "./fakeDiscovery";
 import { FAKE_ACCOUNT, FAKE_PIN, FAKE_PROFILE_IDS, FAKE_PUTIO_TOKEN, FakePutio, seedProfiles } from "./fakePutio";
 
 const now = Date.UTC(2026, 11, 9, 12);
@@ -137,5 +138,19 @@ describe("FakePutio", () => {
     const vtt = await (await get(bluey.id, "subtitles/en-mkv?format=webvtt")).text();
     expect(vtt.startsWith("WEBVTT")).toBe(true);
     expect(vtt).toContain("[en-mkv]");
+  });
+});
+
+describe("discovery in fake mode", () => {
+  it("Sam has the fake IMDb", async () => {
+    const [alex, sam, mia] = await seedProfiles(now);
+    expect(sam.imdbLink).toBe(FAKE_IMDB_LINK);
+    expect(alex.imdbLink).toBeUndefined();
+    expect(mia.imdbLink).toBeUndefined();
+  });
+
+  it("answers IMDb and MDBList itself", () => {
+    expect(FakePutio.owns(new URL("https://api.mdblist.com/lists/top"), "http://localhost:5174")).toBe(true);
+    expect(FakePutio.owns(new URL("http://localhost:5174/proxy/imdb/"), "http://localhost:5174")).toBe(true);
   });
 });

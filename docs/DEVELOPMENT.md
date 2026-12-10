@@ -116,6 +116,10 @@ still the real one (it is only read).
 - **Other fake videos fail on purpose**: *Heat* and *Inside Out* have no stream, so the player shows its error.
 - **TheIntroDB** is still asked for real (read-only and public) when an episode has no intro chapter. Bluey has one,
   so it never asks.
+- **IMDb and MDBList**: Sam has the fake IMDb (ratings, check-ins, a watchlist), and his Settings → IMDb shows 9
+  movies · 2 shows. This is the expected count if TMDB matches every fake title. MDBList answers made-up charts and
+  lists to the fake key that fake mode saves; any other key is refused.
+- **Old fake data** from before this part is seeded again, because the saved version moved to 3.
 - **Get** answers that the fake doesn't download anything, and search sources aren't read.
 - **Its own port** (5174), so its browser storage never mixes with a real sign-in on 5173. On an address that holds a
   real put.io sign-in it refuses to start and says so.

@@ -29,7 +29,8 @@ version of the [native app](https://github.com/AmirhosseinKhanlari/putio-and-chi
 Get & Watch rules and the same put.io folders, in any modern browser, with nothing to install. Profiles are shared
 with the native app through your put.io, so everyone keeps their own history, lists and settings, and Kids profiles
 show only titles rated for the child's age, behind a parent PIN. The player has Skip Intro, Go to Time and asks
-how a movie or episode was when you finish it.
+how a movie or episode was when you finish it. Surprise Me skips what you've already seen (here or on IMDb), Blast from the Past
+brings back a favorite, and Movies and TV show what's new to stream and MDBList's charts.
 
 <table>
   <tr>
@@ -55,7 +56,7 @@ how a movie or episode was when you finish it.
     <td width="50%" valign="top" align="center">
       <img src="docs/images/surprise.jpg" width="100%" alt="Surprise Me">
       <h3>Surprise Me</h3>
-      Pick Movies or Series and a mood and get a well-rated pick, with alternatives and Shuffle.
+      Pick Movies or Series and a mood and get a well-rated pick you haven't seen, or a favorite from your past.
     </td>
   </tr>
   <tr>

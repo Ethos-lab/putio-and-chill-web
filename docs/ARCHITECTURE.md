@@ -47,8 +47,10 @@ same-origin proxy for the few services that don't allow that.
 | `tmdb.ts` | TMDB: search, details with credits and videos, seasons, discover, trending, images, age ratings (release dates and content ratings) |
 | `people.ts` | TMDB people: details, Known For, filmography |
 | `lists/` | `tmdbLists.ts` (curated lists: New on Netflix, Returning This Week, …; genres; dated releases), `trakt.ts` (IMDb Top 250 and the box office), `mymoviz.ts` (Latest Movies / Shows), `imdb.ts` (watchlist), `queries.ts` (the Query hooks over them), `titles.ts` (resolving names to TMDB titles) |
-| `opensubtitles.ts` | OpenSubtitles search and download (through the proxy), file hash |
+| `imdbHistory.ts` | Your IMDb ratings and check-ins, read through the IMDb proxy target |
+| `mdblist.ts` | MDBList charts and lists, called directly (it allows any site; the key travels in the address, like native's) |
 | `surprise.ts` | Surprise Me picks from TMDB discover |
+| `opensubtitles.ts` | OpenSubtitles search and download (through the proxy), file hash |
 | `sources/` | `recipes/` (the engine that runs the recipes in search-sources.json: file model and checks, templates, JSON and HTML pickers, Torznab), `fileLists.ts`, `magnet.ts` (magnet links from info-hashes), `types.ts`, `index.ts` (the aggregator), `sourceProxy.ts` (the source proxy rule, shared with the server), `proxyTargets.ts` (the fixed proxy hosts and header rules, shared with the server) |
 
 ### `src/lib`
@@ -69,7 +71,10 @@ same-origin proxy for the few services that don't allow that.
 | `settings.ts` | The settings model and store (the native app's AppSettings, minus what only a device can do); which ones are personal |
 | `myList.ts`, `recentSearches.ts`, `personChanges.ts`, `personClear.ts` | The person's My List (dated changes, so a removal elsewhere isn't undone), recent searches, when this browser last changed undated parts, and forgetting the person at sign-out |
 | `storage.ts` | Typed localStorage wrappers that never throw; the storage keys |
-| `format.ts`, `surprise.ts` | Formatting helpers; Surprise Me moods and thresholds |
+| `format.ts` | Formatting helpers |
+| `watchHistory/` | What the person has watched: `watched`, `played`, `store`, `sync`, `useWatched` |
+| `imdbRatings.ts`, `imdbSync.ts`, `mdbLists.ts`, `posterRetry.ts` | The IMDb ratings index, the 15-minute IMDb sync, MDBList list rules, one retry for a failed poster |
+| `surprise.ts` | Surprise Me moods and thresholds, now with Blast from the Past and refilter |
 
 ### `src/lib/player`
 
@@ -120,7 +125,7 @@ same-origin proxy for the few services that don't allow that.
 
 ### Pages and components
 
-- `pages/`: one file per route (see `App.tsx`). `Home.tsx` also holds `Browse`, the Movies and TV pages. The player is
+- `pages/`: one file per route (see `App.tsx`). `Browse.tsx` (lazy) is the Movies and TV pages, `MDBListPages.tsx` (lazy) the MDBList pages, and Surprise is lazy too. The player is
   lazy-loaded so hls.js is only fetched when something plays.
 - `components/`: `Hero`, `Shelf` and `Cards` (every row on every page), `GetAndWatch` (the Get & Watch hook and the
   Versions dialog), `TopBar`, `player/` (subtitle menu and overlay, audio/speed menus, Next Up card, Skip Intro, Go to Time),
@@ -137,7 +142,7 @@ same-origin proxy for the few services that don't allow that.
 Some services don't allow browser requests. For those, the site has a same-origin proxy with two kinds of route.
 
 **Fixed services** (OpenSubtitles, IMDb's GraphQL API, MyMoviz): `/proxy/<name>/<path>` goes to that name's address
-in `src/api/sources/proxyTargets.ts`, and nowhere else.
+in `src/api/sources/proxyTargets.ts`, and nowhere else. The `imdb` target also carries the watch-history queries, with no new host.
 
 - Only GET, HEAD and POST (GET and HEAD for MyMoviz) and a few headers (Accept, Accept-Language, Content-Type,
   Authorization, plus each target's own) are passed on; cookies, origin and referrer are not.
@@ -230,6 +235,10 @@ fixed service, add a name and base address to `proxyTargets` (and any headers it
 | Age ratings | localStorage (`pc.certifications.v1`) | Kept 30 days (no rating, 7 days); a failed lookup is retried after 60 s |
 | Wrong PIN tries | localStorage (`pc.kids.pinAttempts.v1`) | Five wrong in a row lock the pad for 60 s |
 | TMDB rows, charts, Coming Up, Latest | TanStack Query (memory) | Per query `staleTime`: trending and lists a day, recommendations an hour, account 30 s |
+| Watch history | localStorage (`pc.watchHistory.v1`) | 15 min while the tab is open; cleared at sign-out |
+| IMDb ratings index | localStorage (`pc.imdbRatings.v1`) | With the sync; cleared at sign-out |
+| MDBList charts and lists | localStorage (`pc.lists.mdb.*`) | 3 h |
+| Watchlist artwork | localStorage (`pc.lists.imdbArtworkAt.v1`) | Weekly |
 | Transfers | Query, polled | Every 5 seconds while Library is open |
 | Subtitles and per-file choices | localStorage | Kept; re-watching never spends another download |
 | Artwork | Browser HTTP cache | Browser-managed |

@@ -13,7 +13,8 @@ lists what the web version leaves out.
 - [Search](#search)
 - [Surprise Me](#surprise-me)
 - [Getting releases](#getting-releases)
-- [IMDb Watchlist](#imdb-watchlist)
+- [IMDb](#imdb)
+- [Blast from the Past](#blast-from-the-past)
 - [Library, Files and Trash](#library-files-and-trash)
 - [Playback](#playback)
 - [Subtitles](#subtitles)
@@ -118,7 +119,8 @@ lists what the web version leaves out.
 <img src="images/home.jpg" width="100%" alt="Home">
 
 - **Featured slider**: trending titles with full-bleed art, year, rating and actions; advances every nine seconds.
-- **Surprise me** card right under it.
+- **Can't decide?**: two cards, **Surprise Me** (something new for a mood) and **Blast from the Past** (a favorite
+  you've watched).
 - **Continue Watching**: one card per movie or show, with the time left, from the profile's watch positions (put.io's
   own in the main profile). A video
   watched to its last 10% (at most its last 10 minutes; a found credits start at 80% or later lowers it) counts as watched and leaves the row; for a show, its next
@@ -133,6 +135,11 @@ lists what the web version leaves out.
 - **Movies / TV** pages: a featured slider for the kind, Recently Added, **IMDb Top 250** (movies or shows, with
   ranks, marked when already in put.io), Popular, **New on Netflix**, **New on Disney+**, **New Series**,
   **Returning This Week**, **Critically Acclaimed**, Top Rated, and a row per genre.
+- **New to Stream** (movies out to stream or buy in your region in the last 45 days) / **New Episodes This Week**.
+- **Top 10 on Streaming Today**, **Trending** and **Most Anticipated** from MDBList, with how each title moved.
+- **Lists**: MDBList's charts and most liked lists, each with its own page.
+- The MDBList rows need your own free MDBList key (Settings → Connected Services). Without one, the pages say
+  "Connect MDBList in Settings." with a link. Signing out clears the key.
 - Every row has **See all**: a full page of the list, loaded endlessly.
 - **First load**: the library is read from put.io and each video matched to TMDB; the matched titles appear as they
   are found, never raw file names, and the result is kept in the browser for next time.
@@ -171,8 +178,19 @@ lists what the web version leaves out.
 <img src="images/surprise.jpg" width="100%" alt="Surprise Me">
 
 - Pick **Movies** or **Series** and a mood: Anything, Laugh, Thrill, Feel good, Mind-bending, Cry, Scare me.
-- Tonight's pick is well rated (TMDB 6.5 or better with at least 500 votes), with six alternatives and **Shuffle**.
+- Tonight's pick is well rated (TMDB 6.5 or better with at least 500 votes), with six alternatives.
+- It skips what you've watched here, marked watched, rated, or rated or checked into on IMDb.
+- **Seen it** on the pick and on each alternative; when it removes the last pick, Surprise Me rolls again.
+- **Shuffle** in the corner.
+- A note says when your IMDb ratings are private or the link is a list.
 - **Watch This** opens the title page; ＋ adds it to My List.
+
+## Blast from the Past
+
+- Picks from what you've watched to the end: your IMDb ratings and check-ins, and what you played here.
+- Favorites first (rated 7 or more, not seen in the last year).
+- A note like "You rated it 8 in 2021".
+- **Watch Again** opens the title.
 
 ## Getting releases
 
@@ -220,11 +238,17 @@ lists what the web version leaves out.
   case, created when missing), or to folders you pick in Settings. Libraries from older builds that used
   `AMDB/Movies` and `AMDB/TV` are merged into these once, per put.io account.
 
-## IMDb Watchlist
+## IMDb
 
 - Settings → IMDb: paste your IMDb profile or watchlist link (the watchlist must be public). Each profile connects its
   own IMDb.
 - The watchlist shows as a row on Home and as a full page; every title opens its page with Get & Watch. Read-only.
+- Your public ratings and check-ins are read too, every 15 minutes while the tab is open.
+- Settings shows Watched, Rated and Last synced, with **Sync Now**.
+- A title page shows "★ 8 on IMDb" (read-only) when you haven't rated the title here. Only a movie's own rating
+  opens the editor, and shows get only the IMDb line.
+- Kids profiles never read IMDb.
+- Signing out clears the watch history and the ratings index.
 
 ## Library, Files and Trash
 
@@ -320,6 +344,6 @@ Settings asks for the PIN first.
 
 Things a browser can't do, or that only make sense on a device, stay in the
 [native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): AirPlay, the Apple TV app, iPhone Duo,
-offline downloads, Siri, Spotlight, widgets, Live Activities, Control Center, Top Shelf, Ask Chill, episode alerts for followed shows, MDBList ratings, Organize
+offline downloads, Siri, Spotlight, widgets, Live Activities, Control Center, Top Shelf, Ask Chill, episode alerts for followed shows, MDBList ratings, a built-in MDBList key, iCloud My List, Organize
 library and Clean Up, and settings shared through iCloud Keychain. Here, personal settings travel with the profile
 through put.io, and the rest stay in this browser.
