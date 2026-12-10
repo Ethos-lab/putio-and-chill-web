@@ -11,7 +11,8 @@ import { CheckIcon, DiceIcon, HistoryIcon } from "../components/Icons";
 import { Shelf } from "../components/Shelf";
 import { useSettings } from "../lib/settings";
 import { matchRef, type TitleRef } from "../lib/kids/kidsAccess";
-import { isPutioEntry, type LibraryEntry } from "../lib/library";
+import type { LibraryEntry } from "../lib/library";
+import { titleKeys } from "../lib/putioMarks";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList, usePositionChecks } from "../state/hooks";
 import { useKids } from "../state/kids";
@@ -19,7 +20,14 @@ import "../styles/lists.css";
 
 export function useInPutio() {
   const lib = useLibrary();
-  const set = new Set(lib.entries.filter(isPutioEntry).flatMap((e) => (e.match ? [`${e.match.kind}-${e.match.tmdbID}`] : [])));
+  const set = titleKeys(lib.entries, true);
+  return (item: Pick<CatalogItem, "kind" | "tmdbID">) => set.has(`${item.kind}-${item.tmdbID}`);
+}
+
+/** Any copy at all (put.io or a media server): whether the title page offers Play. */
+export function useInLibrary() {
+  const lib = useLibrary();
+  const set = titleKeys(lib.entries, false);
   return (item: Pick<CatalogItem, "kind" | "tmdbID">) => set.has(`${item.kind}-${item.tmdbID}`);
 }
 

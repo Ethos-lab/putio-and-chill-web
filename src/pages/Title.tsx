@@ -18,6 +18,7 @@ import { ratingLine } from "../lib/ratingLine";
 import { titleLine } from "../lib/player/ratingAsk";
 import { titleKey } from "../lib/profiles/titleMarks";
 import { settledPacks } from "../lib/seasonPack";
+import { putioEpisodes } from "../lib/putioMarks";
 import { airedEpisodes, episodeMark, markFor, seasonMark, seasonTransfer, statusText, transferFor, wholeSeasonInPutio, type MarkState } from "../lib/transfers";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList } from "../state/hooks";
@@ -178,7 +179,8 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
   const wholeSeason = (n: number) => {
     const list = n === season ? episodes.data : queryClient.getQueryData<Episode[]>(["season", item.tmdbID, n]);
     const aired = airedEpisodes(n, { episodes: list, episodeCount: detail.seasons.find((s) => s.number === n)?.episodeCount, lastAired: detail.lastEpisode, today });
-    const have = lib.matching(item.tmdbID, n).flatMap((f) => (f.match?.episode !== undefined ? [f.match.episode] : []));
+    // put.io's own copies only: a season on a media server can still be got into put.io.
+    const have = putioEpisodes(lib.matching(item.tmdbID, n));
     return wholeSeasonInPutio(have, aired);
   };
   const haveAll = wholeSeason(season);
@@ -299,7 +301,7 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
         ) : !upcoming && get.canGet ? (
           <button type="button" className="round-button" disabled={get.busy} aria-label={`Get episode ${episode.number}`} onClick={() => get.getBest(target)}><CloudDown size={20} /></button>
         ) : null}
-        {/* A Kids profile: Start Over only (no Choose a Version, no links out). */}
+        {/* A Kids profile: Start Over only (no rating, no links out); Choose a Version needs the Get gate open. */}
         {(!kids || watched) && <div className="menu-anchor">
           <button type="button" className="round-button round-quiet" aria-label={`More for episode ${episode.number}`} aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreIcon /></button>
           {menu && (

@@ -64,6 +64,16 @@ interface VersionsDeps {
   openSettings: (page: string) => void;
 }
 
+/** Whether Get can work now, for pages that only show or hide Get (no search machinery). */
+export function useGetGate(): { canGet: boolean } {
+  const { putio, putioToken } = useSession();
+  const settings = useSettings();
+  const status = useSearchSources();
+  const kids = useKids().active;
+  const fetcher = useMemo(() => proxyFetcher(() => putioToken, sourcesVersionHeader), [putioToken]);
+  return { canGet: getGateOpen({ putio: Boolean(putio), kids, providers: enabledProviders(settings, status, fetcher).length }) };
+}
+
 /** Get & Watch: searches every source in search-sources.json that's turned on in Settings, then either sends the
  * release Smart Get picks to put.io or, with one-tap Get off, opens Versions. */
 export function useGetAndWatch() {
@@ -74,7 +84,7 @@ export function useGetAndWatch() {
   const settings = useSettings();
   const status = useSearchSources();
   const [busy, setBusy] = useState(false);
-  // A Kids profile gets nothing: no Get, no Versions, no sends (the pages hide the buttons too).
+  // No Get, Versions or sends while the gate is closed (lib/getGate.ts: a Kids profile is one way); the pages hide the buttons.
   const kids = useKids().active;
   // Every search source request goes through the app's proxy with the put.io token and the file's version.
   const fetcher = useMemo(() => proxyFetcher(() => putioToken, sourcesVersionHeader), [putioToken]);

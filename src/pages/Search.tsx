@@ -4,13 +4,13 @@ import { Link } from "react-router-dom";
 import { uniqueItems } from "../api/lists/titles";
 import { image, tmdb } from "../api/tmdb";
 import { PosterCard, titlePath } from "../components/Cards";
-import { useGetAndWatch, VersionsDialog, type GetTarget } from "../components/GetAndWatch";
+import { useGetGate, VersionsDialog, type GetTarget } from "../components/GetAndWatch";
 import { CloseIcon, PlayIcon, SearchIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
 import { itemRef } from "../lib/kids/kidsAccess";
 import { noteSearch, recentSearches, subscribeRecentSearches } from "../lib/recentSearches";
 import { useKids } from "../state/kids";
-import { useInPutio } from "./Home";
+import { useInLibrary, useInPutio } from "./Home";
 
 /** A Kids profile's search reads further pages by itself while fewer than this many titles show (the ones not rated
  * for the child's age are left out), up to `KIDS_SEARCH_PAGES` pages. Native has no cap; TMDB has up to 500 pages. */
@@ -42,7 +42,8 @@ export function Search() {
   });
   const trending = useQuery({ queryKey: ["trending", "all"], queryFn: () => tmdb.trending("all"), staleTime: 24 * 60 * 60_000 });
   const inPutio = useInPutio();
-  const get = useGetAndWatch();
+  const inLibrary = useInLibrary();
+  const get = useGetGate();
   const found = uniqueItems((results.data?.pages ?? []).flatMap((p) => p.items));
   const shown = kids.visibleItems(found);
   const checking = kids.checking(found, itemRef);
@@ -93,7 +94,7 @@ export function Search() {
                 <div className="muted small">{top.kind === "tv" ? "Series" : "Movie"}{top.year ? ` · ${top.year}` : ""}{inPutio(top) ? " · In put.io" : ""}</div>
                 {top.overview && <p className="clamp-3">{top.overview}</p>}
               </div>
-              <span className="pill pill-primary pill-small"><PlayIcon size={12} />{inPutio(top) || !get.canGet ? "Open" : "Get & Watch"}</span>
+              <span className="pill pill-primary pill-small"><PlayIcon size={12} />{inLibrary(top) || !get.canGet ? "Open" : "Get & Watch"}</span>
             </Link>
           </section>
         )}
