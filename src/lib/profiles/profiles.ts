@@ -44,6 +44,8 @@ interface LocalFile {
 export class Profiles {
   /** A profile gone for good (deleted here or elsewhere): what the app keeps of it elsewhere goes too. */
   onForget?: (id: string) => void;
+  /** A read of put.io was merged into the copies (before its uploads and photo fetches, which may take long). */
+  onMerged?: () => void;
 
   private readonly kv: KeyValue;
   private store?: ProfileStoreLike;
@@ -268,6 +270,8 @@ export class Profiles {
     for (const id of remotePictureWon) this.photoUnsent.delete(id);
     this.saveLocal();
     this.changed();
+    this.onMerged?.();
+    if (generation !== this.generation) return false;
 
     for (const id of deleteAgain) await store.delete(id).catch(() => undefined);
     if (generation !== this.generation) return false;

@@ -354,6 +354,67 @@ describe("a browser joining an account with profiles", () => {
     expect(s.controller.needsPicker()).toBe(true);
   });
 
+  /** put.io with main and Sara, both with photos whose download never answers; this browser with its own history. */
+  function joiningWithSlowPhotos() {
+    const s = setup();
+    const main = { ...profile("Amir", { isMain: true, icon: "popcorn" }), picture: { icon: "popcorn" as const, photoAt: t0 - 10 * MIN } };
+    const sara = { ...profile("Sara"), picture: { icon: "film" as const, photoAt: t0 - 10 * MIN } };
+    s.putio.put(main);
+    s.putio.put(sara);
+    const folder = [...s.putio.files.values()].find((f) => f.name === PROFILES_FOLDER)!;
+    s.putio.add(`${main.id}.jpg`, folder.id, new Uint8Array([0xff, 0xd8]));
+    s.putio.add(`${sara.id}.jpg`, folder.id, new Uint8Array([0xff, 0xd8]));
+    const bytes = s.putio.fileBytes.bind(s.putio);
+    s.putio.fileBytes = (id: number) => (s.putio.files.get(id)?.name.endsWith(".jpg") ? new Promise<undefined>(() => {}) : bytes(id));
+    s.person.save(949, "Heat", t0 - MIN);
+    s.person.play(7, 600, t0 - MIN);
+    s.person.state.watch.seen["m:949"] = { watched: true, at: t0 - MIN };
+    s.person.state.watch.log = [{ fileID: 7, name: "Heat.1995.mkv", tmdbID: 949, kind: "movie", title: "Heat", seconds: 600, at: t0 - MIN, device: "Web" }];
+    s.person.state.subtitleChoices = { 7: { subtitleFileID: 0, language: "en", release: "English", offset: 0, isOff: false } };
+    s.person.state.settings = { ...defaultSettings, audioLanguage: "de", imdbWatchlist: LINK };
+    s.person.state.recentSearches = ["heat"];
+    return { ...s, main, sara };
+  }
+
+  it("a pick made while the first start still fetches photos holds the history for main first: nothing is lost", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { controller, putio, person, main, sara } = joiningWithSlowPhotos();
+      void controller.start();
+      // Who's watching? has the profiles; the start still waits on the photos.
+      await vi.waitFor(() => expect(controller.view().profiles.all).toHaveLength(2));
+      const picking = controller.pick(sara.id);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await picking).toBeUndefined();
+      const saved = putio.named("Amir")!;
+      expect(saved.id).toBe(main.id);
+      expect(titlesOf(saved)).toEqual(["Heat"]);
+      expect(saved.watch.positions["7"]).toMatchObject({ seconds: 600 });
+      expect(saved.seen["m:949"]).toEqual({ watched: true, at: t0 - MIN });
+      expect(saved.watch.log.map((e) => e.fileID)).toEqual([7]);
+      expect(saved.subtitleChoices["7"]).toMatchObject({ language: "en" });
+      // Main has no IMDb link of its own: the one this browser used is main's (as when main is applied here).
+      expect(saved.imdbLink).toBe(LINK);
+      // Sara's file doesn't get it, and Sara is in use.
+      expect(titlesOf(putio.named("Sara"))).toEqual([]);
+      expect(putio.named("Sara")?.watch.positions["7"]).toBeUndefined();
+      expect(controller.activeProfile()?.id).toBe(sara.id);
+      expect(controller.hasUnclaimedHistory()).toBe(false);
+      expect(person.state.watch.positions["7"]).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the history is held as soon as put.io's profiles are merged, before the photos come", async () => {
+    const { controller, person, kv } = joiningWithSlowPhotos();
+    void controller.start();
+    await vi.waitFor(() => expect(controller.view().unclaimed).toBe(true));
+    expect(controller.view().ready).toBe(false);
+    expect(person.held).toBe(true);
+    expect(kv.read(unclaimedKey(ACCOUNT))).toBe("1");
+  });
+
   it("only marks kept from before positions carried them (maybe put.io's) aren't history to hold", async () => {
     const s = setup();
     s.putio.put(profile("Amir", { isMain: true }));

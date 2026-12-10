@@ -137,6 +137,7 @@ export class ProfileController {
     this.kv = deps.kv ?? browserKeyValue;
     this.clock = deps.now ?? Date.now;
     this.profiles.onForget = this.onForget;
+    this.profiles.onMerged = this.onMerged;
     this.stopListening = this.profiles.subscribe(() => this.changed());
     // Before the account is known: a Kids profile applied last fails closed (`activeKidsAge`).
     const record = readApplied(this.kv);
@@ -150,6 +151,12 @@ export class ProfileController {
 
   private readonly onForget = (id: string) => {
     this.forgotten.add(id);
+  };
+
+  /** put.io's profiles are merged while the first start still sends and fetches photos: whether this browser joins
+   * (its history held) is known now, before Who's watching? can be used. */
+  private readonly onMerged = () => {
+    if (this.starting && !this.started && !this.stopped()) this.holdIfJoining();
   };
 
   get account(): string | undefined {
@@ -205,6 +212,7 @@ export class ProfileController {
     this.generation += 1;
     this.stopListening();
     if (this.profiles.onForget === this.onForget) this.profiles.onForget = undefined;
+    if (this.profiles.onMerged === this.onMerged) this.profiles.onMerged = undefined;
     this.listeners.clear();
   }
 
@@ -276,10 +284,8 @@ export class ProfileController {
         await this.saveProfile(captured, now);
         if (generation !== this.generation) return;
       }
-    } else if (this.appliedID === undefined && this.profiles.rememberedID() === undefined && !this.unclaimed && !this.historyClaimed
-      && hasOwnHistory(this.deps.person.read())) {
-      // A browser that never had profiles joins: what it has waits for the first pick.
-      this.hold();
+    } else {
+      this.holdIfJoining();
     }
     if (generation !== this.generation || this.all().length === 0) return;
 
@@ -376,6 +382,9 @@ export class ProfileController {
   private async switchTo(id: string, now: number): Promise<string | undefined> {
     const generation = this.generation;
     if (!this.find(id)) return undefined;
+    // A start still reading put.io may not have held a joining browser's history yet: held now, before anything is
+    // applied over it.
+    this.holdIfJoining();
     // This browser's history nobody took goes into the main profile, so nothing is lost; with main unreadable it
     // stays held here and the pick waits.
     let claimed: Profile | undefined;
@@ -429,6 +438,14 @@ export class ProfileController {
       }
       kept = asSaved(mine);
       if (!sameContent(kept, target)) kept.updatedAt = Math.max(at, target.updatedAt);
+    } else {
+      // Main's IMDb link (native's is the synced token): a main that never had one takes the link this browser used,
+      // as when main is applied here, so a pick of another profile doesn't drop it.
+      const link = state.settings.imdbWatchlist;
+      if (link && kept.imdbLink === undefined && kept.imdbLinkAt <= kept.createdAt) {
+        const at = roundMs(now);
+        kept = asSaved({ ...kept, imdbLink: link, imdbLinkAt: Math.max(at, kept.imdbLinkAt), updatedAt: Math.max(at, kept.updatedAt) });
+      }
     }
     this.profiles.keep(kept);
     this.release();
@@ -441,6 +458,15 @@ export class ProfileController {
     }
     this.changed();
     return kept;
+  }
+
+  /** A browser that never had profiles joins an account that has them: what it has waits for the first pick (which
+   * gives it to a profile, main when nobody takes it). Asked by the start once put.io's profiles are merged, and again
+   * by a pick or an add that came first, so nothing applied over the browser's own history before it's held. */
+  private holdIfJoining(): void {
+    if (this.acct === undefined || this.all().length === 0 || this.appliedID !== undefined) return;
+    if (this.profiles.rememberedID() !== undefined || this.unclaimed || this.historyClaimed || this.applying > 0) return;
+    if (hasOwnHistory(this.deps.person.read())) this.hold();
   }
 
   private hold(): void {
@@ -750,6 +776,7 @@ export class ProfileController {
     const nameProblem = this.profiles.nameProblem(input.name);
     if (nameProblem) return { problem: nameProblem };
     if (this.acct === undefined || this.stopped()) return { problem: SAVE_PROBLEM };
+    this.holdIfJoining();
     const now = this.clock();
     const at = roundMs(now);
     const base = this.activeProfile() ?? this.mainProfile();
