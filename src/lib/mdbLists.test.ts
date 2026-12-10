@@ -42,6 +42,12 @@ describe("rows", () => {
     expect(rowLists("movie", popular, curated).map((x) => x.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 50, 51]);
   });
 
+  it("the Lists row is empty when this kind has no lists", () => {
+    const tv: MDBList = { id: 1, name: "T", owner: "o", count: 3, kind: "tv" };
+    expect(rowLists("movie", [tv], [])).toEqual([]);
+    expect(rowLists("movie", [], [])).toEqual([]);
+  });
+
   it("describes a list", () => {
     expect(listDetail({ owner: "giladg2", count: 60 })).toBe("by giladg2 · 60 titles");
     expect(listDetail({ owner: "", count: 1 })).toBe("1 title");

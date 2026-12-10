@@ -7,10 +7,28 @@ import type { MediaKind } from "../api/tmdb";
 import { listDetail, PAGE_CHARTS, rankChange, ROW_SIZE, rowLists, SEE_ALL_OVER } from "../lib/mdbLists";
 import { RankedCard, RowSlot, useInPutio, useNearViewport } from "../pages/Home";
 import { useKids } from "../state/kids";
-import { PosterCard } from "./Cards";
+import { CheckIcon } from "./Icons";
+import { Poster, titlePath } from "./Cards";
 import { Shelf } from "./Shelf";
 
 const ref = (t: MDBItem) => ({ tmdbID: t.item.tmdbID, kind: t.item.kind });
+
+const TOP_10: MDBChart = "justwatch-streaming-charts";
+
+/** Other charts: a plain poster card with the movement badge (native). */
+function ChartCard({ t, inPutio }: { t: MDBItem; inPutio: boolean }) {
+  const change = rankChange(t.change);
+  const label = t.rank !== undefined ? `Number ${t.rank}, ${t.item.title}${change ? `, ${change.label}` : ""}` : t.item.title;
+  return (
+    <Link to={titlePath(t.item)} className="card" title={t.item.title} aria-label={label}>
+      <Poster path={t.item.posterPath} title={t.item.title}>
+        {inPutio && <span className="badge-in-putio" role="img" aria-label="In put.io"><CheckIcon size={13} /></span>}
+        {change && <span className={`rank-change rank-change-${change.tone}`} aria-hidden="true">{change.text}</span>}
+      </Poster>
+      <span className="card-caption">{t.item.title}</span>
+    </Link>
+  );
+}
 
 export function MDBChartShelf({ chart, kind }: { chart: MDBChart; kind: MediaKind }) {
   const hasKey = useHasMDBList();
@@ -26,9 +44,9 @@ export function MDBChartShelf({ chart, kind }: { chart: MDBChart; kind: MediaKin
   return (
     <div className="lists-chart">
       <Shelf title={title} seeAll={all.length > SEE_ALL_OVER ? `/mdblist/chart/${kind}/${chart}` : undefined} seeAllLabel={`See all ${title}`}>
-        {shown.map((t) => (t.rank !== undefined
+        {shown.map((t) => (chart === TOP_10 && t.rank !== undefined
           ? <RankedCard key={`${t.item.kind}-${t.item.tmdbID}`} rank={t.rank} title={t.item.title} item={t.item} inPutio={inPutio(t.item)} change={rankChange(t.change)} />
-          : <PosterCard key={`${t.item.kind}-${t.item.tmdbID}`} item={t.item} inPutio={inPutio(t.item)} />))}
+          : <ChartCard key={`${t.item.kind}-${t.item.tmdbID}`} t={t} inPutio={inPutio(t.item)} />))}
       </Shelf>
       <p className="lists-credit">{chartCredit(chart)}</p>
     </div>
@@ -51,6 +69,7 @@ export function MDBListsShelf({ kind }: { kind: MediaKind }) {
   if (!hasKey) return null;
   if (!query.data) return <RowSlot slot={slot} state={query.isError ? "empty" : "waiting"} />;
   const lists = rowLists(kind, query.data.popular, query.data.curated);
+  if (!lists.length) return null; // native hides the row when this kind has no lists
   return (
     <div className="lists-chart">
       <Shelf title="Lists" seeAll={`/mdblist/${kind}`} seeAllLabel="See all lists">
