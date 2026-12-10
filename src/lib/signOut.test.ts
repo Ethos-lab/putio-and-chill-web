@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { lastSourceError, searchReleases } from "../api/sources";
 import { SourceError, type SourceProvider } from "../api/sources/types";
+import { cachedChapters, fileChapters } from "./player/chapters";
 import { myListChanges, toggleMyList } from "./myList";
 import { noteSearch, recentSearches } from "./recentSearches";
 import { accountEpoch, forgetAccount, leaveAccount, setLeaveAccount } from "./signOut";
@@ -19,6 +20,8 @@ beforeEach(() => {
 
 describe("forgetAccount (sign-out)", () => {
   it("clears the downloads sent from here and the sources' last errors, and keeps per-account Keep one version records", async () => {
+    await fileChapters({ id: 5, name: "x.avi" }, async () => "u");
+    expect(cachedChapters(5)).toEqual([]);
     savePendingTransfers([{ transferID: 1, tmdbID: 2, kind: "movie", title: "Dune", releaseName: "Dune.1080p", addedAt: 0 }]);
     seedReplaced("acct", [1], [1]);
     const down: SourceProvider = { id: "down", releases: async () => { throw new SourceError("down", "didn't answer"); } };
@@ -31,6 +34,7 @@ describe("forgetAccount (sign-out)", () => {
     expect(localStorage.getItem("pc.transfers.v1")).toBeNull();
     expect(lastSourceError("down")).toBeUndefined();
     expect(versionsReplaced("acct")).toEqual([1]);
+    expect(cachedChapters(5)).toBeUndefined();
   });
 
   it("forgets the person: My List and recent searches too", () => {

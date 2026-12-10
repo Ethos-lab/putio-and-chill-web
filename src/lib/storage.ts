@@ -70,6 +70,7 @@ export const keys = {
   matches: "pc.matches.v1",
   /** Fix Match choices (matchOverrides.ts). */
   matchOverrides: "pc.matchOverrides.v1",
+  chapters: "pc.chapters.v1",
   durations: "pc.durations.v1",
   positions: "pc.positions.v1",
   /** When each file was watched (lib/watched.ts). */

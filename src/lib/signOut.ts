@@ -4,6 +4,7 @@
  * already that account's own. Before that, the profile in use gets its last save (`leaveAccount`). The profile copies
  * go too, only the deleted-here memory stays. */
 import { clearLastSourceErrors } from "../api/sources";
+import { clearChapters } from "./player/chapters";
 import { clearPerson } from "./personClear";
 import { readApplied, writeApplied } from "./profiles/appliedRecord";
 import { forgetProfileCopies } from "./profiles/forgetCopies";
@@ -45,6 +46,7 @@ export const accountEpoch = (): number => epoch;
 export function forgetAccount(): void {
   epoch += 1;
   clearPerson();
+  clearChapters();
   // Nothing of a profile is held any more (also when the profile code never loaded): the record, and the family's
   // profile copies kept in this browser (the controller's leave already did this when it ran).
   writeApplied(undefined);

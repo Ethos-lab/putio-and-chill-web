@@ -1,0 +1,42 @@
+// index.test.ts
+import { beforeEach, describe, expect, it } from "vitest";
+import { memoryLocalStorage } from "../../testStorage";
+import { CHAPTER_CACHE_FILES, cachedChapters, clearChapters, containerOf, fileChapters, toMarks } from "./index";
+import { mkvWithChapters, servingFetch } from "./sampleFiles";
+
+beforeEach(() => { memoryLocalStorage(); });
+
+describe("file chapters", () => {
+  it("knows the containers it reads", () => {
+    expect(containerOf("Show.S01E01.mkv")).toBe("mkv");
+    expect(containerOf("a.webm")).toBe("mkv");
+    expect(containerOf("Movie.MP4")).toBe("mp4");
+    expect(containerOf("a.m4v")).toBe("mp4");
+    expect(containerOf("a.avi")).toBeUndefined();
+    expect(containerOf("noext", "video/x-matroska")).toBe("mkv");
+  });
+  it("turns chapters into marks with lengths", () => {
+    expect(toMarks([{ name: "A", start: 0, end: 30 }, { name: "B", start: 30 }, { name: "C", start: 100 }], 400))
+      .toEqual([{ name: "A", start: 0, duration: 30 }, { name: "B", start: 30, duration: 70 }, { name: "C", start: 100, duration: 300 }]);
+    expect(toMarks([{ name: "C", start: 100 }])).toEqual([{ name: "C", start: 100, duration: 0 }]);
+  });
+  it("reads once and caches; [] for a container it doesn't read", async () => {
+    const fetch = servingFetch("u", mkvWithChapters([{ name: "Intro", start: 0, end: 30 }]));
+    const file = { id: 7, name: "x.mkv" };
+    expect(await fileChapters(file, async () => "u", fetch, 1)).toHaveLength(1);
+    expect(await fileChapters(file, async () => { throw new Error("not asked"); }, fetch, 2)).toHaveLength(1);
+    expect(await fileChapters({ id: 8, name: "x.avi" }, async () => { throw new Error("not asked"); })).toEqual([]);
+    expect(cachedChapters(8)).toEqual([]);
+  });
+  it("doesn't cache a failure", async () => {
+    await expect(fileChapters({ id: 9, name: "x.mkv" }, async () => "u", servingFetch("u", new Uint8Array(0), { ignoreRange: true }))).rejects.toThrow();
+    expect(cachedChapters(9)).toBeUndefined();
+  });
+  it("keeps the newest 200 files and forgets them all at sign-out", async () => {
+    for (let id = 1; id <= CHAPTER_CACHE_FILES + 1; id++) await fileChapters({ id, name: "x.avi" }, async () => "u", undefined, id);
+    expect(cachedChapters(1)).toBeUndefined();
+    expect(cachedChapters(CHAPTER_CACHE_FILES + 1)).toEqual([]);
+    clearChapters();
+    expect(cachedChapters(CHAPTER_CACHE_FILES + 1)).toBeUndefined();
+  });
+});
