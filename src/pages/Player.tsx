@@ -151,13 +151,15 @@ function PlayerScreen({ id }: { id: number }) {
   entryRef.current = entry;
 
   // Where the credits start: the video's chapters, this show's learned timing, else an estimate.
-  const credits = useMemo(() => new CreditsTracker(), [id]);
+  const [credits] = useState(() => new CreditsTracker());
+  // Started again if the entry shows up late or its show changes (start() begins afresh).
+  const match = entry?.match;
+  const isEpisode = match?.kind === "tv" && match.episode !== undefined;
+  const showID = match?.tmdbID;
   useEffect(() => {
-    const m = entryRef.current?.match;
-    const isEpisode = m?.kind === "tv" && m.episode !== undefined;
-    credits.start({ isEpisode, learned: isEpisode ? learnedLength(m.tmdbID) : undefined });
+    credits.start({ isEpisode, learned: isEpisode && showID !== undefined ? learnedLength(showID) : undefined });
     return () => credits.cancel();
-  }, [credits]);
+  }, [credits, isEpisode, showID]);
   const start = duration ? credits.resolve(duration, marks) : undefined;
   const watchedPoint = watchedFrom(start);
   const watchedPointRef = useRef<number>();

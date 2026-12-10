@@ -21,6 +21,11 @@ export class CreditsTracker {
   constructor(private readonly now: () => number = Date.now) {}
 
   start(p: { source?: MarkerSource; itemID?: string; learned?: number; isEpisode: boolean }): void {
+    // A start after a cancel (StrictMode's mount, unmount, mount) begins afresh.
+    this.cancelled = false;
+    this.asking = false;
+    this.askedUntil = undefined;
+    this.last = undefined; // the hints change, so the last answer no longer holds
     this.hints = { chapters: [], learnedLength: p.isEpisode ? p.learned : undefined, isEpisode: p.isEpisode };
     const { source, itemID } = p;
     if (!source?.canHaveMarkers || itemID === undefined) return;

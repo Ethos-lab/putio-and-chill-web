@@ -36,6 +36,27 @@ describe("credits tracker", () => {
     await t.settled();
     expect(t.resolve(2400, [])).toEqual({ seconds: 2300, source: "server" });
   });
+  it("no marker releases the hold too", async () => {
+    const t = new CreditsTracker(() => 0);
+    t.start({ source: source(undefined), itemID: "x", isEpisode: true });
+    await t.settled();
+    expect(t.isHolding).toBe(false);
+    expect(t.resolve(2400, [])?.source).toBe("estimate");
+  });
+  it("start after cancel (StrictMode) works again: the hold restarts and the answer counts", async () => {
+    let now = 0;
+    const t = new CreditsTracker(() => now);
+    t.start({ source: source(2300), itemID: "x", isEpisode: true });
+    t.resolve(2400, []);
+    t.cancel();
+    t.start({ source: source(2300), itemID: "x", isEpisode: true });
+    expect(t.isHolding).toBe(true);
+    t.resolve(2400, []);
+    now = MARKER_WAIT_MS - 1;
+    expect(t.isHolding).toBe(true); // a fresh 5 s from the new first tick, not the old one
+    await t.settled();
+    expect(t.resolve(2400, [])).toEqual({ seconds: 2300, source: "server" });
+  });
   it("resolving the same again is cheap", () => {
     const none: ChapterMark[] = [];
     const t = new CreditsTracker(() => 0);

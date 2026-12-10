@@ -4,7 +4,14 @@ import { MAXIMUM_LEARNED } from "./credits";
 
 const KEEP = 6, MINIMUM_LENGTH = 10, MAXIMUM_LENGTH = 150, MAXIMUM_SHARE = 0.05;
 const kept = (l: number) => Number.isFinite(l) && l >= MINIMUM_LENGTH && l <= MAXIMUM_LENGTH;
-const load = () => readJSON<Record<string, number[]>>(keys.creditsSamples, {});
+/** Stored data is not trusted: anything but an object of arrays reads as empty, a non-array show as no samples. */
+function load(): Record<string, number[]> {
+  const raw: unknown = readJSON<unknown>(keys.creditsSamples, {});
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const out: Record<string, number[]> = {};
+  for (const [show, list] of Object.entries(raw)) if (Array.isArray(list)) out[show] = list.filter((n): n is number => typeof n === "number");
+  return out;
+}
 
 /** The median of the last samples for the show, once there are at least two; undefined over 3 minutes. */
 export function learnedLength(showTMDBID: number): number | undefined {
