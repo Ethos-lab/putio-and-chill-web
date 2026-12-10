@@ -14,6 +14,7 @@ import { Surprise } from "./pages/Surprise";
 import { Search } from "./pages/Search";
 import { SignIn } from "./pages/SignIn";
 import { Title } from "./pages/Title";
+import { useIMDbSync } from "./lib/imdbSync";
 import { MyListProvider, ToastProvider, useAccount, useOldFolderMerge, usePositionChecks } from "./state/hooks";
 import { ProfilesProvider, useProfiles } from "./state/profiles";
 import { SessionProvider, useSession } from "./state/session";
@@ -40,6 +41,7 @@ function Routed() {
   const account = useAccount();
   useOldFolderMerge();
   usePositionChecks({ onFocus: true });
+  useIMDbSync();
   // What the parent PIN opened (Settings, /profiles) closes again once the app is elsewhere.
   const behindPin = location.pathname === "/settings" || location.pathname === "/profiles";
   useEffect(() => {

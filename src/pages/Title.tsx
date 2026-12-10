@@ -13,6 +13,7 @@ import { left as leftLabel, runtime } from "../lib/format";
 import { badReleases } from "../lib/badReleases";
 import { isFakeTransfer } from "../lib/fakeDownloads";
 import type { LibraryEntry } from "../lib/library";
+import { useIMDbRating } from "../lib/imdbRatings";
 import { titleLine } from "../lib/player/ratingAsk";
 import { titleKey } from "../lib/profiles/titleMarks";
 import { settledPacks } from "../lib/seasonPack";
@@ -86,7 +87,7 @@ function TitleView({ detail }: { detail: TitleDetail }) {
             {files.length > 0 && <span className="in-putio"><CheckIcon size={15} />In put.io</span>}
             {item.rating ? <><span className="badge-tmdb">TMDB</span><span className="strong">{Math.round(item.rating * 10)}%</span></> : null}
             {detail.imdbID && !kids && <a className="badge-imdb" href={`https://www.imdb.com/title/${detail.imdbID}/`} target="_blank" rel="noreferrer">IMDb</a>}
-            {item.kind === "movie" && movieKey && <YourRating titleKey={movieKey} watched={files.some((f) => lib.isWatched(f.id)) || lib.hasWatchedMark({ tmdbID: item.tmdbID, kind: "movie" })}
+            {item.kind === "movie" && movieKey && <YourRating titleKey={movieKey} item={item} watched={files.some((f) => lib.isWatched(f.id)) || lib.hasWatchedMark({ tmdbID: item.tmdbID, kind: "movie" })}
               onRate={() => openRatingEditor({ key: movieKey, titleLine: item.title, profileID, tmdbID: item.tmdbID, kind: "movie" })} />}
           </div>
           {item.overview && <p className="hero-overview">{item.overview}</p>}
@@ -239,9 +240,11 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
 }
 
 /** Your own rating of a movie (opens the editor), or "Rate" once it's watched. */
-function YourRating({ titleKey: key, watched, onRate }: { titleKey: string; watched: boolean; onRate: () => void }) {
+function YourRating({ titleKey: key, item, watched, onRate }: { titleKey: string; item: { kind: MediaKind; tmdbID: number }; watched: boolean; onRate: () => void }) {
   const value = useYourRating(key);
+  const imdb = useIMDbRating(item.kind, item.tmdbID);
   if (value !== undefined) return <button type="button" className="your-rating" onClick={onRate}>★ {value} Your rating</button>;
+  if (imdb !== undefined) return <button type="button" className="your-rating" aria-label={`Your IMDb rating, ${imdb} out of 10`} onClick={onRate}>★ {imdb} on IMDb</button>;
   return watched ? <button type="button" className="your-rating" onClick={onRate}>Rate</button> : null;
 }
 

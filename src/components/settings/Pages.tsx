@@ -1,5 +1,5 @@
 /** Settings' pages (the iPhone app's Settings, minus what only a device can do). Changes apply right away. */
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
 import { parseIMDbRef } from "../../api/lists/imdb";
 import { lastSourceError } from "../../api/sources";
@@ -17,6 +17,8 @@ import { Avatar } from "../profiles/Avatar";
 import { PinPad } from "../profiles/PinPad";
 import { FolderPicker } from "./FolderPicker";
 import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
+
+const IMDbHistoryRows = lazy(() => import("./IMDbHistoryRows").then((m) => ({ default: m.IMDbHistoryRows })));
 
 const languageOptions = (none: string): Option<string | null>[] => [{ value: null, label: none }, ...languages.map((l) => ({ value: l.code, label: l.name }))];
 const resolutionOptions = (none: string, list = [4320, 2160, 1080, 720, 480]): Option<number | null>[] => [{ value: null, label: none }, ...list.map((r) => ({ value: r, label: qualityName(r) }))];
@@ -304,11 +306,14 @@ export function IMDbPage() {
   const [imdbProblem, setIMDbProblem] = useState<string>();
   return (
     <>
-      <Group footer="Each profile connects its own IMDb. Your IMDb watchlist shows on Home. Paste the link to your watchlist or profile (IMDb app: Watchlist → Share → Copy link). It must be public: on imdb.com, Watchlist → Edit → Privacy → Public. The app only reads it.">
+      <Group footer="Each profile connects its own IMDb. Your IMDb watchlist shows on Home. Paste the link to your watchlist or profile (IMDb app: Watchlist → Share → Copy link). It must be public: on imdb.com, Watchlist → Edit → Privacy → Public. Your public ratings and check-ins tell Surprise me what you've watched, and Blast from the past picks from them. The app only reads.">
         {s.imdbWatchlist ? (
-          <Row label="IMDb watchlist" description={s.imdbWatchlist}>
-            <button type="button" className="pill pill-small pill-danger" onClick={() => updateSettings({ imdbWatchlist: null })}>Disconnect</button>
-          </Row>
+          <>
+            <Row label="IMDb watchlist" description={s.imdbWatchlist}>
+              <button type="button" className="pill pill-small pill-danger" onClick={() => updateSettings({ imdbWatchlist: null })}>Disconnect</button>
+            </Row>
+            <Suspense fallback={null}><IMDbHistoryRows link={s.imdbWatchlist} /></Suspense>
+          </>
         ) : (
           <SaveField label="IMDb profile or watchlist link" type="url" onSave={(text) => {
             // The same reading Home uses: a watchlist, list or profile link, or a bare ur…/ls… id.

@@ -110,3 +110,8 @@ function sample<T>(items: T[], count: number, random: Random): T[] {
   while (result.length < count && pool.length) result.push(pool.splice(random(pool.length), 1)[0]);
   return result;
 }
+
+/** Stub until Task 5: everything watched counts as seen. */
+export function surpriseSeen(watched: { title: { kind: MediaKind; tmdbID: number } }[], _marks: unknown, _ratings: unknown): Set<string> {
+  return new Set(watched.map((w) => itemKey(w.title)));
+}
