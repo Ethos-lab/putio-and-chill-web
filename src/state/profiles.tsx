@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { setRatingSaver } from "../lib/ratings";
 import { watchOtherTabs } from "../lib/otherTabs";
 import { readApplied } from "../lib/profiles/appliedRecord";
 import type { ProfileController, ProfilesView } from "../lib/profiles/controller";
@@ -48,6 +49,7 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
       setController(c);
       void c.start();
       stops.push(setLeaveAccount((force) => c.leave({ force })));
+      stops.push(setRatingSaver(() => { void c.saveIfChanged(); }));
       const timer = setInterval(() => { void c.saveIfChanged({ throttled: true }); }, SAVE_EVERY_MS);
       stops.push(() => clearInterval(timer));
       const onVisibility = () => {

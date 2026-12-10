@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Hls from "hls.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
@@ -15,9 +15,12 @@ import { SubtitleMenu } from "../components/player/SubtitleMenu";
 import { SubtitleOverlay, useVideoFrame } from "../components/player/SubtitleOverlay";
 import { audioLabels, bestAudioIndex } from "../components/player/subtitles";
 import { useSubtitles } from "../components/player/useSubtitles";
+import type { Episode } from "../api/tmdb";
 import { clock } from "../lib/format";
 import { CONTROLS_FADE_MS, focusHoldAfterBlur, isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "../lib/player/controlsFade";
 import { fileChapters, toMarks, type FileChapter } from "../lib/player/chapters";
+import { reachedWatchedThisPlay, titleLine } from "../lib/player/ratingAsk";
+import { titleKey } from "../lib/profiles/titleMarks";
 import { watchedFrom } from "../lib/player/credits";
 import { learnedLength, recordCreditsSample } from "../lib/player/creditsMemory";
 import { CreditsTracker } from "../lib/player/creditsTracker";
@@ -35,6 +38,7 @@ import { reachedWatched } from "../lib/watched";
 import { entryItem, useLibrary } from "../state/hooks";
 import { useKids } from "../state/kids";
 import { useProfiles } from "../state/profiles";
+import { cancelPlayerClose, playerClosed } from "../state/ratingPrompt";
 import { usePutio } from "../state/session";
 
 const SAVE_EVERY = 10;
@@ -99,6 +103,10 @@ function PlayerScreen({ id }: { id: number }) {
   const lastSaved = useRef(0);
   /** Marked watched on the way to the next episode: the save as this player closes mustn't undo it. */
   const finished = useRef(false);
+  // For "How was it?": this play reached watched; the title was watched before; Next Episode is starting.
+  const sawWatched = useRef(false);
+  const watchedBefore = useRef(lib.isWatched(id));
+  const nextStarting = useRef(false);
   /** The account this player opened in: after a sign-out it saves nothing (lib/signOut.ts). */
   const epoch = useRef(accountEpoch());
   const [playing, setPlaying] = useState(false);
@@ -157,6 +165,11 @@ function PlayerScreen({ id }: { id: number }) {
   marksRef.current = marks;
   const entryRef = useRef(entry);
   entryRef.current = entry;
+  const activeID = useProfiles().active?.id ?? "";
+  const activeIDRef = useRef(activeID);
+  activeIDRef.current = activeID;
+  const queryClient = useQueryClient();
+  useEffect(() => { cancelPlayerClose(id); }, [id]);
 
   // Where the credits start: the video's chapters, this show's learned timing, else an estimate.
   const [credits] = useState(() => new CreditsTracker());
@@ -289,7 +302,9 @@ function PlayerScreen({ id }: { id: number }) {
     if (!force && Math.abs(position - lastSaved.current) < SAVE_EVERY) return;
     lastSaved.current = position;
     // The play goes into the person's watch log (other devices see it), then the position is kept and sent.
-    lib.notePlay(id, position, el.duration, reachedWatched(position, el.duration, watchedPointRef.current));
+    const watchedNow = reachedWatched(position, el.duration, watchedPointRef.current);
+    if (watchedNow) sawWatched.current = true;
+    lib.notePlay(id, position, el.duration, watchedNow);
     void positionSync.save(putio, id, position, el.duration, watchedPointRef.current);
   }, [id, putio, lib]);
 
@@ -298,6 +313,7 @@ function PlayerScreen({ id }: { id: number }) {
     if (epoch.current !== accountEpoch()) return;
     const length = el?.duration && Number.isFinite(el.duration) ? el.duration : undefined;
     if (el) lastSaved.current = Math.floor(el.currentTime);
+    sawWatched.current = true;
     lib.notePlay(id, 0, length, true);
     void positionSync.finish(putio, id, length);
   }, [id, putio, lib]);
@@ -317,6 +333,27 @@ function PlayerScreen({ id }: { id: number }) {
     window.addEventListener("pagehide", onHide);
     return () => { window.removeEventListener("pagehide", onHide); save(true, el); learn(el, false); };
   }, [save, learn]);
+
+  // The close: whether this play reached watched decides what "How was it?" asks (after the save above, so it runs
+  // after it). The decision is made a tick later, so a StrictMode remount cancels it.
+  useEffect(() => {
+    const el = video.current;
+    return () => {
+      const m = entryRef.current?.match;
+      const key = m ? titleKey(m) : undefined;
+      const duration = el?.duration ?? 0;
+      const reached = Boolean(el) && reachedWatchedThisPlay({
+        sawWatched: sawWatched.current, position: el!.currentTime, duration: Number.isFinite(duration) ? duration : 0,
+        creditsStart: watchedPointRef.current, startedAt: playStartedAt.current, watchedBefore: watchedBefore.current,
+      });
+      const name = m?.kind === "tv" ? queryClient.getQueryData<Episode[]>(["season", m.tmdbID, m.season])?.find((e) => e.number === m.episode)?.name : undefined;
+      const finished = m && key && reached && (m.kind === "movie" || m.kind === "tv")
+        ? { key, titleLine: titleLine(m.title, m.season, m.episode, name), profileID: activeIDRef.current, tmdbID: m.tmdbID, kind: m.kind, season: m.season, episode: m.episode }
+        : undefined;
+      playerClosed(id, { finished, show: m?.kind === "tv" ? m.tmdbID : undefined, nextStarting: nextStarting.current });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Playback stopped: the profile is saved at once (after the save above; the 30 s check waits a minute while playing).
   const { controller: profiles } = useProfiles();
@@ -478,6 +515,7 @@ function PlayerScreen({ id }: { id: number }) {
     learn(video.current, true);
     finish();
     finished.current = true;
+    nextStarting.current = true;
     navigate(playPath(next.id), { replace: true });
   }, [next, learn, finish, navigate]);
 

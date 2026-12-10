@@ -187,4 +187,9 @@ export const tmdb = {
       runtimeMinutes: e.runtime, airDate: e.air_date, rating: e.vote_average,
     }));
   },
+  /** One episode's IMDb id (`tt…`), from TMDB's external_ids; undefined when TMDB doesn't know it. */
+  async episodeIMDbID(id: number, season: number, episode: number): Promise<string | undefined> {
+    const raw = await get<{ imdb_id?: string | null }>(`tv/${id}/season/${season}/episode/${episode}/external_ids`);
+    return raw.imdb_id || undefined;
+  },
 };

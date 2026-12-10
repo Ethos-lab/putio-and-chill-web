@@ -13,11 +13,15 @@ import { left as leftLabel, runtime } from "../lib/format";
 import { badReleases } from "../lib/badReleases";
 import { isFakeTransfer } from "../lib/fakeDownloads";
 import type { LibraryEntry } from "../lib/library";
+import { titleLine } from "../lib/player/ratingAsk";
+import { titleKey } from "../lib/profiles/titleMarks";
 import { settledPacks } from "../lib/seasonPack";
 import { airedEpisodes, episodeMark, markFor, seasonMark, seasonTransfer, statusText, transferFor, wholeSeasonInPutio, type MarkState } from "../lib/transfers";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList } from "../state/hooks";
 import { useKids } from "../state/kids";
+import { useProfiles } from "../state/profiles";
+import { openRatingEditor, useYourRating } from "../state/ratingPrompt";
 import { useTransfers } from "../state/transfers";
 import { CatalogShelf } from "./Home";
 // Cast & Crew links share the person page's styles.
@@ -51,6 +55,8 @@ function TitleView({ detail }: { detail: TitleDetail }) {
   const [versions, setVersions] = useState<GetTarget | null>(null);
   const [trailer, setTrailer] = useState(false);
   const files = lib.matching(item.tmdbID).filter((e) => e.match?.kind === item.kind);
+  const profileID = useProfiles().active?.id ?? "";
+  const movieKey = titleKey({ tmdbID: item.tmdbID, kind: "movie" });
   // Continue Watching's card for this title: an episode to resume, or (a finished one's) next episode.
   const card = useContinueWatching().find((c) => (c.kind === "resume" ? c.entry.match : c.show)?.tmdbID === item.tmdbID
     && (c.kind === "resume" ? c.entry.match?.kind : c.show.kind) === item.kind);
@@ -80,6 +86,8 @@ function TitleView({ detail }: { detail: TitleDetail }) {
             {files.length > 0 && <span className="in-putio"><CheckIcon size={15} />In put.io</span>}
             {item.rating ? <><span className="badge-tmdb">TMDB</span><span className="strong">{Math.round(item.rating * 10)}%</span></> : null}
             {detail.imdbID && !kids && <a className="badge-imdb" href={`https://www.imdb.com/title/${detail.imdbID}/`} target="_blank" rel="noreferrer">IMDb</a>}
+            {item.kind === "movie" && movieKey && <YourRating titleKey={movieKey} watched={files.some((f) => lib.isWatched(f.id)) || lib.hasWatchedMark({ tmdbID: item.tmdbID, kind: "movie" })}
+              onRate={() => openRatingEditor({ key: movieKey, titleLine: item.title, profileID, tmdbID: item.tmdbID, kind: "movie" })} />}
           </div>
           {item.overview && <p className="hero-overview">{item.overview}</p>}
           {detail.genres.length > 0 && <div className="muted small">{detail.genres.join(" · ")}</div>}
@@ -230,6 +238,13 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
   );
 }
 
+/** Your own rating of a movie (opens the editor), or "Rate" once it's watched. */
+function YourRating({ titleKey: key, watched, onRate }: { titleKey: string; watched: boolean; onRate: () => void }) {
+  const value = useYourRating(key);
+  if (value !== undefined) return <button type="button" className="your-rating" onClick={onRate}>★ {value} Your rating</button>;
+  return watched ? <button type="button" className="your-rating" onClick={onRate}>Rate</button> : null;
+}
+
 function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVersions }: {
   detail: TitleDetail; season: number; episode: Episode; files: LibraryEntry[]; isBest: boolean; done: boolean; mark?: MarkState; onVersions: (t: GetTarget) => void;
 }) {
@@ -237,6 +252,9 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
   const get = useGetAndWatch();
   const kids = useKids().active;
   const [menu, setMenu] = useState(false);
+  const profileID = useProfiles().active?.id ?? "";
+  const key = titleKey({ tmdbID: detail.item.tmdbID, kind: "tv", season, episode: episode.number });
+  const yours = useYourRating(key);
   const watched = [...files].sort((a, b) => lib.resumeSeconds(b) - lib.resumeSeconds(a))[0];
   const estimate = episode.runtimeMinutes ? episode.runtimeMinutes * 60 : undefined;
   const fraction = watched ? lib.watchedFraction(watched, estimate) ?? (done ? 1 : undefined) : undefined;
@@ -259,6 +277,7 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
         <div className="episode-title">{episode.number}. {episode.name} <DownloadMark state={mark} withText /></div>
         <div className="meta-row small">
           {episode.rating ? <span className="strong">★ {episode.rating.toFixed(1)}</span> : null}
+          {yours !== undefined && <span className="your-rating" aria-label={`Your rating: ${yours} out of 10`}>★ {yours}</span>}
           {runtime(episode.runtimeMinutes) && <span className="muted">{runtime(episode.runtimeMinutes)}</span>}
           {upcoming && <span className="muted">Airs {episode.airDate}</span>}
           {isBest && <span className="best">★ Best of season</span>}
@@ -277,6 +296,10 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
           {menu && (
             <div className="menu" role="menu" onMouseLeave={() => setMenu(false)}>
               {watched && <Link role="menuitem" to={`${playPath(watched.id)}?from=0`}><PlayIcon size={14} />Start Over</Link>}
+              {key && <button type="button" role="menuitem" onClick={() => {
+                setMenu(false);
+                openRatingEditor({ key, titleLine: titleLine(detail.item.title, season, episode.number, episode.name), profileID, tmdbID: detail.item.tmdbID, kind: "tv", season, episode: episode.number });
+              }}>{yours !== undefined ? "Change Rating…" : "Rate…"}</button>}
               {!kids && <button type="button" role="menuitem" onClick={() => { setMenu(false); onVersions(target); }}><LayersIcon size={14} />Choose a Version…</button>}
               {!kids && <a role="menuitem" href={`https://www.themoviedb.org/tv/${detail.item.tmdbID}/season/${season}/episode/${episode.number}`} target="_blank" rel="noreferrer"><InfoIcon size={14} />Episode on TMDB</a>}
             </div>

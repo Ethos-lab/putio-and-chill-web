@@ -300,3 +300,11 @@ h2 { font-size: 21px; font-weight: 600; }
 @media (max-width: 640px) { .shortcuts { display: none; } .player-center { gap: 22px; } .round-huge { width: 72px; height: 72px; } }
 
 .language-order { display: inline-flex; gap: 6px; align-items: center; }
+
+/* "How was it?" and your own rating */
+.rating-choices { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.rating-choice { padding: 10px 0; border-radius: 10px; border: 1px solid var(--border-strong); background: none; color: var(--text); font: inherit; cursor: pointer; }
+.rating-choice:hover { background: var(--surface); }
+.rating-choice[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; font-weight: 700; }
+.your-rating { background: none; border: 0; color: var(--imdb); font: inherit; padding: 0; cursor: pointer; }
+span.your-rating { cursor: default; }

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { changedAt } from "./personChanges";
-import { MAX_ASKS, markAsked, rate, ratingEntry, ratingFor, replaceRatings, wasAsked } from "./ratings";
+import { MAX_ASKS, markAsked, rate, ratingEntry, ratingFor, replaceRatings, setRatingSaver, wasAsked } from "./ratings";
 import { memoryLocalStorage } from "./testStorage";
 
 beforeEach(() => { memoryLocalStorage(); });
@@ -54,5 +54,29 @@ describe("asks", () => {
     for (let i = 2; i <= MAX_ASKS + 1; i++) markAsked("p1", `m:${i}`);
     expect(wasAsked("p1", "m:1")).toBe(false);
     expect(wasAsked("p1", `m:${MAX_ASKS + 1}`)).toBe(true);
+  });
+});
+
+describe("saving soon after a rating", () => {
+  it("asks the registered saver after a save or a remove, not after no change, a refusal or applying a profile", () => {
+    const saver = vi.fn();
+    const stop = setRatingSaver(saver);
+    rate("m:949", 8, 1000);
+    expect(saver).toHaveBeenCalledTimes(1);
+    rate("m:949", 8, 2000);
+    rate("nonsense", 5, 1);
+    expect(saver).toHaveBeenCalledTimes(1);
+    rate("m:949", null, 3000);
+    expect(saver).toHaveBeenCalledTimes(2);
+    replaceRatings({});
+    expect(saver).toHaveBeenCalledTimes(2);
+    stop();
+    rate("m:949", 5, 4000);
+    expect(saver).toHaveBeenCalledTimes(2);
+  });
+  it("a saver that throws never breaks rating", () => {
+    const stop = setRatingSaver(() => { throw new Error("no"); });
+    expect(rate("m:949", 8, 1000)).toBe(true);
+    stop();
   });
 });

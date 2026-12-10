@@ -13,6 +13,15 @@ const validValue = (v: unknown): v is number => typeof v === "number" && Number.
 const listeners = new Set<() => void>();
 const emit = () => { for (const l of listeners) l(); };
 
+let saver: (() => void) | undefined;
+
+/** Registers who saves the profile soon after a rating changes (the profiles provider, which keeps this module free
+ * of the controller). Returns the way to unregister. */
+export function setRatingSaver(next: () => void): () => void {
+  saver = next;
+  return () => { if (saver === next) saver = undefined; };
+}
+
 let cache: { raw: string | null; ratings: Record<string, TitleRating> } | undefined;
 
 function readRaw(): string | null {
@@ -60,6 +69,8 @@ export function rate(key: string, value: number | null, now = Date.now()): boole
   writeJSON(keys.ratings, all);
   stampChange("ratings", at);
   emit();
+  // Native saves at once after a rating; a failure here never undoes the rating (the next check tries again).
+  try { saver?.(); } catch { /* ignore */ }
   return true;
 }
 

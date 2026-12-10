@@ -1,3 +1,4 @@
+import { RatingHost } from "./components/RatingHost";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { PutioError } from "./api/putio";
@@ -100,6 +101,7 @@ export function App() {
               <TransfersProvider>
                 <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                   <Routed />
+                  <RatingHost />
                 </BrowserRouter>
               </TransfersProvider>
             </ToastProvider>
