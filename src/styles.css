@@ -136,8 +136,13 @@ h2 { font-size: 21px; font-weight: 600; }
 .dot-on { width: 24px; background: #fff; }
 @media (max-width: 760px) { .hero-content { bottom: 48px; } .hero-dots { display: none; } .hero-overview { font-size: 15px; } }
 
-.surprise { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; max-width: 560px; padding: 16px 18px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); }
-.surprise-text { flex: 1 1 200px; }
+.pick-cards { display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
+.pick-cards-title { font-size: 20px; font-weight: 600; }
+/* Side by side when they fit, stacked on a phone (native SurpriseCard). */
+.pick-cards-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.pick-card { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); color: inherit; text-decoration: none; }
+.pick-card:hover, .pick-card:focus-visible { border-color: rgba(255, 255, 255, 0.3); }
+.pick-card-text { display: flex; flex-direction: column; gap: 2px; }
 
 /* Shelves and cards */
 .shelf { display: flex; flex-direction: column; gap: 14px; }

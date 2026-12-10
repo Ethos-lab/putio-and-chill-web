@@ -82,3 +82,4 @@
   .surprise-alts { padding-right: 0; }
   .surprise-dice-corner { position: static; align-self: flex-end; margin: 10px var(--gutter) 0 0; }
 }
+.surprise-note { display: flex; align-items: center; gap: 6px; font-size: 14px; color: rgba(255, 255, 255, 0.85); }

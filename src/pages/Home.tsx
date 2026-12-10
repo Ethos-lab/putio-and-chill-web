@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useChart, useIMDbWatchlist, useLatest, useRankedResolved, useResolved, useTmdbList } from "../api/lists/queries";
 import { curatedFor, curatedTitles, genres, tmdbListID } from "../api/lists/tmdbLists";
 import { chartFor } from "../api/lists/trakt";
 import { tmdb, type CatalogItem, type MediaKind } from "../api/tmdb";
 import { EntryCard, Poster, PosterCard, titlePath, UpNextCard } from "../components/Cards";
 import { Hero } from "../components/Hero";
-import { CheckIcon, DiceIcon } from "../components/Icons";
+import { CheckIcon, DiceIcon, HistoryIcon } from "../components/Icons";
 import { Shelf } from "../components/Shelf";
 import { useSettings } from "../lib/settings";
 import { matchRef, type TitleRef } from "../lib/kids/kidsAccess";
@@ -136,7 +136,6 @@ export function Home() {
   const kids = useKids();
   const myList = useMyList();
   const settings = useSettings();
-  const navigate = useNavigate();
   const trending = useQuery({ queryKey: ["trending", "all"], queryFn: () => tmdb.trending("all"), staleTime: day });
   usePositionChecks();
   const continueWatching = useContinueWatching();
@@ -154,14 +153,19 @@ export function Home() {
     <div className="page">
       <Hero items={trending.data ?? []} label="TRENDING" />
       <div className="page-body page-body-under-hero">
-        <div className="surprise">
-          <DiceIcon size={30} />
-          <div className="surprise-text">
-            <div className="strong">Can't decide?</div>
-            <div className="muted small">Get a highly rated movie or series at random</div>
+        <section className="pick-cards" aria-labelledby="cant-decide">
+          <h2 id="cant-decide" className="pick-cards-title">Can't decide?</h2>
+          <div className="pick-cards-row">
+            <Link to="/surprise" className="pick-card">
+              <DiceIcon size={30} />
+              <span className="pick-card-text"><span className="strong">Surprise Me</span><span className="muted small">Pick a mood. Get a great movie or series.</span></span>
+            </Link>
+            <Link to="/blast" className="pick-card">
+              <HistoryIcon size={30} />
+              <span className="pick-card-text"><span className="strong">Blast from the Past</span><span className="muted small">Pick a mood. Watch a favorite again.</span></span>
+            </Link>
           </div>
-          <button type="button" className="pill pill-primary pill-small" onClick={() => navigate("/surprise")}>Surprise me</button>
-        </div>
+        </section>
 
         {lib.isRefreshing && !lib.entries.length && <p className="muted">{lib.progressText}</p>}
 

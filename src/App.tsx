@@ -79,6 +79,7 @@ function Routed() {
       <Route path="/settings" element={<PinGate><Suspense fallback={<div className="page" />}><Settings /></Suspense></PinGate>} />
       <Route path="/person/:id" element={<Person />} />
       <Route path="/surprise" element={<Suspense fallback={<div className="page" />}><Surprise key="surprise" mode="surprise" /></Suspense>} />
+      <Route path="/blast" element={<Suspense fallback={<div className="page" />}><Surprise key="blast" mode="blast" /></Suspense>} />
       <Route path="/trash" element={<Suspense fallback={<div className="page" />}><Trash /></Suspense>} />
       <Route path="/list/:source/:id" element={<ListPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />

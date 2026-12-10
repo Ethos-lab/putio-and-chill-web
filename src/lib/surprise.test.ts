@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogItem } from "../api/tmdb";
-import { afterRefilter, blastNote, choose, discoverQuery, initialSurprise, itemKey, moodByID, present, refilter, roll, rollBlast, seenItKey, surpriseSeen, type DiscoverPage } from "./surprise";
+import { afterRefilter, blastNote, choose, discoverQuery, initialSurprise, itemKey, moodByID, present, refilter, roll, rollBlast, seenItKey, surpriseSeen, surpriseText, type DiscoverPage } from "./surprise";
 import type { WatchedTitle } from "./watchHistory/watched";
 
 const movie = (id: number, backdrop = true): CatalogItem => ({ tmdbID: id, kind: "movie", title: `M${id}`, backdropPath: backdrop ? `/${id}.jpg` : null });
@@ -316,5 +316,25 @@ describe("afterRefilter", () => {
   });
   it("does not reroll with no pick to begin with", () => {
     expect(afterRefilter(initialSurprise, new Set(["movie-1"]))).toBe(initialSurprise);
+  });
+});
+
+describe("surpriseText", () => {
+  it("speaks for Surprise Me", () => {
+    expect(surpriseText("surprise", { knowsNothing: false })).toEqual({
+      eyebrow: "SURPRISE ME", label: "TONIGHT'S PICK · ", watch: "Watch This",
+      emptyTitle: "Nothing matched that mood", emptyDetail: "Try another mood or switch between movies and series.",
+    });
+  });
+
+  it("speaks for Blast from the Past", () => {
+    expect(surpriseText("blast", { knowsNothing: false })).toMatchObject({
+      eyebrow: "BLAST FROM THE PAST", label: "FROM YOUR PAST · ", watch: "Watch Again",
+      emptyTitle: "Nothing you've watched fits that mood", emptyDetail: "Try another mood or switch between movies and series.",
+    });
+    expect(surpriseText("blast", { knowsNothing: true })).toMatchObject({
+      emptyTitle: "Nothing watched yet",
+      emptyDetail: "Blast from the past picks from what you've watched: your IMDb ratings and check-ins (connect your IMDb profile in Settings, with ratings public) and what you've played here.",
+    });
   });
 });

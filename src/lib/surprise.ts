@@ -185,6 +185,20 @@ export async function rollBlast(state: SurpriseState, watched: WatchedTitle[], m
   return present(base, items, more, random);
 }
 
+export const BLAST_EXPLAINED = "Blast from the past picks from what you've watched: your IMDb ratings and check-ins (connect your IMDb profile in Settings, with ratings public) and what you've played here.";
+
+/** The page's words for each mode (native SurprisePage). */
+export function surpriseText(mode: SurpriseMode, state: Pick<SurpriseState, "knowsNothing">) {
+  const blast = mode === "blast";
+  return {
+    eyebrow: blast ? "BLAST FROM THE PAST" : "SURPRISE ME",
+    label: blast ? "FROM YOUR PAST · " : "TONIGHT'S PICK · ",
+    watch: blast ? "Watch Again" : "Watch This",
+    emptyTitle: !blast ? "Nothing matched that mood" : state.knowsNothing ? "Nothing watched yet" : "Nothing you've watched fits that mood",
+    emptyDetail: blast && state.knowsNothing ? BLAST_EXPLAINED : "Try another mood or switch between movies and series.",
+  };
+}
+
 /** Under a Blast pick: why it's offered. */
 export function blastNote(w: WatchedTitle | undefined): string | undefined {
   if (!w) return undefined;
