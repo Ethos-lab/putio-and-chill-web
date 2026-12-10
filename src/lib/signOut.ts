@@ -11,6 +11,7 @@ import { clearChapters } from "./player/chapters/cache";
 import { clearPerson } from "./personClear";
 import { readApplied, writeApplied } from "./profiles/appliedRecord";
 import { forgetProfileCopies } from "./profiles/forgetCopies";
+import { updateSettings } from "./settings";
 import { clearRatingAsks } from "./ratings";
 import { clearPendingTransfers } from "./smartGet";
 import { clearSourcesFile } from "./sourcesFile";
@@ -66,4 +67,6 @@ export function forgetAccount(): void {
   // through the hook `clearIMDbRatings` runs.
   writeString(keys.watchHistory, null);
   clearIMDbRatings();
+  // The person's own MDBList key: the next account on a shared browser must not inherit it (settings are in the first load).
+  updateSettings({ mdblistKey: null });
 }

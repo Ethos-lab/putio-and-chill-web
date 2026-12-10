@@ -98,8 +98,8 @@ export function SaveField({ label, placeholder, type = "text", onSave, autoCompl
 
 /** A field whose value is checked before it's kept (a key MDBList must accept). `onSave` resolves false to keep the
  * text. */
-export function AsyncSaveField({ label, placeholder, type = "text", onSave, autoComplete = "off" }: {
-  label: string; placeholder?: string; type?: "text" | "password" | "url"; onSave: (value: string) => Promise<boolean>; autoComplete?: string;
+export function AsyncSaveField({ label, placeholder, type = "text", onSave, onChange, autoComplete = "off" }: {
+  label: string; placeholder?: string; type?: "text" | "password" | "url"; onSave: (value: string) => Promise<boolean>; /** Called as the person types. */ onChange?: () => void; autoComplete?: string;
 }) {
   const id = useId();
   const [busy, setBusy] = useState(false);
@@ -117,7 +117,7 @@ export function AsyncSaveField({ label, placeholder, type = "text", onSave, auto
       }
     }}>
       <label className="visually-hidden" htmlFor={id}>{label}</label>
-      <input id={id} name="value" className="text-field" type={type} autoComplete={autoComplete} spellCheck={false} placeholder={placeholder ?? label} />
+      <input id={id} name="value" className="text-field" type={type} autoComplete={autoComplete} spellCheck={false} placeholder={placeholder ?? label} onChange={onChange} />
       <button type="submit" className="pill pill-small" disabled={busy}>{busy ? "Checking…" : "Save"}</button>
     </form>
   );

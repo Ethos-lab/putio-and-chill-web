@@ -7,6 +7,7 @@ import { introCache, introKey } from "./player/introCache";
 import { myListChanges, toggleMyList } from "./myList";
 import { markAsked, rate } from "./ratings";
 import { noteSearch, recentSearches } from "./recentSearches";
+import { loadSettings, updateSettings } from "./settings";
 import { accountEpoch, forgetAccount, leaveAccount, setLeaveAccount } from "./signOut";
 import { APPLIED_KEY } from "./profiles/appliedRecord";
 import { pendingTransfers, savePendingTransfers } from "./smartGet";
@@ -38,6 +39,14 @@ describe("forgetAccount (sign-out)", () => {
     expect(lastSourceError("down")).toBeUndefined();
     expect(versionsReplaced("acct")).toEqual([1]);
     expect(cachedChapters(5)).toBeUndefined();
+  });
+
+  it("forgets the MDBList key, the person's own", () => {
+    updateSettings({ mdblistKey: "test-key" });
+    expect(loadSettings().mdblistKey).toBe("test-key");
+    forgetAccount();
+    expect(loadSettings().mdblistKey).toBeNull();
+    expect(localStorage.getItem("pc.settings.v1") ?? "").not.toContain("test-key");
   });
 
   it("forgets the ratings and the asked-about lists", () => {

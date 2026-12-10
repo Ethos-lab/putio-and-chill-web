@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkMDBListKey, mdbChart, mdbCuratedLists, mdbListItems, mdbPopularLists, mdbURL, MDBListKeyError, posterPathOf, type MDBGet } from "./mdblist";
+import { checkMDBListKey, MDBListBusyError, mdbChart, mdbCuratedLists, mdbListItems, mdbPopularLists, mdbURL, MDBListKeyError, posterPathOf, type MDBGet } from "./mdblist";
 
 const chart = {
   movies: [
@@ -98,5 +98,11 @@ describe("MDBList basics", () => {
     expect(await checkMDBListKey("bad", fake({ error: "Invalid API key" }, 401).get)).toBe(false);
     expect(await checkMDBListKey("good", fake([]).get)).toBe(true);
     await expect(checkMDBListKey("good", fake({}, 500).get)).rejects.toThrow("MDBList 500");
+  });
+
+  it("says a busy MDBList is busy, and a key check then throws rather than calling the key refused", async () => {
+    await expect(mdbPopularLists("k", fake({}, 429).get)).rejects.toBeInstanceOf(MDBListBusyError);
+    const error = await checkMDBListKey("k", fake({}, 429).get).catch((e) => e);
+    expect(error).toBeInstanceOf(MDBListBusyError);
   });
 });

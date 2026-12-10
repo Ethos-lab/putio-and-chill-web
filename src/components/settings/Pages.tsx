@@ -343,12 +343,12 @@ export function ServicesPage() {
         {s.mdblistKey ? (
           <Row label="MDBList" description="Charts and lists on Movies and TV.">
             <span className="muted">Connected</span>
-            <button type="button" className="pill pill-small pill-danger" onClick={() => updateSettings({ mdblistKey: null })}>Remove</button>
+            <button type="button" className="pill pill-small pill-danger" onClick={() => { setMDBProblem(undefined); updateSettings({ mdblistKey: null }); }}>Remove</button>
           </Row>
         ) : (
           <>
             <Row label="MDBList" description="Charts and lists on Movies and TV."><span className="muted">Not connected</span></Row>
-            <AsyncSaveField label="MDBList API key" type="password" onSave={async (key) => {
+            <AsyncSaveField label="MDBList API key" type="password" onChange={() => setMDBProblem(undefined)} onSave={async (key) => {
               const result = await checkMDBListKey(key).then((ok) => (ok ? "ok" : "refused"), () => "unreachable");
               setMDBProblem(result === "ok" ? undefined : result === "refused" ? "MDBList didn't accept that key." : "Couldn't reach MDBList. Try again.");
               if (result !== "ok") return false;
