@@ -6,7 +6,7 @@ import { playPath, WatchedBar, WatchedChip } from "../components/Cards";
 import { AgeBadge } from "../components/AgeBadge";
 import { DownloadMark } from "../components/DownloadMark";
 import { useGetAndWatch, VersionsDialog, type GetTarget } from "../components/GetAndWatch";
-import { CheckIcon, CloudDown, InfoIcon, LayersIcon, MoreIcon, PlayIcon, PlusIcon, TrailerIcon } from "../components/Icons";
+import { CheckIcon, CloudDown, InfoIcon, LayersIcon, MoreIcon, PlayIcon, PlusIcon, StarIcon, TrailerIcon } from "../components/Icons";
 import { KidsChecking, NotAvailable } from "../components/NotAvailable";
 import { TopBar } from "../components/TopBar";
 import { left as leftLabel, runtime } from "../lib/format";
@@ -299,7 +299,7 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
               {key && <button type="button" role="menuitem" onClick={() => {
                 setMenu(false);
                 openRatingEditor({ key, titleLine: titleLine(detail.item.title, season, episode.number, episode.name), profileID, tmdbID: detail.item.tmdbID, kind: "tv", season, episode: episode.number });
-              }}>{yours !== undefined ? "Change Rating…" : "Rate…"}</button>}
+              }}><StarIcon size={14} />{yours !== undefined ? "Change Rating…" : "Rate…"}</button>}
               {!kids && <button type="button" role="menuitem" onClick={() => { setMenu(false); onVersions(target); }}><LayersIcon size={14} />Choose a Version…</button>}
               {!kids && <a role="menuitem" href={`https://www.themoviedb.org/tv/${detail.item.tmdbID}/season/${season}/episode/${episode.number}`} target="_blank" rel="noreferrer"><InfoIcon size={14} />Episode on TMDB</a>}
             </div>

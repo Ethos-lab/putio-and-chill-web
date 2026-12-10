@@ -646,6 +646,29 @@ describe("saving and reading", () => {
     return { ...s, main, sara };
   }
 
+  it("a save asked for while one runs waits, then runs once with the newest state (never out of order)", async () => {
+    const { controller, person, putio, clock } = await asSara();
+    let release!: () => void;
+    putio.uploadGate = new Promise<void>((r) => { release = r; });
+    person.state.recentSearches = ["one"];
+    person.state.changedAt = { ...person.state.changedAt, searches: clock.now + 1 };
+    const first = controller.saveIfChanged();
+    await new Promise((r) => setTimeout(r, 0));
+    // The second upload would finish at once; running beside the first it would be overwritten by it.
+    putio.uploadGate = undefined;
+    clock.now += 10;
+    person.state.recentSearches = ["two"];
+    person.state.changedAt = { ...person.state.changedAt, searches: clock.now };
+    const second = controller.saveIfChanged();
+    const third = controller.saveIfChanged();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(putio.uploads).toEqual([]);
+    release();
+    await Promise.all([first, second, third]);
+    expect(putio.uploads).toHaveLength(2);
+    expect(putio.named("Sara")?.recentSearches).toEqual(["two"]);
+  });
+
   it("without changes uploads nothing; while a video plays, at most once a minute", async () => {
     const { controller, person, putio, clock } = await asSara();
     await controller.saveIfChanged({ throttled: true });

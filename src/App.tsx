@@ -1,9 +1,9 @@
-import { RatingHost } from "./components/RatingHost";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { PutioError } from "./api/putio";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { PinGate } from "./components/profiles/PinGate";
+import { RatingHost } from "./components/RatingHost";
 import { playerMayOpen } from "./lib/profiles/playerGate";
 import { ComingUp } from "./pages/ComingUp";
 import { Browse, Home } from "./pages/Home";

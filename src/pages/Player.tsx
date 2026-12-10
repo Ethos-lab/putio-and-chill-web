@@ -3,6 +3,7 @@ import Hls from "hls.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import type { Episode } from "../api/tmdb";
 import { defaultCaption, playPath, titlePath } from "../components/Cards";
 import { Back10, CloseIcon, Forward10, FullscreenIcon, InfoIcon, PauseIcon, PipIcon, PlayIcon, SubtitlesIcon } from "../components/Icons";
 import { AudioIcon, ChoiceMenu, SPEEDS, speedText } from "../components/player/ChoiceMenu";
@@ -15,19 +16,18 @@ import { SubtitleMenu } from "../components/player/SubtitleMenu";
 import { SubtitleOverlay, useVideoFrame } from "../components/player/SubtitleOverlay";
 import { audioLabels, bestAudioIndex } from "../components/player/subtitles";
 import { useSubtitles } from "../components/player/useSubtitles";
-import type { Episode } from "../api/tmdb";
 import { clock } from "../lib/format";
 import { CONTROLS_FADE_MS, focusHoldAfterBlur, isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "../lib/player/controlsFade";
 import { fileChapters, toMarks, type FileChapter } from "../lib/player/chapters";
-import { reachedWatchedThisPlay, titleLine } from "../lib/player/ratingAsk";
-import { titleKey } from "../lib/profiles/titleMarks";
 import { watchedFrom } from "../lib/player/credits";
 import { learnedLength, recordCreditsSample } from "../lib/player/creditsMemory";
 import { CreditsTracker } from "../lib/player/creditsTracker";
 import { browserIntroCache } from "../lib/player/introCache";
 import { IntroTracker } from "../lib/player/introTracker";
 import { markChaptersKnown, nextIntroUI, SKIPPED_NOTICE_MS, theIntroLookup, type IntroUI } from "../lib/player/introUI";
+import { reachedWatchedThisPlay, titleLine } from "../lib/player/ratingAsk";
 import { startLanded } from "../lib/player/startGate";
+import { titleKey } from "../lib/profiles/titleMarks";
 import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
@@ -107,6 +107,7 @@ function PlayerScreen({ id }: { id: number }) {
   const sawWatched = useRef(false);
   const watchedBefore = useRef(lib.isWatched(id));
   const nextStarting = useRef(false);
+  const openedAt = useRef(Date.now());
   /** The account this player opened in: after a sign-out it saves nothing (lib/signOut.ts). */
   const epoch = useRef(accountEpoch());
   const [playing, setPlaying] = useState(false);
@@ -350,7 +351,7 @@ function PlayerScreen({ id }: { id: number }) {
       const finished = m && key && reached && (m.kind === "movie" || m.kind === "tv")
         ? { key, titleLine: titleLine(m.title, m.season, m.episode, name), profileID: activeIDRef.current, tmdbID: m.tmdbID, kind: m.kind, season: m.season, episode: m.episode }
         : undefined;
-      playerClosed(id, { finished, show: m?.kind === "tv" ? m.tmdbID : undefined, nextStarting: nextStarting.current });
+      playerClosed(id, { finished, show: m?.kind === "tv" ? m.tmdbID : undefined, nextStarting: nextStarting.current, openedAt: openedAt.current });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

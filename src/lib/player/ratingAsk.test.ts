@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOLD_MAX_MS, heldFor, onClose, reachedWatchedThisPlay, shouldAskToRate, titleLine } from "./ratingAsk";
+import { HOLD_MAX_MS, heldFor, onClose, reachedWatchedThisPlay, shouldAskToRate, titleLine, validIMDbID } from "./ratingAsk";
 
 const base = { sawWatched: false, duration: 3600, startedAt: 0, watchedBefore: false };
 
@@ -51,5 +51,13 @@ describe("asking", () => {
     expect(titleLine("Dune")).toBe("Dune");
     expect(titleLine("Severance", 2, 4, "Woe's Hollow")).toBe("Severance · S2 E4 · Woe's Hollow");
     expect(titleLine("Severance", 2, 4, "")).toBe("Severance · S2 E4");
+  });
+});
+
+describe("the IMDb id", () => {
+  it("only tt and digits goes into the link", () => {
+    expect(validIMDbID("tt0944947")).toBe(true);
+    for (const bad of ["", "tt", "nm123", "tt12x", "tt1/../x", "https://x", " tt1"]) expect(validIMDbID(bad)).toBe(false);
+    expect(validIMDbID(undefined)).toBe(false);
   });
 });

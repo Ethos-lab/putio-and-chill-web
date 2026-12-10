@@ -27,16 +27,31 @@ describe("the rating prompt", () => {
     vi.runAllTimers();
     expect(currentRatingPrompt()?.title.key).toBe("e:1:1:1");
   });
-  it("a hold older than 30 minutes, or for another show, is not asked", () => {
+  it("the hold is measured when the next player opened, not when it closed", () => {
     playerClosed(10, { finished: ep(1), show: 1, nextStarting: true, now: 0 });
     vi.runAllTimers();
-    playerClosed(11, { show: 1, nextStarting: false, now: 1_800_000 });
+    // Episode 2 played for 35 minutes and stopped before its watched point.
+    playerClosed(11, { show: 1, nextStarting: false, openedAt: 100, now: 35 * 60_000 });
+    vi.runAllTimers();
+    expect(currentRatingPrompt()?.title.key).toBe("e:1:1:1");
+  });
+  it("a hold older than 30 minutes when the next player opened, or for another show, is not asked", () => {
+    playerClosed(10, { finished: ep(1), show: 1, nextStarting: true, now: 0 });
+    vi.runAllTimers();
+    playerClosed(11, { show: 1, nextStarting: false, openedAt: 1_800_000, now: 1_900_000 });
     vi.runAllTimers();
     expect(currentRatingPrompt()).toBeUndefined();
     playerClosed(12, { finished: ep(1), show: 1, nextStarting: true, now: 0 });
     vi.runAllTimers();
-    playerClosed(13, { show: 2, nextStarting: false, now: 10 });
+    playerClosed(13, { show: 2, nextStarting: false, openedAt: 10, now: 10 });
     vi.runAllTimers();
     expect(currentRatingPrompt()).toBeUndefined();
+  });
+  it("a next player whose show is missing releases the held title: it is asked then", () => {
+    playerClosed(10, { finished: ep(1), show: 1, nextStarting: true, now: 0 });
+    vi.runAllTimers();
+    playerClosed(11, { show: undefined, nextStarting: false, openedAt: 10, now: 20 });
+    vi.runAllTimers();
+    expect(currentRatingPrompt()?.title.key).toBe("e:1:1:1");
   });
 });

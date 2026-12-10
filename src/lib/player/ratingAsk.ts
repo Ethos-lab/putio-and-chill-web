@@ -30,5 +30,8 @@ export function titleLine(title: string, season?: number, episode?: number, epis
   return [title, `S${season} E${episode}`, episodeName || undefined].filter(Boolean).join(" · ");
 }
 
+/** An IMDb id (`tt` and digits) that is safe to put into a link. */
+export const validIMDbID = (id: string | undefined): id is string => id !== undefined && /^tt\d+$/.test(id);
+
 export const shouldAskToRate = (p: { askForRating: boolean; hasEntry: boolean; asked: boolean; sameProfile: boolean }) =>
   p.askForRating && !p.hasEntry && !p.asked && p.sameProfile;

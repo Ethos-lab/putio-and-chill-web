@@ -18,12 +18,14 @@ export function cancelPlayerClose(fileID: number): void {
   closes.delete(fileID);
 }
 
-export function playerClosed(fileID: number, p: { finished?: RatingTitle; show?: number; nextStarting: boolean; now?: number }): void {
+export function playerClosed(fileID: number, p: { finished?: RatingTitle; show?: number; nextStarting: boolean; now?: number; openedAt?: number }): void {
   cancelPlayerClose(fileID);
   closes.set(fileID, setTimeout(() => {
     closes.delete(fileID);
     const now = p.now ?? Date.now();
-    const kept = heldFor(held, p.show, now);
+    // The hold is measured when this player opened (native RatingHold.take). A player with no show (its entry never
+    // came) releases the held title: it is asked about then, not lost.
+    const kept = p.show === undefined ? held?.title : heldFor(held, p.show, p.openedAt ?? now);
     held = undefined;
     const { ask, hold } = onClose(p.finished, kept, p.nextStarting);
     if (hold) held = { title: hold, show: p.show, at: now };

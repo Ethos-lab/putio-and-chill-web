@@ -659,7 +659,29 @@ export class ProfileController {
   }
 
   /** Captures; saves when it changed; `throttled` (the 30 s check): at most once a minute while playing. */
-  async saveIfChanged(options: { throttled?: boolean } = {}): Promise<void> {
+  saveIfChanged(options: { throttled?: boolean } = {}): Promise<void> {
+    if (!this.saveRun) {
+      const run = this.persistIfChanged(options);
+      this.saveRun = run;
+      const done = () => { if (this.saveRun === run) this.saveRun = undefined; };
+      run.then(done, done);
+      return run;
+    }
+    // One save at a time, in order: asked for while one runs, it runs once afterwards with the newest state (not
+    // throttled when any of the asks wasn't).
+    this.saveNextThrottled = (this.saveNext === undefined || this.saveNextThrottled) && options.throttled === true;
+    this.saveNext ??= this.saveRun.catch(() => {}).then(() => {
+      this.saveNext = undefined;
+      return this.saveIfChanged({ throttled: this.saveNextThrottled });
+    });
+    return this.saveNext;
+  }
+
+  private saveRun?: Promise<void>;
+  private saveNext?: Promise<void>;
+  private saveNextThrottled = false;
+
+  private async persistIfChanged(options: { throttled?: boolean }): Promise<void> {
     const now = this.clock();
     const id = this.appliedID;
     if (this.stopped()) return;
