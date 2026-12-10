@@ -113,4 +113,10 @@ export const keys = {
   kidsPinAttempts: "pc.kids.pinAttempts.v1",
   /** web id → native digits of media-server entries; never cleared: hashes only (lib/mediaServers/sourceKeys.ts). */
   sourceKeys: "pc.sourceKeys.v1",
+  /** The media servers added in this browser, without their secrets (lib/mediaServers/store.ts). Kept across a put.io sign-out. */
+  mediaServers: "pc.mediaServers.v1",
+  /** Their tokens and passwords under native's keychain names; never in a profile file. */
+  mediaServerSecrets: "pc.mediaServerSecrets.v1",
+  /** One id per browser, sent to media servers as the device id. */
+  deviceID: "pc.deviceID.v1",
 } as const;
