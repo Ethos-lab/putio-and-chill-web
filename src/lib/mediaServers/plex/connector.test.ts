@@ -89,6 +89,32 @@ describe("Plex connector", () => {
     await b.run(async () => 1);
     expect(http.asked).toEqual(["identity http://192.168.1.20:32400"]);
   });
+  it("a remembered https address gets the token without a fresh identity check (native: TLS vouches for it)", async () => {
+    const { make, asked } = fakeClients({ "https://lan": "m1", "https://wan": "m1" });
+    const c = new PlexConnector({ serverID: "m1", endpoints: [ep("https://lan"), ep("https://wan", "remote")], current: "https://lan", makeClient: make, now: () => 0 });
+    expect(await c.run(async (_x, e) => e.uri)).toBe("https://lan");
+    await c.run(async () => 1);
+    expect(asked).toEqual([]);
+  });
+  it("a plain-http address is verified again, without the token, after a network failure", async () => {
+    // Native's aPlainHttpAddressIsReverifiedAfterANetworkFailure: http in use, the network drops, nothing answers the
+    // repick; once it is back, the next run asks /identity before the token goes out again.
+    const LAN = "http://192.168.1.20:32400";
+    const { make, asked, answers } = fakeClients({ [LAN]: "m1" });
+    const c = new PlexConnector({ serverID: "m1", endpoints: [ep(LAN)], current: LAN, makeClient: make, now: () => 0 });
+    const used: string[] = [];
+    await c.run(async () => { used.push("work"); });
+    expect(asked).toEqual([`identity ${LAN}`]);
+    answers[LAN] = "down";
+    await expect(c.run(async () => { used.push("work"); throw new ReachError("Plex"); })).rejects.toBeInstanceOf(ReachError);
+    answers[LAN] = "m1";
+    asked.length = 0;
+    used.length = 0;
+    const order: string[] = [];
+    await c.run(async () => { order.push(`work after ${asked.length} identity`); });
+    expect(asked).toEqual([`identity ${LAN}`]);
+    expect(order).toEqual(["work after 1 identity"]);
+  });
   it("plain http is verified again after 600 s", async () => {
     let now = 0;
     const { make, asked } = fakeClients({ "http://192.168.1.20:32400": "m1" });

@@ -110,6 +110,8 @@ export class PlexConnector {
 
   /** https relies on TLS; plain http on a check younger than `reverifyAfterMs`. */
   private isTrusted(uri: string): boolean {
+    // Native's isTrusted (pinned by its aRememberedHttpsAddressIsntReverified): an https address, a remembered one
+    // included, gets the token without a fresh /identity, because TLS binds the plex.direct name to its server.
     if (isHTTPS(uri)) return true;
     return this.verifiedAt !== undefined && this.now() - this.verifiedAt < this.reverifyAfterMs;
   }

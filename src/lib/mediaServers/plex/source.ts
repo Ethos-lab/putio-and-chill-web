@@ -218,12 +218,16 @@ export class PlexSource implements MediaSource {
   /** The HLS transcode; over Plex's relay capped at 2 Mbps and 720p. The token goes in a header on every request. */
   async stream(entry: LibraryEntry): Promise<PlayStream> {
     const ref = this.ref(entry);
-    const session = this.sessions.transcodeSession(ref.ratingKey);
-    return this.connector.run(async (client, endpoint) => ({
-      type: "hls" as const,
-      url: client.hlsURL({ key: `/library/metadata/${ref.ratingKey}`, session, directStreamVideo: isH264(ref.videoCodec), relay: endpoint.kind === "relay" }),
-      headers: { "X-Plex-Token": client.headers()["X-Plex-Token"]! },
-    }));
+    return this.connector.run(async (client, endpoint) => {
+      // The session opens only once an address is in use (native: after connector.base()), so a stream that couldn't
+      // be had leaves no playback behind for a late report to bring back.
+      const session = this.sessions.transcodeSession(ref.ratingKey);
+      return {
+        type: "hls" as const,
+        url: client.hlsURL({ key: `/library/metadata/${ref.ratingKey}`, session, directStreamVideo: isH264(ref.videoCodec), relay: endpoint.kind === "relay" }),
+        headers: { "X-Plex-Token": client.headers()["X-Plex-Token"]! },
+      };
+    });
   }
 
   async position(entry: LibraryEntry, signal: AbortSignal): Promise<SourceProgress | undefined> {

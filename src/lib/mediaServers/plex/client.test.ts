@@ -96,6 +96,11 @@ describe("Plex server client", () => {
     it("the credits marker flagged final wins over a later one", () => {
       expect(plexMarkers(m([{ type: "credits", startTimeOffset: 500_000, final: true }, { type: "credits", startTimeOffset: 600_000 }])).creditsStart).toBe(500);
     });
+    it("of two final credits markers, the last one wins (native)", () => {
+      expect(plexMarkers(m([
+        { type: "credits", startTimeOffset: 500_000, final: true }, { type: "credits", startTimeOffset: 450_000, final: true }, { type: "credits", startTimeOffset: 600_000 },
+      ])).creditsStart).toBe(450);
+    });
     it("without a final one, the latest start", () => {
       expect(plexMarkers(m([{ type: "credits", startTimeOffset: 600_000 }, { type: "credits", startTimeOffset: 500_000 }])).creditsStart).toBe(600);
     });

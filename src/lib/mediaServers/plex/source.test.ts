@@ -154,6 +154,14 @@ describe("Plex source", () => {
     expect(new URL((await s.stream(entry("501"))).url).searchParams.get("session")).not.toBe(session);
   });
 
+  it("stream: when no address can be had, no playback is opened and later progress is dropped", async () => {
+    const srv = fakePlex({ down: [new URL(LAN).host] });
+    const s = make(srv, { record: record() });
+    await expect(s.stream(entry("501"))).rejects.toThrow("Couldn't reach Plex.");
+    const before = srv.requests.length;
+    await s.report({ type: "progress", seconds: 30, paused: false }, entry("501"));
+    expect(srv.requests.length).toBe(before);
+  });
   it("stream: other video is transcoded; over the relay the stream is capped", async () => {
     const s = make(fakePlex());
     const hevc = await s.stream(entry("502", { videoCodec: "hevc" }));
