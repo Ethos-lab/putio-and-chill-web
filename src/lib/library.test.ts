@@ -419,12 +419,12 @@ describe("watch positions across devices", () => {
     const index = new LibraryIndex();
     const putio = fakePutio({ 2: 1250 });
     const sync = new PositionSync(index, 0);
-    await sync.save(putio, 2, 3134, 3300); // Just short of 95% (3135).
+    await sync.save(putio, 2, 2969, 3300); // Just short of the watched point (3300 - 330 = 2970).
     expect(index.isWatched(2)).toBe(false);
     at(10);
-    await sync.save(putio, 2, 3135, 3300);
+    await sync.save(putio, 2, 2970, 3300);
     expect(index.watchedAt(2)).toBe(T + 10_000);
-    expect(putio.calls).toEqual(["set 2 3134", "reset 2"]);
+    expect(putio.calls).toEqual(["set 2 2969", "reset 2"]);
     expect(items(index)).toEqual(["next after 2"]);
     expect(index.continueWatching()).toEqual([]);
     expect(index.watchedFraction(index.entries.find((e) => e.id === 2)!)).toBe(1);

@@ -36,6 +36,18 @@ describe("PositionSync and profiles", () => {
     expect(putio.calls).toEqual(["set 1 500", "get 1"]);
   });
 
+  it("a found credits start lowers the watched point: finishing resets put.io; without it the position is saved", async () => {
+    localStorage.setItem("pc.library.v1", JSON.stringify({ entries: [heat], updatedAt: 1, scope: "standard" }));
+    const putio = stub();
+    const sync = new PositionSync(new LibraryIndex(), 0);
+    await sync.save(putio, 1, 6480, 7200, 6480);
+    expect(putio.calls).toEqual(["reset 1"]);
+    const other = stub();
+    const again = new PositionSync(new LibraryIndex(), 0);
+    await again.save(other, 1, 6480, 7200);
+    expect(other.calls).toEqual(["set 1 6480"]);
+  });
+
   it("another profile's positions stay here: check, sends and reads make no put.io calls; finishing marks it here", async () => {
     localStorage.setItem("pc.library.v1", JSON.stringify({ entries: [heat], updatedAt: 1, scope: "standard" }));
     const index = new LibraryIndex();

@@ -9,11 +9,14 @@ export const COUNTDOWN_SECONDS = 8;
 
 export type NextUpCardState = "hidden" | "credits" | "end";
 
-/** The card shows when the credits start (or at the end after Watch Credits), and hides if you seek back. */
-export function nextUpCardState(position: number, duration: number, ended: boolean, creditsDismissed: boolean): NextUpCardState {
+/** The card shows when the credits start (or at the end after Watch Credits), and hides if you seek back. While the
+ * server's marker is awaited (`holding`) a guess offers nothing. */
+export function nextUpCardState(position: number, duration: number, ended: boolean, creditsDismissed: boolean,
+  creditsStart?: number, holding = false): NextUpCardState {
   if (!Number.isFinite(duration) || duration <= 0) return "hidden";
   const remaining = duration - position;
   if (ended || remaining < 1.5) return "end";
-  if (remaining <= creditsLength(duration)) return creditsDismissed ? "hidden" : "credits";
+  const start = creditsStart ?? duration - creditsLength(duration);
+  if (position >= start && !holding) return creditsDismissed ? "hidden" : "credits";
   return "hidden";
 }

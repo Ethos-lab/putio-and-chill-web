@@ -2,30 +2,28 @@ import { describe, expect, it } from "vitest";
 import { deviceSave, mergePosition, putioRead, type Position } from "./positions";
 import { creditsLength, markAfter, reachedWatched, watchedThreshold } from "./watched";
 
-describe("when a video counts as watched (95%, or the credits if they start first)", () => {
-  it("a 5-minute video: the credits (20 s) start before 95%", () => {
-    expect(creditsLength(300)).toBe(20);
-    expect(watchedThreshold(300)).toBe(280);
-    expect(reachedWatched(279, 300)).toBe(false);
-    expect(reachedWatched(280, 300)).toBe(true);
+describe("watched point (native Watched.threshold)", () => {
+  it.each([[300, 270], [1320, 1188], [3600, 3240], [7200, 6600], [120, 100]])("%d s → %d s", (duration, point) => {
+    expect(watchedThreshold(duration)).toBe(point);
   });
-
-  it("a 22-minute episode: 95% comes before the credits (33 s)", () => {
-    expect(creditsLength(1320)).toBe(33);
-    expect(watchedThreshold(1320)).toBe(1254);
-    expect(reachedWatched(1253, 1320)).toBe(false);
-    expect(reachedWatched(1254, 1320)).toBe(true);
+  it("49 of 52 minutes is watched", () => {
+    expect(reachedWatched(49 * 60, 52 * 60)).toBe(true);
   });
-
-  it("a 2-hour movie: 95%, long before the last minute", () => {
-    expect(creditsLength(7200)).toBe(60);
-    expect(watchedThreshold(7200)).toBe(6840);
-  });
-
-  it("never without a length", () => {
-    expect(reachedWatched(5000, undefined)).toBe(false);
+  it.each([[6480, 6480], [3000, 6600], [7198, 6600], [6900, 6600], [4320, 6600], [5759, 6600], [5760, 5760], [6120, 6120]])(
+    "a credits start at %d on 7200 → %d", (start, point) => {
+      expect(watchedThreshold(7200, start)).toBe(point);
+    });
+  it("unknown length is never watched", () => {
+    expect(watchedThreshold(0)).toBe(Infinity);
+    expect(reachedWatched(100, undefined)).toBe(false);
     expect(reachedWatched(5000, 0)).toBe(false);
     expect(reachedWatched(5000, Number.NaN)).toBe(false);
+  });
+  it("episode estimate", () => {
+    expect(creditsLength(1500, true)).toBe(52.5);
+    expect(creditsLength(600, true)).toBe(30);
+    expect(creditsLength(3600, true)).toBe(90);
+    expect(creditsLength(1320)).toBe(33);
   });
 });
 

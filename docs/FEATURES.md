@@ -119,7 +119,7 @@ lists what the web version leaves out.
 - **Surprise me** card right under it.
 - **Continue Watching**: one card per movie or show, with the time left, from the profile's watch positions (put.io's
   own in the main profile). A video
-  watched to 95% (or to the credits, if they start first) counts as watched and leaves the row; for a show, its next
+  watched to its last 10% (at most its last 10 minutes; a found credits start at 80% or later lowers it) counts as watched and leaves the row; for a show, its next
   aired episode comes up instead as **Up Next · S2 E5**, played from the start, or opening the show on that episode
   when it isn't in put.io yet. Watched episodes and movies are marked ✓ Watched on the title page and in Library.
 - **My List**: save anything with ＋; See All page.

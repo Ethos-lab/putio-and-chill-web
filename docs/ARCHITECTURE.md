@@ -58,7 +58,7 @@ same-origin proxy for the few services that don't allow that.
 | `releaseName.ts` | Title, year, season/episode, resolution, codec and source from release and file names |
 | `matcher.ts` | Matches a parsed name to TMDB search results with a confidence score |
 | `library.ts`, `libraryScope.ts` | The library index: which put.io folders count, walking them, matching each video once, watch positions and durations, Continue Watching |
-| `watched.ts`, `upNext.ts` | When a video counts as watched (95% or the credits) and how positions move the watched mark; the episode after a finished one, for Up Next |
+| `watched.ts`, `upNext.ts` | When a video counts as watched (its last 10%, at most its last 10 minutes, or a found credits start at 80% or later) and how positions move the watched mark; the episode after a finished one, for Up Next |
 | `positions.ts`, `positionSync.ts` | Watch positions: one record per file merged so the newest wins (the native apps' rules), saves that wait until put.io has them, and the check for other devices' positions when the app comes to the front |
 | `sourcesFile.ts`, `sourcesFileLookup.ts`, `searchSourcesView.ts` | Finding and reading `search-sources.json` in put.io, keeping the last good copy, and the state Settings shows |
 | `smartGet.ts`, `getReasons.ts`, `seasonPack.ts` | The Get & Watch rule: which version to send, why nothing was sent, and the season offer |

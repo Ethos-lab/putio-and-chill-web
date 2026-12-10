@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import Hls from "hls.js";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { defaultCaption, playPath, titlePath } from "../components/Cards";
 import { Back10, CloseIcon, Forward10, FullscreenIcon, InfoIcon, PauseIcon, PipIcon, PlayIcon, SubtitlesIcon } from "../components/Icons";
 import { AudioIcon, ChoiceMenu, SPEEDS, speedText } from "../components/player/ChoiceMenu";
 import { GoToTime } from "../components/player/GoToTime";
-import { creditsLength, nextUpCardState } from "../components/player/nextUp";
+import { nextUpCardState } from "../components/player/nextUp";
 import { NotAvailable } from "../components/NotAvailable";
 import { NextUpCard } from "../components/player/NextUpCard";
 import { SubtitleMenu } from "../components/player/SubtitleMenu";
@@ -16,6 +16,10 @@ import { audioLabels, bestAudioIndex } from "../components/player/subtitles";
 import { useSubtitles } from "../components/player/useSubtitles";
 import { clock } from "../lib/format";
 import { CONTROLS_FADE_MS, focusHoldAfterBlur, isKeyboardFocus, mayFade, noHolds, pictureTap, type FadeHolds } from "../lib/player/controlsFade";
+import { fileChapters, toMarks, type FileChapter } from "../lib/player/chapters";
+import { watchedFrom } from "../lib/player/credits";
+import { learnedLength, recordCreditsSample } from "../lib/player/creditsMemory";
+import { CreditsTracker } from "../lib/player/creditsTracker";
 import { matchRef } from "../lib/kids/kidsAccess";
 import type { LibraryEntry } from "../lib/library";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
@@ -127,6 +131,40 @@ function PlayerScreen({ id }: { id: number }) {
   };
   const inControls = (el: EventTarget | null) => el instanceof Element && el.closest(".player-top, .player-bottom, .player-center") !== null;
 
+  // The file's chapters are read as the player opens and never delay it; the marks follow the running time.
+  const [fileMarks, setFileMarks] = useState<FileChapter[]>([]);
+  const [, setChaptersKnown] = useState(false); // Intro skipping (task 5) waits for it.
+  const fileName = entry?.name ?? file.data?.name;
+  useEffect(() => {
+    if (!fileName) return;
+    let live = true;
+    void fileChapters({ id, name: fileName }, () => putio.originalURL(id))
+      .then((list) => { if (live) setFileMarks(list); })
+      .catch(() => {})
+      .finally(() => { if (live) setChaptersKnown(true); });
+    return () => { live = false; };
+  }, [id, fileName, putio]);
+  const marks = useMemo(() => toMarks(fileMarks, duration || entry?.duration), [fileMarks, duration, entry?.duration]);
+  const marksRef = useRef(marks);
+  marksRef.current = marks;
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
+
+  // Where the credits start: the video's chapters, this show's learned timing, else an estimate.
+  const credits = useMemo(() => new CreditsTracker(), [id]);
+  useEffect(() => {
+    const m = entryRef.current?.match;
+    const isEpisode = m?.kind === "tv" && m.episode !== undefined;
+    credits.start({ isEpisode, learned: isEpisode ? learnedLength(m.tmdbID) : undefined });
+    return () => credits.cancel();
+  }, [credits]);
+  const start = duration ? credits.resolve(duration, marks) : undefined;
+  const watchedPoint = watchedFrom(start);
+  const watchedPointRef = useRef<number>();
+  watchedPointRef.current = watchedPoint;
+  /** Where this play started (resume point), so a resume-and-close teaches nothing. */
+  const playStartedAt = useRef(0);
+
   const next = nextEpisode(lib.entries, entry);
   const item = entry ? entryItem(entry) : undefined;
   const title = entry ? (entry.match?.title ?? entry.name) : file.data?.name ?? "";
@@ -156,6 +194,7 @@ function PlayerScreen({ id }: { id: number }) {
     setResumedFrom(resumeAt);
     setResumeNotice(resumeAt > 0);
     lastSaved.current = resumeAt;
+    playStartedAt.current = resumeAt;
     let hls: Hls | undefined;
     let cleanupNative = () => {};
     const seekAndPlay = () => {
@@ -219,8 +258,8 @@ function PlayerScreen({ id }: { id: number }) {
     if (!force && Math.abs(position - lastSaved.current) < SAVE_EVERY) return;
     lastSaved.current = position;
     // The play goes into the person's watch log (other devices see it), then the position is kept and sent.
-    lib.notePlay(id, position, el.duration, reachedWatched(position, el.duration));
-    void positionSync.save(putio, id, position, el.duration);
+    lib.notePlay(id, position, el.duration, reachedWatched(position, el.duration, watchedPointRef.current));
+    void positionSync.save(putio, id, position, el.duration, watchedPointRef.current);
   }, [id, putio, lib]);
 
   // Watched: the end was reached, or the next episode was played (by the button or the countdown).
@@ -232,13 +271,21 @@ function PlayerScreen({ id }: { id: number }) {
     void positionSync.finish(putio, id, length);
   }, [id, putio, lib]);
 
+  // What this play teaches about where the show's credits start (once per play: Next Episode, or the close).
+  const learn = useCallback((el: HTMLVideoElement | null, pressedNext: boolean) => {
+    const match = entryRef.current?.match;
+    if (epoch.current !== accountEpoch() || !match || !el || !Number.isFinite(el.duration) || el.currentTime <= 0) return;
+    const sample = credits.learn({ position: el.currentTime, duration: el.duration, chapters: marksRef.current, playStartedAt: playStartedAt.current, pressedNext });
+    if (sample !== undefined) recordCreditsSample(match.tmdbID, sample, el.duration);
+  }, [credits]);
+
   useEffect(() => {
     // Held here: React has let go of the ref by the time this cleanup runs.
     const el = video.current;
     const onHide = () => save(true, el);
     window.addEventListener("pagehide", onHide);
-    return () => { window.removeEventListener("pagehide", onHide); save(true, el); };
-  }, [save]);
+    return () => { window.removeEventListener("pagehide", onHide); save(true, el); learn(el, false); };
+  }, [save, learn]);
 
   // Playback stopped: the profile is saved at once (after the save above; the 30 s check waits a minute while playing).
   const { controller: profiles } = useProfiles();
@@ -376,10 +423,11 @@ function PlayerScreen({ id }: { id: number }) {
   }, [navigate, item, save]);
   const playNext = useCallback(() => {
     if (!next) return;
+    learn(video.current, true);
     finish();
     finished.current = true;
     navigate(playPath(next.id), { replace: true });
-  }, [next, finish, navigate]);
+  }, [next, learn, finish, navigate]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -410,10 +458,10 @@ function PlayerScreen({ id }: { id: number }) {
 
   // Next Episode: shows when the credits start, counts down and plays (Settings → auto-play), hides on a seek back.
   const remaining = duration ? duration - time : 0;
-  const cardState = next ? nextUpCardState(time, duration, ended, creditsDismissed) : "hidden";
+  const cardState = next ? nextUpCardState(time, duration, ended, creditsDismissed, start?.seconds, credits.isHolding) : "hidden";
   useEffect(() => {
-    if (creditsDismissed && duration && remaining > creditsLength(duration)) setCreditsDismissed(false);
-  }, [creditsDismissed, duration, remaining]);
+    if (creditsDismissed && start && time < start.seconds) setCreditsDismissed(false);
+  }, [creditsDismissed, start, time]);
 
   return (
     <div className={chrome ? "player" : "player player-quiet"} ref={stage}
@@ -513,7 +561,7 @@ function PlayerScreen({ id }: { id: number }) {
 
       {next && cardState !== "hidden" && (
         <NextUpCard next={next} state={cardState} autoplay={settings.autoPlayNextEpisode} playing={playing} lift={lift}
-          onPlay={playNext} onWatchCredits={() => setCreditsDismissed(true)} />
+          onPlay={playNext} onWatchCredits={() => { setCreditsDismissed(true); credits.watchCreditsChosen(); }} />
       )}
 
       <div className="player-bottom" ref={bottomBar} {...holdPointer}>

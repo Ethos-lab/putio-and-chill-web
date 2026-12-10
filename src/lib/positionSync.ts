@@ -33,8 +33,8 @@ export class PositionSync {
 
   /** The player's position: kept here at once, then sent with anything else still waiting. Far enough in
    * (lib/watched.ts) it's watched: put.io forgets the position. */
-  save(putio: StartFromClient, fileID: number, position: number, duration?: number): Promise<void> {
-    if (reachedWatched(position, duration)) return this.finish(putio, fileID, duration);
+  save(putio: StartFromClient, fileID: number, position: number, duration?: number, creditsStart?: number): Promise<void> {
+    if (reachedWatched(position, duration, creditsStart)) return this.finish(putio, fileID, duration);
     this.lib.noteProgress(fileID, position, duration);
     return this.sendPending(putio);
   }
