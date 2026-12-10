@@ -14,7 +14,7 @@ export interface LibrarySources {
    * those it didn't see. put.io's and other sources' entries are untouched. Every entry's native id is learned (one
    * write), then the server's watch state is merged (`noteSourceProgress`). */
   applySource(key: SourceKey, read: SourceLibrary, deps: SourceMatchDeps, readAt?: number): Promise<void>;
-  /** Removes a media server (signed out, removed or hidden; native's `removeSource`): its entries and its read go,
+  /** Removes a media server (removed or hidden, or a Plex account removed with Remove Account; native's `removeSource`): its entries and its read go,
    * and with them the positions, watched marks, lengths, removed cards, Fix Match choices and subtitle choices of its
    * files. Every other source's stay; title marks and the watch log stay. */
   removeSource(key: SourceKey): void;

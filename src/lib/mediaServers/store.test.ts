@@ -37,6 +37,20 @@ describe("media server store", () => {
     serverWrites(s).addFolder({ id: "f", name: "F" });
     expect(s.loaded).toBe(true);
   });
+  it("loaded: a list with an element that isn't an object or has no string id drops it and isn't loaded", () => {
+    const full = { serverID: "s1", name: "Home", address: "http://192.168.1.20:8096", userID: "u1", userName: "alex" };
+    for (const bad of [null, 5, "x", [], {}, { serverID: 7 }]) {
+      disk.set("t.list", JSON.stringify({ version: 1, jellyfin: [bad, full], plexServers: [bad], webdav: [bad], folders: [bad, { id: "f", name: "F" }] }));
+      const s = new MediaServerStore(K);
+      expect(s.loaded).toBe(false);
+      expect(s.value.jellyfin).toEqual([full]);
+      expect(s.value.plexServers).toEqual([]);
+      expect(s.value.webdav).toEqual([]);
+      expect(s.value.folders).toEqual([{ id: "f", name: "F" }]);
+    }
+    disk.set("t.list", JSON.stringify({ version: 1, jellyfin: [full], plexServers: [], webdav: [], folders: [] }));
+    expect(new MediaServerStore(K).loaded).toBe(true);
+  });
   it("the store itself only reads: its changes live in storeWrites.ts (kept off the first page load)", () => {
     const s = new MediaServerStore(K) as unknown as Record<string, unknown>;
     for (const name of ["addJellyfin", "removeJellyfin", "setPlexAccount", "setPlexServers", "setPlexHidden", "setPlexConnection", "removePlex", "addWebDAV", "updateWebDAV", "removeWebDAV", "addFolder", "removeFolder"]) {

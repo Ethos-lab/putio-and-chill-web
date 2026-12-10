@@ -20,8 +20,8 @@ import { useSession } from "./session";
 
 /** The library, re-rendering when it changes. With automatic updates on (Settings → Library), put.io (when signed
  * in) and the media servers are read again when older than the chosen interval, checked once a minute while the app
- * is open; with them off, only when never read (this page load, for the servers), when what put.io's walk reads
- * changed (libraryScope.ts), or on Update Now. */
+ * is open; with them off, only when never read (put.io's rule for the servers too: once a read was ever saved,
+ * they aren't read again on their own), when what put.io's walk reads changed (libraryScope.ts), or on Update Now. */
 export function useLibrary() {
   useSyncExternalStore(library.subscribe, library.getVersion);
   const { putio } = useSession();

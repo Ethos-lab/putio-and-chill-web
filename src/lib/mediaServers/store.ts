@@ -22,19 +22,24 @@ export type SecretName = `jellyfin.${string}` | "plex.account" | `plex.${string}
 
 const EMPTY: MediaServers = { version: 1, jellyfin: [], plexServers: [], webdav: [], folders: [] };
 
-function readList(key: string): MediaServers {
+/** The elements that are objects with a string id (`serverID` or `id`); `damaged` says some were dropped. */
+function validElements<T>(value: unknown, idKey: string): { items: T[]; damaged: boolean } {
+  if (!Array.isArray(value)) return { items: [], damaged: false };
+  const items = value.filter((e): e is T => typeof e === "object" && e !== null && typeof (e as Record<string, unknown>)[idKey] === "string");
+  return { items, damaged: items.length !== value.length };
+}
+
+function readList(key: string): { list: MediaServers; damaged: boolean } {
   const raw = readJSON<Partial<MediaServers> | null>(key, null);
-  if (!raw || typeof raw !== "object") return { ...EMPTY };
-  const list: MediaServers = {
-    version: 1,
-    jellyfin: Array.isArray(raw.jellyfin) ? raw.jellyfin : [],
-    plexServers: Array.isArray(raw.plexServers) ? raw.plexServers : [],
-    webdav: Array.isArray(raw.webdav) ? raw.webdav : [],
-    folders: Array.isArray(raw.folders) ? raw.folders : [],
-  };
+  if (!raw || typeof raw !== "object") return { list: { ...EMPTY }, damaged: false };
+  const jellyfin = validElements<JellyfinServer>(raw.jellyfin, "serverID");
+  const plex = validElements<PlexServerRecord>(raw.plexServers, "serverID");
+  const webdav = validElements<WebDAVServer>(raw.webdav, "id");
+  const folders = validElements<FolderRecord>(raw.folders, "id");
+  const list: MediaServers = { version: 1, jellyfin: jellyfin.items, plexServers: plex.items, webdav: webdav.items, folders: folders.items };
   if (raw.plexAccount) list.plexAccount = raw.plexAccount;
   if (typeof raw.plexCheckedAt === "number") list.plexCheckedAt = raw.plexCheckedAt;
-  return list;
+  return { list, damaged: jellyfin.damaged || plex.damaged || webdav.damaged || folders.damaged };
 }
 
 function readSecrets(key: string): Record<string, string> {
@@ -57,8 +62,11 @@ export class MediaServerStore {
   private readList(): MediaServers {
     const raw = readJSON<Record<string, unknown> | null>(this.k.list, null);
     // The shape this store writes: a damaged list never counts as one with no servers.
-    this.loaded = typeof raw === "object" && raw !== null && ["jellyfin", "plexServers", "webdav", "folders"].every((k) => Array.isArray(raw[k]));
-    return readList(this.k.list);
+    const shaped = typeof raw === "object" && raw !== null && ["jellyfin", "plexServers", "webdav", "folders"].every((k) => Array.isArray(raw[k]));
+    const { list, damaged } = readList(this.k.list);
+    // An element that couldn't be read may be a server that is still there: the list can't say one is gone.
+    this.loaded = shaped && !damaged;
+    return list;
   }
   get value(): MediaServers { return this.list; }
   subscribe(listener: () => void): () => void {

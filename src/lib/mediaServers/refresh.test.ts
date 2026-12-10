@@ -120,6 +120,14 @@ describe("refresh", () => {
     }
     expect(l.s.removeSource).not.toHaveBeenCalled();
   });
+  it("a damaged element in the list doesn't throw and never removes a source's watch state", async () => {
+    const jf = { serverID: "real", name: "J", address: "http://192.168.1.2:8096", userID: "u", userName: "a" };
+    localStorage.setItem(K.list, JSON.stringify({ version: 1, jellyfin: [null, { name: "no id" }, jf], plexServers: [], webdav: [], folders: [] }));
+    store.reload();
+    const l = lib(["jf:real", "putio"]);
+    await run(l, []);
+    expect(l.s.removeSource).not.toHaveBeenCalled();
+  });
   it("the last server removed in another tab goes too (the list was read, and is empty)", async () => {
     serverWrites(store).addFolder({ id: "f1", name: "Movies" });
     serverWrites(store).removeFolder("f1");
