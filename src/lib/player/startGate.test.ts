@@ -1,4 +1,3 @@
-// startGate.test.ts
 import { expect, it } from "vitest";
 import { startLanded } from "./startGate";
 

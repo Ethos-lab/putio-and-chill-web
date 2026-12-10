@@ -1,4 +1,3 @@
-// intro.ts
 import { foldWords as fold } from "./fold";
 import type { ChapterMark, IntroRange } from "./markers";
 

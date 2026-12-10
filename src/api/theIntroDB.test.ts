@@ -1,4 +1,3 @@
-// theIntroDB.test.ts (src/api/)
 import { describe, expect, it } from "vitest";
 import { IntroDBError, theIntroDBRange } from "./theIntroDB";
 
@@ -26,5 +25,36 @@ describe("TheIntroDB", () => {
   });
   it("no intro entry is none", async () => {
     expect(await theIntroDBRange(1, 1, 1, 0, answer(200, { intro: [] }, []))).toBeUndefined();
+  });
+  it("skips a segment whose end isn't after its start", async () => {
+    expect(await theIntroDBRange(1, 1, 1, 0, answer(200, { intro: [{ start_ms: 90000, end_ms: 30000 }, { start_ms: 5000, end_ms: 5000 }, { start_ms: 10000, end_ms: 40000 }] }, []))).toEqual({ start: 10, end: 40 });
+    expect(await theIntroDBRange(1, 1, 1, 0, answer(200, { intro: [{ start_ms: 9, end_ms: 3 }] }, []))).toBeUndefined();
+  });
+  it("odd shapes throw instead of being coerced", async () => {
+    for (const body of [{}, { intro: null }, { intro: "x" }, { intro: {} }, null, 5]) {
+      await expect(theIntroDBRange(1, 1, 1, 0, answer(200, body, []))).rejects.toBeInstanceOf(IntroDBError);
+    }
+  });
+  it("only numbers count; a null or missing start is 0", async () => {
+    expect(await theIntroDBRange(1, 1, 1, 0, answer(200, { intro: [{ start_ms: "1", end_ms: 5000 }, { start_ms: 0, end_ms: "9" }, null, 7, { end_ms: 8000 }] }, []))).toEqual({ start: 0, end: 8 });
+  });
+  it("asks without referrer or credentials", async () => {
+    let init: RequestInit | undefined;
+    await theIntroDBRange(1, 1, 1, 0, (async (_u: RequestInfo | URL, i?: RequestInit) => { init = i; return new Response("{\"intro\":[]}"); }) as typeof fetch);
+    expect(init?.referrerPolicy).toBe("no-referrer");
+    expect(init?.credentials).toBe("omit");
+  });
+  const hang = ((_u: RequestInfo | URL, i?: RequestInit) => new Promise<Response>((_, reject) => {
+    i?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+  })) as typeof fetch;
+  it("times out", async () => {
+    await expect(theIntroDBRange(1, 1, 1, 0, hang, 10)).rejects.toThrow();
+  });
+  it("the caller's signal aborts it, before or during the ask", async () => {
+    const c = new AbortController();
+    const p = theIntroDBRange(1, 1, 1, 0, hang, 5000, c.signal);
+    c.abort();
+    await expect(p).rejects.toThrow();
+    await expect(theIntroDBRange(1, 1, 1, 0, hang, 5000, c.signal)).rejects.toThrow();
   });
 });

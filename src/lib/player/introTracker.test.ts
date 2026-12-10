@@ -1,4 +1,4 @@
-// introTracker.test.ts (port of IntroTrackerTests; the web waits for chapters before asking TheIntroDB)
+// Port of IntroTrackerTests; the web waits for the chapters before asking TheIntroDB.
 import { beforeEach, describe, expect, it } from "vitest";
 import { memoryIntroCache, type IntroCacheStore } from "./introCache";
 import { IntroTracker } from "./introTracker";
@@ -10,7 +10,7 @@ type Answer = { range?: { start: number; end: number } } | "failure";
 let answer: Answer;
 let asks: { show: number; season: number; episode: number; durationMs?: number }[];
 let cache: IntroCacheStore;
-const lookup = async (show: number, season: number, episode: number, durationMs?: number) => {
+const lookup = async (show: number, season: number, episode: number, durationMs?: number, _signal?: AbortSignal) => {
   asks.push({ show, season, episode, durationMs });
   if (answer === "failure") throw new Error("429");
   return answer.range;
@@ -213,7 +213,7 @@ describe("a restart", () => {
     await t.settled();
     expect(t.range).toBeUndefined();
   });
-  it("a stale database answer after a restart changes nothing", async () => {
+  it("a stale database answer after a restart changes nothing and is not cached", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const slow = async () => { await gate; return { start: 10, end: 70 }; };
@@ -225,7 +225,7 @@ describe("a restart", () => {
     await t.settled();
     await new Promise((r) => setTimeout(r, 0)); // the old play's answer lands
     expect(t.range).toBeUndefined();
-    expect(cache.fresh("1399-s1-e2", t0)).toEqual({ start: 10, end: 70 }); // a real answer for e2 may still be cached
+    expect(cache.fresh("1399-s1-e2", t0)).toBeUndefined(); // aborted by the restart: not cached
     expect(cache.fresh("1399-s1-e3", t0)).toBeUndefined();
   });
   it("a movie after an episode forgets the episode", async () => {
@@ -235,5 +235,31 @@ describe("a restart", () => {
     t.chaptersKnown();
     await t.settled();
     expect(t.range).toBeUndefined();
+  });
+  it("start() and cancel() abort the ask in flight, and an aborted answer isn't cached", async () => {
+    const signals: AbortSignal[] = [];
+    const t = new IntroTracker({ lookup: (_a, _b, _c, _d, signal) => { signals.push(signal!); return new Promise(() => {}); }, cache, now: () => t0 });
+    t.start({ show: 1399, season: 1, episode: 2, duration: D });
+    t.chaptersKnown();
+    expect(signals[0].aborted).toBe(false);
+    t.start({ show: 1399, season: 1, episode: 3, duration: D });
+    expect(signals[0].aborted).toBe(true);
+    t.chaptersKnown();
+    t.cancel();
+    expect(signals[1].aborted).toBe(true);
+  });
+  it("an answer that arrives after cancel is neither used nor cached", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const slow = async () => { await gate; return { start: 10, end: 70 }; };
+    const t = new IntroTracker({ lookup: slow, cache, now: () => t0 });
+    t.start({ show: 1399, season: 1, episode: 2, duration: D });
+    t.chaptersKnown();
+    t.cancel();
+    release();
+    await t.settled();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.range).toBeUndefined();
+    expect(cache.fresh("1399-s1-e2", t0)).toBeUndefined();
   });
 });

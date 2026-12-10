@@ -1,5 +1,4 @@
-// introCache.test.ts
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { memoryLocalStorage } from "../testStorage";
 import { FOUND_KEEP_MS, NONE_KEEP_MS, introCache, introKey, memoryIntroCache, type StoredIntroTimes } from "./introCache";
 
@@ -37,11 +36,17 @@ describe("intro cache, stored garbage", () => {
     c.store({ start: 1, end: 9 }, "k", 5);
     expect(c.fresh("k", 6)).toEqual({ start: 1, end: 9 });
   });
+  const saved = globalThis.localStorage;
+  afterEach(() => { Object.defineProperty(globalThis, "localStorage", { value: saved, configurable: true, writable: true }); });
   it("browserIntroCache reads localStorage garbage safely", async () => {
     memoryLocalStorage();
     localStorage.setItem("pc.introTimes.v1", "{not json");
     const { browserIntroCache } = await import("./introCache");
     expect(browserIntroCache.fresh("a", 0)).toBeUndefined();
-    localStorage.removeItem("pc.introTimes.v1");
+  });
+  it("a found entry that ends before it starts reads as none", () => {
+    const c = introCache({ read: () => ({ a: { at: 0, start: 50, end: 50 }, b: { at: 0, start: 50, end: 10 } }), write: () => {} });
+    expect(c.fresh("a", 1)).toBe("none");
+    expect(c.fresh("b", 1)).toBe("none");
   });
 });

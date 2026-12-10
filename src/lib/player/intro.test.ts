@@ -1,4 +1,3 @@
-// intro.test.ts
 import { describe, expect, it } from "vitest";
 import { chapterIntroRange, introRange, isIntroName, isPlausibleIntro } from "./intro";
 

@@ -1,4 +1,3 @@
-// introCache.ts
 import { keys, readJSON, writeJSON } from "../storage";
 
 export type IntroCacheEntry = { start: number; end: number } | "none";
@@ -19,7 +18,7 @@ export function cleanStored(raw: unknown): StoredIntroTimes {
     const { at, start, end } = e as Record<string, unknown>;
     if (!num(at)) continue;
     if (start === undefined && end === undefined) out[key] = { at };
-    else if (num(start) && num(end)) out[key] = { at, start, end };
+    else if (num(start) && num(end)) out[key] = end > start ? { at, start, end } : { at };
   }
   return out;
 }

@@ -1,11 +1,10 @@
-// introTracker.ts
 import { introRange } from "./intro";
 import { introKey, type IntroCacheStore } from "./introCache";
 import type { ChapterMark, IntroRange, MarkerSource } from "./markers";
 
 export type IntroAction = { type: "none" } | { type: "offer" } | { type: "autoSkip"; to: number };
 export const OFFER_END_MARGIN = 2, AUTO_SKIP_END_MARGIN = 5;
-export type IntroLookup = (show: number, season: number, episode: number, durationMs?: number) => Promise<{ start: number; end: number } | undefined>;
+export type IntroLookup = (show: number, season: number, episode: number, durationMs?: number, signal?: AbortSignal) => Promise<{ start: number; end: number } | undefined>;
 const NONE: IntroAction = { type: "none" }, OFFER: IntroAction = { type: "offer" };
 type Span = { start: number; end: number };
 
@@ -28,6 +27,7 @@ export class IntroTracker {
   private resolved?: { duration: number; chapters: ChapterMark[] };
   private tasks: Promise<void>[] = [];
   private generation = 0;
+  private abort = new AbortController();
 
   constructor(private readonly deps: { lookup: IntroLookup; cache: IntroCacheStore; now?: () => number }) {}
 
@@ -35,6 +35,8 @@ export class IntroTracker {
     // A start begins a play afresh (also after a cancel: StrictMode's mount, unmount, mount); answers still on their
     // way from the last play see another generation and change nothing.
     const generation = ++this.generation;
+    this.abort.abort();
+    this.abort = new AbortController();
     this.range = undefined;
     this.resolutions = 0;
     this.episode = undefined;
@@ -102,7 +104,7 @@ export class IntroTracker {
 
   skipped(): void { this.holding = true; }
 
-  cancel(): void { this.cancelled = true; }
+  cancel(): void { this.cancelled = true; this.abort.abort(); }
 
   async settled(): Promise<void> {
     for (let i = 0; i < this.tasks.length; i++) await this.tasks[i];
@@ -123,12 +125,14 @@ export class IntroTracker {
     const durationMs = this.duration !== undefined ? Math.round(this.duration * 1000) : undefined;
     const now = this.deps.now ?? Date.now;
     const generation = this.generation;
+    const { signal } = this.abort;
     this.tasks.push((async () => {
       let range: Span | undefined;
       const cached = this.deps.cache.fresh(key, now());
       if (cached !== undefined) range = cached === "none" ? undefined : cached;
       else {
-        try { range = await this.deps.lookup(show, season, episode, durationMs); } catch { return; }
+        try { range = await this.deps.lookup(show, season, episode, durationMs, signal); } catch { return; }
+        if (signal.aborted) return; // the play ended or restarted: neither used nor cached
         this.deps.cache.store(range ? { start: range.start, end: range.end } : "none", key, now());
       }
       if (this.cancelled || generation !== this.generation) return;
