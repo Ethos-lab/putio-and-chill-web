@@ -418,7 +418,9 @@ Each client takes an injected `fetch`, so tests never touch the network. They sh
 
 - **The connector** is a port of `PlexConnector`:
   - the order;
-  - the tokenless `identity` check before any token is sent;
+  - the tokenless `identity` check before any token is sent, for an address not yet trusted. A remembered https
+    address is trusted without it (native's `isTrusted`): TLS binds its name to the server. Plain http is trusted only
+    for 10 minutes after a check;
   - plain-http re-verification after 10 minutes;
   - a 5 s probe timeout;
   - repick-and-retry once;
@@ -451,7 +453,8 @@ Each client takes an injected `fetch`, so tests never touch the network. They sh
   one is already in your library. Remove it first, then add this one."
 - **Reading.**
   - The read asks `queryPermission({ mode: "read" })`.
-  - `"granted"`: the folder is walked. Native's rules apply, with at most 100 000 entries visited.
+  - `"granted"`: the folder is walked. Native's rules apply, with at most 100 000 entries visited and a 60 s budget
+    from the start of the walk (native's `scanBudget`). Past it, what was found is kept and the read is incomplete.
   - `"prompt"`: the folder isn't read, its last entries stay, and Settings → Media Servers shows "Allow access".
     `requestPermission` needs a click, and Chrome may also offer "Allow on every visit".
 - **The id** is `dir:<id>:<NFC relative path>`. A file opens by its path as stored.
@@ -616,10 +619,13 @@ Part 3's player (`src/pages/Player.tsx`, lazy) gets a `PlaySource` for the entry
   the libraries are listed in. Title pages and Hero cards play it, through `bestCopyOf(entry)` (the best copy of that
   entry's movie or episode).
 - **`clear({ keepSources })`** runs at put.io sign-out with `keepSources: true`.
-  - It keeps media-server entries, their `sources` status and `sourcePlayed`, and the positions, watched marks,
-    removed cards, log entries and Fix Match file choices of ids < 0. Titles are then marked again from the kept
-    watched files.
-  - It drops everything else, as native's `resetToMainOrDefaults(withoutPutio:)`.
+  - It always keeps media-server entries, their `sources` status and `sourcePlayed`.
+  - Their watch state (the positions, watched marks, removed cards, log entries and Fix Match file choices of ids < 0)
+    depends on who was in use, as native's `resetToMainOrDefaults(withoutPutio:)`:
+    - the main profile: its current state stays;
+    - another profile: main's copy is taken, never the leaving profile's;
+    - a stale profile left from another account (main's copy isn't at hand): none is kept.
+  - Titles are then marked again from the kept watched files. Everything else is dropped.
 - **"Recently Added to put.io"** (Home, Movies and TV) becomes "New in Your Library", as part 4 deferred it to here.
 
 **The refresh** (`src/lib/mediaServers/refresh.ts`, a lazy chunk with every client) runs when `refreshLibrary` runs:
@@ -651,8 +657,8 @@ Settings. Hidden Plex servers aren't sources. A source whose sign-in is missing 
   - Without put.io it reads "Not signed in to put.io" with "Sign In".
   - With put.io, Sign Out's confirmation becomes "Sign out of put.io? This browser forgets your put.io library and
     profiles. Your media servers stay."
-- **Signing out** works as today: `leaveAccount`, then `forgetAccount`. The library's clear keeps sources (2.8),
-  and media servers and their secrets aren't touched.
+- **Signing out** works as today: `leaveAccount`, then `forgetAccount`. The library's clear keeps sources (2.8; their
+  watch state follows who was in use), and media servers and their secrets aren't touched.
 - **The search-sources loader** already runs only with a token.
 
 ### 2.10 The Get gate
@@ -854,6 +860,11 @@ the same `fetch` hook as the fake put.io, so nothing reaches a network.
   - "This browser can't sign in to this WebDAV server for video. Try Chrome, Edge or Safari, or allow reading without
     a password on your home network."
   - "{server} couldn't stream this video right now."
+  - "This video isn't in your library any more."
+  - "This library isn't signed in. Sign in again in Settings → Media Servers."
+  - "This video can't play right now. Try again." (the player's code didn't load)
+  - A folder the browser must be asked about again: "Can't reach this folder. Allow access in Settings → Media
+    Servers."
 - **Settings account card:** "Not signed in to put.io" · "Sign out of put.io? This browser forgets your put.io library
   and profiles. Your media servers stay."
 - **Home, Movies, TV:** "New in Your Library".
@@ -908,7 +919,7 @@ The profile file doesn't change shape. Big ids are read and written with their e
   - A WebDAV 401/403 → "Wrong username or password."
   - A missing token or password on read → the source isn't built, and Settings shows "Sign in again".
 - **Timeouts.** Jellyfin and Plex reads get 8 s to first answer. WebDAV's top folder gets 15 s, then its walk
-  budget. Folder walks have no network timeout.
+  budget. Folder walks have no network timeout, but a 60 s budget from their start; past it, what was found is kept.
 - **Partial reads.** An incomplete WebDAV or folder walk merges instead of replacing.
 - **Playback.**
   - hls.js fatal network error → "{server} couldn't stream this video right now."
@@ -1033,7 +1044,8 @@ Native's test vectors for `SourceID.stable`, computed with native's algorithm:
 8. **Native-compatible ids**, with a web id of `native >> 11` and the native digits kept in `pc.sourceKeys.v1`.
 9. **Big ids in profile files are read and written exactly.** Part 2 dropped them; this part fixes that first.
 10. **No profiles without put.io.** The app is one person in this browser, as native.
-11. **put.io sign-out keeps media servers, their entries and their watch state**, as native's
+11. **put.io sign-out keeps media servers and their entries.** Their watch state stays when the main profile was in use,
+    becomes main's copy when another profile was, and is dropped for a stale profile from another account, as native's
     `resetToMainOrDefaults(withoutPutio:)`.
 12. **The Get gate hides entry points** instead of disabling them, as native. Search's disabled button goes.
 13. **Play uses the copy watched last** across libraries, then put.io, then the order the libraries are listed in.
