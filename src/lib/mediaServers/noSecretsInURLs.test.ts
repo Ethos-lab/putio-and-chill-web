@@ -5,6 +5,8 @@ import { JellyfinSignIn } from "./jellyfin/signIn";
 import { JellyfinSource } from "./jellyfin/source";
 import { PlexTV } from "./plex/plexTV";
 import { PlexPinSignIn } from "./plex/signIn";
+import { PlexSource } from "./plex/source";
+import { fakePlex } from "./plex/testServer";
 
 const SECRET = "SECRET-123";
 /** Every URL a source makes, and every URL it hands out, while it reads, plays, reports and lists subtitles. */
@@ -19,7 +21,8 @@ async function exercise(source: import("./types").MediaSource, urls: string[]) {
     await source.report({ type: "stopped", seconds: 20 }, item.entry);
     await source.position(item.entry, new AbortController().signal);
     for (const sub of await source.subtitles(item.entry)) await source.subtitleText(item.entry, sub.id).catch(() => "");
-    await source.creditsStart(item.entry.source && "itemID" in item.entry.source ? item.entry.source.itemID : "x");
+    const ref = item.entry.source;
+    await source.creditsStart(ref && "itemID" in ref ? ref.itemID : ref && "ratingKey" in ref ? ref.ratingKey : "x");
     const chapters = await source.rangeRead(item.entry);
     if (chapters) {
       const url = await chapters.originalURL();
@@ -88,5 +91,32 @@ describe("no secret in any URL", () => {
     for (const u of urls) { expect(u).not.toContain(SECRET); expect(u).not.toContain("SERVER-TOKEN"); }
     // The account token went in the header on the calls after the PIN.
     expect(tokens).toContain(SECRET);
+  });
+  it("Plex: the server's token only in headers, never before the address said who it is", async () => {
+    memoryLocalStorage();
+    const srv = fakePlex({ token: SECRET, down: ["192.168.1.20:32400"] });
+    const urls: string[] = [];
+    const record = {
+      serverID: "m1", name: "Living Room", isHidden: false,
+      connections: [{ uri: "http://192.168.1.20:32400", isLocal: true, isRelay: false }, { uri: "https://1-2-3-4.abc.plex.direct:32400", isLocal: false, isRelay: false }],
+    };
+    await exercise(new PlexSource({ record, token: SECRET, deviceID: "d", fetch: srv.fetch, page: { protocol: "http:" }, localNetworkAccess: false }), urls);
+    urls.push(...srv.requests.map((r) => r.url));
+    expect(urls.length).toBeGreaterThan(5);
+    for (const u of urls) expect(u).not.toContain(SECRET);
+    // Identity checks went without it; the fake answers 401 without it in the header, so the rest carried it there.
+    expect(srv.requests.filter((r) => r.path === "/identity").length).toBeGreaterThan(0);
+    for (const r of srv.requests) expect(r.token).toBe(r.path === "/identity" ? null : SECRET);
+    expect(srv.requests.some((r) => r.path === "/library/streams/9001")).toBe(true);
+    expect(srv.requests.some((r) => r.path === "/library/metadata/704" && r.query.get("includeMarkers") === "1")).toBe(true);
+  });
+  it("Plex errors name the service only", async () => {
+    const record = { serverID: "m1", name: "Living Room", isHidden: false, connections: [{ uri: "https://1-2-3-4.abc.plex.direct:32400", isLocal: false, isRelay: false }], connection: "https://1-2-3-4.abc.plex.direct:32400" };
+    for (const f of [async () => new Response("", { status: 500 }), async () => { throw new TypeError("down"); }] as (typeof fetch)[]) {
+      const source = new PlexSource({ record, token: SECRET, deviceID: "d", fetch: f, page: { protocol: "https:" }, localNetworkAccess: false });
+      const e = await source.libraryRead(new AbortController().signal).catch((x: Error) => x);
+      expect(String(e)).not.toContain(SECRET);
+      expect(String(e)).not.toContain("plex.direct");
+    }
   });
 });
