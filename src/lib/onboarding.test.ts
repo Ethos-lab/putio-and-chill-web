@@ -97,6 +97,17 @@ describe("where the flow ends", () => {
     expect(pathAfterWelcome("//evil.example/x", "")).toBe("/");
     expect(pathAfterWelcome("", "")).toBe("/");
   });
+  it("never a path a browser reads as another site (backslashes, tabs, newlines)", () => {
+    for (const p of ["/\\evil.com", "/\\/evil.com", "/\t/evil.com", "/\n/evil.com", "//evil.com", "/\t\\evil.com"]) {
+      expect(pathAfterWelcome(p, ""), JSON.stringify(p)).toBe("/");
+      expect(pathAfterWelcome(p, "?welcome"), JSON.stringify(p)).toBe("/");
+    }
+  });
+  it("an encoded backslash is an ordinary path; a hash is kept", () => {
+    expect(pathAfterWelcome("/%5Cevil.com", "")).toBe("/%5Cevil.com");
+    expect(pathAfterWelcome("/search", "?q=heat")).toBe("/search?q=heat");
+    expect(pathAfterWelcome("/title/movie/1", "?welcome", "#cast")).toBe("/title/movie/1#cast");
+  });
 });
 
 describe("?welcome", () => {

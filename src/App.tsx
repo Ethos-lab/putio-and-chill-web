@@ -71,7 +71,7 @@ function Routed() {
     settings: readString(keys.settings) !== null, revoked: isRevoked(), forced: welcomeForced(),
   }));
   // The page the browser opened on (a shared link): the flow ends there.
-  const [returnTo] = useState(() => pathAfterWelcome(location.pathname, location.search));
+  const [returnTo] = useState(() => pathAfterWelcome(location.pathname, location.search, location.hash));
   useOldFolderMerge();
   usePositionChecks({ onFocus: true });
   useIMDbSync();

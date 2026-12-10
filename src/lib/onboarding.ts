@@ -26,12 +26,17 @@ export const needsWelcome = (p: UsedBefore & { onboarded: boolean; forced: boole
 export const welcomeForced = (): boolean =>
   import.meta.env.VITE_FAKE_PUTIO === "1" && typeof location !== "undefined" && new URLSearchParams(location.search).has("welcome");
 
-/** Where the flow ends: the page the browser opened on (a shared link), with its query but without `welcome`. Home for
- * anything that isn't a path on this site. */
-export function pathAfterWelcome(pathname: string, search: string): string {
-  if (!pathname.startsWith("/") || pathname.startsWith("//")) return "/";
-  const query = new URLSearchParams(search);
-  query.delete("welcome");
-  const rest = query.toString();
-  return rest ? `${pathname}?${rest}` : pathname;
+/** Where the flow ends: the page the browser opened on (a shared link), with its query and hash but without `welcome`.
+ * Read as a browser would read it, against a placeholder site: anything that lands elsewhere (`//host`, `/\\host`, a tab
+ * or newline in the path) or doesn't parse is Home. */
+const PLACEHOLDER = "https://placeholder.invalid";
+export function pathAfterWelcome(pathname: string, search: string, hash = ""): string {
+  try {
+    const url = new URL(`${pathname}${search}${hash}`, PLACEHOLDER);
+    if (url.origin !== PLACEHOLDER) return "/";
+    url.searchParams.delete("welcome");
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return "/";
+  }
 }
