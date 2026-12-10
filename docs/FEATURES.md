@@ -347,7 +347,8 @@ If an upstream behind nginx already adds CORS headers, they are sent twice and t
 one place only.
 
 **Apache** (needs `mod_headers` and `mod_rewrite`). Put this in the `<Location>` or `<Directory>` that has `Dav On`,
-next to its `AuthType` lines:
+next to its `AuthType` lines. Replace the existing `Require` line with the `LimitExcept` block; keep `AuthType`,
+`AuthName` and `AuthUserFile`:
 
 ```apache
 Header always set Access-Control-Allow-Origin "https://your-site.example"
