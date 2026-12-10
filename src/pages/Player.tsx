@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Hls from "hls.js";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { Episode } from "../api/tmdb";
@@ -30,18 +30,22 @@ import { playedNow, reachedWatchedThisPlay, titleLine } from "../lib/player/rati
 import { startLanded } from "../lib/player/startGate";
 import { titleKey } from "../lib/profiles/titleMarks";
 import { matchRef } from "../lib/kids/kidsAccess";
-import type { LibraryEntry } from "../lib/library";
+import { isPutioEntry } from "../lib/library";
+import type { MediaSource, PlayStream } from "../lib/mediaServers/types";
+import { nextEpisode } from "../lib/player/nextEpisode";
+import type { PlaySource } from "../lib/player/playSource";
+import { reportSave } from "../lib/player/sourceReports";
+import { headersFor } from "../lib/player/streamHeaders";
 import { PLAYER_TIMEOUT_MS, positionSync } from "../lib/positionSync";
-import type { SubtitleProvider } from "../lib/player/playSource";
 import { notePlaying } from "../lib/nowPlaying";
 import { accountEpoch } from "../lib/signOut";
 import { useSettings } from "../lib/settings";
-import { reachedWatched } from "../lib/watched";
+import { reachedWatched, STARTED_SECONDS } from "../lib/watched";
 import { entryItem, useLibrary } from "../state/hooks";
 import { useKids } from "../state/kids";
 import { useProfiles } from "../state/profiles";
 import { cancelPlayerClose, playerClosed } from "../state/ratingPrompt";
-import { usePutio } from "../state/session";
+import { useSession } from "../state/session";
 
 const SAVE_EVERY = 10;
 /** How long "Resumed at … · Start over" stays once playback starts. */
@@ -54,14 +58,29 @@ interface NativeAudioTrack { label: string; language: string; enabled: boolean }
 interface NativeAudioTracks extends EventTarget { length: number; [index: number]: NativeAudioTrack }
 const nativeAudio = (el: HTMLVideoElement) => (el as HTMLVideoElement & { audioTracks?: NativeAudioTracks }).audioTracks;
 
-/** The next episode in put.io: the same season's next one, else the next season's first. */
-function nextEpisode(entries: LibraryEntry[], current?: LibraryEntry): LibraryEntry | undefined {
-  const m = current?.match;
-  if (!m || m.kind !== "tv" || m.season === undefined || m.episode === undefined) return undefined;
-  const show = entries.filter((e) => e.match?.tmdbID === m.tmdbID && e.match.season !== undefined && e.match.episode !== undefined);
-  return show.find((e) => e.match!.season === m.season && e.match!.episode === m.episode! + 1)
-    ?? show.filter((e) => e.match!.season === m.season! + 1).sort((a, b) => a.match!.episode! - b.match!.episode!)[0];
+/** Safari's own audio tracks (its HLS, or a file): the preferred language the first time they're known. Returns the
+ * cleanup. */
+function watchNativeAudio(el: HTMLVideoElement, preferred: () => string | null, show: (a: { labels: string[]; index: number }) => void): () => void {
+  const tracks = nativeAudio(el);
+  if (!tracks) return () => {};
+  let pickedAudio = false;
+  const update = () => {
+    const list = Array.from({ length: tracks.length }, (_, i) => tracks[i]);
+    if (!pickedAudio && list.length) {
+      pickedAudio = true;
+      const best = bestAudioIndex(list.map((t) => t.language), preferred());
+      if (best !== undefined) list.forEach((t, i) => { t.enabled = i === best; });
+    }
+    show({ labels: audioLabels(list.map((t) => ({ name: t.label, lang: t.language }))), index: list.findIndex((t) => t.enabled) });
+  };
+  tracks.addEventListener("addtrack", update);
+  tracks.addEventListener("change", update);
+  return () => { tracks.removeEventListener("addtrack", update); tracks.removeEventListener("change", update); };
 }
+
+/** Spec 2.14. */
+const FORMAT_TEXT = "This file's format doesn't play in a browser. Plex and Jellyfin convert videos; plain files play only in formats the browser knows, like MP4.";
+const GONE_TEXT = "This video isn't in your library any more.";
 
 /** One screen per file: playing the next episode starts fresh (subtitles, audio, resume notice). */
 export function Player() {
@@ -86,13 +105,16 @@ export function Player() {
 function PlayerScreen({ id }: { id: number }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const putio = usePutio();
+  // put.io is optional: a media server's video plays without it. Its ids are < 0, put.io's >= 0.
+  const { putio } = useSession();
+  const putioRef = useRef(putio);
+  putioRef.current = putio;
   const settings = useSettings();
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const lib = useLibrary();
   const entry = lib.entries.find((e) => e.id === id);
-  const file = useQuery({ queryKey: ["file", id], queryFn: () => putio.file(id), staleTime: 0 });
+  const file = useQuery({ queryKey: ["file", id], queryFn: () => putio!.file(id), staleTime: 0, enabled: Boolean(putio) && id >= 0 });
   // Keep one version never deletes the file open here.
   useEffect(() => notePlaying(id), [id]);
 
@@ -123,6 +145,41 @@ function PlayerScreen({ id }: { id: number }) {
   const [buffered, setBuffered] = useState(0);
   const [chrome, setChrome] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // What plays this file (lib/player/playSource.ts, lazy): put.io's stream, or its media server's. Built once per file:
+  // put.io's at once, a server's when its entry is known. The main profile's reports go to the server.
+  const [play, setPlay] = useState<PlaySource>();
+  const playRef = useRef(play);
+  playRef.current = play;
+  const isMainRef = useRef(lib.followsSharedWatchState);
+  isMainRef.current = lib.followsSharedWatchState;
+  const playable = id >= 0 ? Boolean(putio) : Boolean(entry);
+  useEffect(() => {
+    if (id >= 0 && !putio) { setError("Not signed in to put.io."); return; }
+    if (!playable) return;
+    let live = true;
+    void (async () => {
+      try {
+        const { playSourceFor } = await import("../lib/player/playSource");
+        let source: MediaSource | undefined;
+        if (entry?.source) {
+          const { sourceForEntryFromApp } = await import("../lib/mediaServers/registry");
+          source = await sourceForEntryFromApp(entry);
+          if (!source) { if (live) setError("This library isn't signed in. Sign in again in Settings → Media Servers."); return; }
+        }
+        if (live) setPlay(playSourceFor(entry, id, { putio, source, isMain: () => isMainRef.current }));
+      } catch {
+        // The chunk didn't load (a stale deploy, offline).
+        if (live) setError("This video can't play right now. Try again.");
+      }
+    })();
+    return () => { live = false; };
+    // Once per file: the entry arriving late (a server's) starts it; a library update mid-play doesn't.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, playable]);
+  // A server's file the library no longer has (removed, or its server is gone): nothing to play.
+  const missing = id < 0 && !entry && !play && !lib.sourcesRefreshing ? GONE_TEXT : null;
+  const shownError = error ?? missing;
   const [menu, setMenu] = useState<Menu | null>(null);
   const menuRef = useRef<Menu | null>(null);
   menuRef.current = menu;
@@ -142,7 +199,7 @@ function PlayerScreen({ id }: { id: number }) {
   const [scrubbing, setScrubbing] = useState(false);
   // What holds the controls up (controlsFade.ts); focusInside and pointerOverControls are kept across renders.
   const holds = useRef<FadeHolds>(noHolds);
-  holds.current = { ...holds.current, menuOpen: menu !== null, goToTimeOpen: goToTime, scrubbing, ended, error: error !== null };
+  holds.current = { ...holds.current, menuOpen: menu !== null, goToTimeOpen: goToTime, scrubbing, ended, error: shownError !== null };
   const chromeRef = useRef(chrome);
   chromeRef.current = chrome;
   const lastPointer = useRef("mouse");
@@ -160,16 +217,22 @@ function PlayerScreen({ id }: { id: number }) {
   // Read through a ref: the details arriving must not restart a read that is already under way.
   const contentTypeRef = useRef(file.data?.content_type);
   contentTypeRef.current = file.data?.content_type;
+  // The play source says how to read the file (put.io's original, a server's file with its sign-in, a folder's File);
+  // none means no chapters. The cache is keyed by the (web) id, so put.io's and the servers' never meet.
   useEffect(() => {
-    if (!fileName) return;
+    if (!fileName || !play) return;
     let live = true;
     const abort = new AbortController();
-    void fileChapters({ id, name: fileName, contentType: contentTypeRef.current }, () => putio.originalURL(id), undefined, undefined, abort.signal)
-      .then((list) => { if (live) setFileMarks(list); })
+    void (async () => {
+      const access = await play.chapters();
+      if (!access || !live) return;
+      const list = await fileChapters({ id, name: fileName, contentType: contentTypeRef.current }, access.originalURL, access.fetch, undefined, abort.signal);
+      if (live) setFileMarks(list);
+    })()
       .catch(() => {})
       .finally(() => { if (live) setChaptersKnown(true); });
     return () => { live = false; abort.abort(); };
-  }, [id, fileName, putio]);
+  }, [id, fileName, play]);
   // No file name to read chapters from (the file can't be found): nothing will be read, so they are known.
   useEffect(() => { if (!fileName && file.isError) setChaptersKnown(true); }, [fileName, file.isError]);
   const marks = useMemo(() => toMarks(fileMarks, duration || entry?.duration), [fileMarks, duration, entry?.duration]);
@@ -191,10 +254,14 @@ function PlayerScreen({ id }: { id: number }) {
   const match = entry?.match;
   const isEpisode = match?.kind === "tv" && match.episode !== undefined;
   const showID = match?.tmdbID;
+  // A Plex or Jellyfin item's markers come from its server (asked once per item: the source shares them).
   useEffect(() => {
-    credits.start({ isEpisode, learned: isEpisode && showID !== undefined ? learnedLength(showID) : undefined });
+    credits.start({ source: play?.markers?.source, itemID: play?.markers?.itemID, isEpisode, learned: isEpisode && showID !== undefined ? learnedLength(showID) : undefined });
     return () => credits.cancel();
-  }, [credits, isEpisode, showID]);
+  }, [credits, isEpisode, showID, play]);
+  // The marker hold, followed: the Next Episode card shows the moment it ends.
+  const subscribeHold = useCallback((listener: () => void) => credits.subscribe(listener), [credits]);
+  const holding = useSyncExternalStore(subscribeHold, credits.holding);
   // The intro: chapters, then TheIntroDB. Started again with the credits (a late entry), its chapters known again after.
   const [intro] = useState(() => new IntroTracker({ lookup: theIntroLookup(), cache: browserIntroCache }));
   const season = match?.season, episodeNumber = match?.episode;
@@ -206,12 +273,12 @@ function PlayerScreen({ id }: { id: number }) {
   const resumeTarget = useRef<number>();
   const landed = useRef(false);
   useEffect(() => {
-    intro.start({ show: isEpisode ? showID : undefined, season, episode: episodeNumber, duration: entryRef.current?.duration });
+    intro.start({ source: play?.markers?.source, itemID: play?.markers?.itemID, show: isEpisode ? showID : undefined, season, episode: episodeNumber, duration: entryRef.current?.duration });
     return () => intro.cancel();
-  }, [intro, isEpisode, showID, season, episodeNumber]);
+  }, [intro, isEpisode, showID, season, episodeNumber, play]);
   useEffect(() => {
     if (chaptersKnown) markChaptersKnown(intro, video.current?.duration ?? NaN, marksRef.current);
-  }, [intro, chaptersKnown, isEpisode, showID, season, episodeNumber]);
+  }, [intro, chaptersKnown, isEpisode, showID, season, episodeNumber, play]);
   useEffect(() => () => window.clearTimeout(introNotice.current), []);
   const start = duration ? credits.resolve(duration, marks) : undefined;
   const watchedPoint = watchedFrom(start);
@@ -220,34 +287,50 @@ function PlayerScreen({ id }: { id: number }) {
   /** Where this play started (resume point), so a resume-and-close teaches nothing. */
   const playStartedAt = useRef(0);
 
-  const next = nextEpisode(lib.entries, entry);
+  const next = nextEpisode(lib.entries, entry, (copies) => lib.bestCopy(copies));
   const item = entry ? entryItem(entry) : undefined;
   const title = entry ? (entry.match?.title ?? entry.name) : file.data?.name ?? "";
   const subtitle = entry?.match?.kind === "tv" ? defaultCaption(entry).replace(`${entry.match.title} · `, "") : entry?.match?.year ? String(entry.match.year) : "";
-  // put.io's tracks (Task 15 takes them, or a media server's, from the play source).
-  const putioSubtitles = useMemo<SubtitleProvider>(() => ({ name: "put.io", list: () => putio.subtitles(id), text: (key) => putio.subtitleVTT(id, key) }), [putio, id]);
-  const subs = useSubtitles({ fileID: id, fileName: entry?.name ?? file.data?.name, entry, provider: putioSubtitles, settings, searching: menu === "subtitles" });
+  // The play source's tracks (put.io's, or a media server's); none are listed or restored before it's known.
+  const subs = useSubtitles({ fileID: id, fileName: entry?.name ?? file.data?.name, entry, provider: play?.subtitles, settings, searching: menu === "subtitles" });
 
-  // Start: put.io's stream from where you left off (or ?from=0 to start over). Where you left off is asked of put.io
-  // first (briefly), in case another device moved on; the newest position wins, else the one known here.
+  // Start: the stream from where you left off (or ?from=0 to start over). Where you left off is asked of the source
+  // first (briefly), in case another device moved on; the newest position wins, else the one known here. put.io's
+  // through positionSync (its own copies of the title too); a Plex or Jellyfin server's own, the main profile only.
   const from = params.get("from");
   const [positionChecked, setPositionChecked] = useState(from !== null);
   useEffect(() => {
-    if (from !== null) return;
+    if (from !== null || !play) return;
     let live = true;
-    void positionSync.fetchAll(putio, [id, ...(entry ? lib.otherCopies(entry).map((e) => e.id) : [])], PLAYER_TIMEOUT_MS).finally(() => { if (live) setPositionChecked(true); });
-    return () => { live = false; };
+    const checked = () => { if (live) setPositionChecked(true); };
+    const controller = new AbortController();
+    if (play.kind === "putio") {
+      const copies = entry ? lib.otherCopies(entry).filter(isPutioEntry).map((e) => e.id) : [];
+      if (putio) void positionSync.fetchAll(putio, [id, ...copies], PLAYER_TIMEOUT_MS).finally(checked);
+      else checked();
+    } else if (!lib.followsSharedWatchState) {
+      checked(); // another profile's positions are only ever here
+    } else {
+      const readAt = Date.now();
+      // The library's writes (a lazy chunk) load while the server answers; nothing is written after a sign-out.
+      const writes = lib.sources().catch(() => undefined);
+      void play.position(controller.signal).then(async (p) => {
+        if (!p) return;
+        const w = await writes;
+        if (live && lib.followsSharedWatchState && epoch.current === accountEpoch()) w?.noteSourceProgress(new Map([[id, p]]), readAt, false);
+      }).finally(checked);
+    }
+    return () => { live = false; controller.abort(); };
     // Once per file, as it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, play]);
   const resume = from === null && entry ? lib.resumeForTitleOf(entry) : undefined;
   const startAt = from !== null ? Number(from)
     : resume ? resume.seconds : lib.position(id)?.seconds ?? (lib.followsSharedWatchState ? file.data?.start_from ?? 0 : 0);
-  const ready = positionChecked && Boolean(entry || file.data);
+  const ready = positionChecked && Boolean(play) && Boolean(entry || file.data);
   useEffect(() => {
     const el = video.current;
-    if (!el || !ready) return;
-    const src = putio.hlsURL(id);
+    if (!el || !ready || !play) return;
     const resumeAt = startAt >= 30 ? startAt : 0;
     setResumedFrom(resumeAt);
     setResumedFromCopy(resumeAt > 0 && resume?.fromCopy !== undefined);
@@ -255,77 +338,142 @@ function PlayerScreen({ id }: { id: number }) {
     lastSaved.current = resumeAt;
     playStartedAt.current = resumeAt;
     resumeTarget.current = resumeAt || undefined;
-    let hls: Hls | undefined;
-    let cleanupNative = () => {};
+    let live = true;
+    const abort = new AbortController();
+    let cleanup = () => {};
     const seekAndPlay = () => {
       if (resumeAt) el.currentTime = resumeAt;
       el.play().catch(() => setChrome(true));
     };
-    if (Hls.isSupported()) {
-      const player = new Hls({ startPosition: resumeAt || -1 });
-      hls = player;
-      hlsRef.current = player;
-      player.subtitleDisplay = false; // Subtitles are drawn by the app.
-      player.on(Hls.Events.ERROR, (_, data) => {
-        if (data.fatal) setError(data.type === Hls.ErrorTypes.NETWORK_ERROR ? "put.io couldn't stream this video right now." : "This video can't play in the browser.");
-      });
-      // Audio: the preferred language from Settings the first time the tracks are known.
-      let pickedAudio = false;
-      player.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_, data) => {
-        const tracks = data.audioTracks;
-        if (!pickedAudio) {
-          pickedAudio = true;
-          const preferred = bestAudioIndex(tracks.map((t) => t.lang), settingsRef.current.audioLanguage);
-          if (preferred !== undefined && preferred !== player.audioTrack) player.audioTrack = preferred;
-        }
-        setAudio({ labels: audioLabels(tracks.map((t) => ({ name: t.name, lang: t.lang, channels: t.channels }))), index: player.audioTrack });
-      });
-      player.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => setAudio((a) => ({ ...a, index: player.audioTrack })));
-      player.loadSource(src);
-      player.attachMedia(el);
-      player.on(Hls.Events.MANIFEST_PARSED, () => el.play().catch(() => setChrome(true)));
-    } else if (el.canPlayType("application/vnd.apple.mpegurl")) {
-      el.src = src; // Safari plays HLS itself.
-      el.addEventListener("loadedmetadata", seekAndPlay, { once: true });
-      const tracks = nativeAudio(el);
-      if (tracks) {
+    const preferredAudio = () => settingsRef.current.audioLanguage;
+    const streamHLS = (stream: Extract<PlayStream, { type: "hls" }>) => {
+      if (Hls.isSupported()) {
+        const headers = Object.keys(stream.headers).length > 0;
+        const player = new Hls({
+          startPosition: resumeAt || -1,
+          // A server's sign-in, on its own requests only (never another host's).
+          ...(headers ? { xhrSetup: (xhr: XMLHttpRequest, url: string) => { for (const [k, v] of Object.entries(headersFor(url, stream))) xhr.setRequestHeader(k, v); } } : {}),
+        });
+        hlsRef.current = player;
+        player.subtitleDisplay = false; // Subtitles are drawn by the app.
+        player.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) setError(data.type === Hls.ErrorTypes.NETWORK_ERROR ? `${play.name} couldn't stream this video right now.` : "This video can't play in the browser.");
+        });
+        // Audio: the preferred language from Settings the first time the tracks are known.
         let pickedAudio = false;
-        const update = () => {
-          const list = Array.from({ length: tracks.length }, (_, i) => tracks[i]);
-          if (!pickedAudio && list.length) {
+        player.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_, data) => {
+          const tracks = data.audioTracks;
+          if (!pickedAudio) {
             pickedAudio = true;
-            const preferred = bestAudioIndex(list.map((t) => t.language), settingsRef.current.audioLanguage);
-            if (preferred !== undefined) list.forEach((t, i) => { t.enabled = i === preferred; });
+            const preferred = bestAudioIndex(tracks.map((t) => t.lang), preferredAudio());
+            if (preferred !== undefined && preferred !== player.audioTrack) player.audioTrack = preferred;
           }
-          setAudio({ labels: audioLabels(list.map((t) => ({ name: t.label, lang: t.language }))), index: list.findIndex((t) => t.enabled) });
-        };
-        tracks.addEventListener("addtrack", update);
-        tracks.addEventListener("change", update);
-        cleanupNative = () => { tracks.removeEventListener("addtrack", update); tracks.removeEventListener("change", update); };
+          setAudio({ labels: audioLabels(tracks.map((t) => ({ name: t.name, lang: t.lang, channels: t.channels }))), index: player.audioTrack });
+        });
+        player.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => setAudio((a) => ({ ...a, index: player.audioTrack })));
+        player.loadSource(stream.url);
+        player.attachMedia(el);
+        player.on(Hls.Events.MANIFEST_PARSED, () => el.play().catch(() => setChrome(true)));
+        cleanup = () => { player.destroy(); hlsRef.current = undefined; };
+      } else if (play.kind === "putio" && el.canPlayType("application/vnd.apple.mpegurl")) {
+        // Safari plays put.io's HLS itself (it can't send a server's sign-in header, so only put.io's).
+        el.src = stream.url;
+        el.addEventListener("loadedmetadata", seekAndPlay, { once: true });
+        const stopAudio = watchNativeAudio(el, preferredAudio, setAudio);
+        cleanup = () => { el.removeEventListener("loadedmetadata", seekAndPlay); stopAudio(); };
+      } else {
+        setError(play.kind === "putio" ? "This browser can't play put.io streams." : `This browser can't play from ${play.kind === "plex" ? "Plex" : "Jellyfin"}.`);
       }
-    } else {
-      setError("This browser can't play put.io streams.");
-    }
-    return () => { hls?.destroy(); hlsRef.current = undefined; cleanupNative(); };
+    };
+    // A WebDAV or folder file as the <video>'s src. Behind a password the media-auth rule is already held (and posted
+    // again every 20 s by the hold); a media error posts it once more and tries once again.
+    const streamFile = (stream: Extract<PlayStream, { type: "file" }>) => {
+      el.src = stream.url;
+      el.addEventListener("loadedmetadata", seekAndPlay, { once: true });
+      let retried = false;
+      const onError = () => {
+        if (!live) return;
+        if (stream.repost && !retried) {
+          retried = true;
+          const at = el.currentTime || resumeAt;
+          el.removeEventListener("loadedmetadata", seekAndPlay);
+          void stream.repost().catch(() => {}).then(() => {
+            if (!live) return;
+            el.addEventListener("loadedmetadata", () => { if (at) el.currentTime = at; el.play().catch(() => setChrome(true)); }, { once: true });
+            el.load();
+          });
+          return;
+        }
+        setError(el.error?.code === MediaError.MEDIA_ERR_NETWORK ? `${play.name} couldn't stream this video right now.` : FORMAT_TEXT);
+      };
+      el.addEventListener("error", onError);
+      const stopAudio = watchNativeAudio(el, preferredAudio, setAudio);
+      cleanup = () => {
+        el.removeEventListener("error", onError);
+        el.removeEventListener("loadedmetadata", seekAndPlay);
+        stopAudio();
+        stream.release?.();
+        el.removeAttribute("src");
+        el.load();
+      };
+    };
+    void (async () => {
+      let stream: PlayStream;
+      try {
+        stream = await play.stream(abort.signal);
+      } catch (e) {
+        // The player closed meanwhile: nothing to show.
+        if (!live || (e instanceof Error && e.name === "AbortError")) return;
+        setError(e instanceof Error && e.name === "PlayError" ? e.message : `${play.name} couldn't stream this video right now.`);
+        return;
+      }
+      if (!live) {
+        if (stream.type === "file") stream.release?.();
+        return;
+      }
+      if (stream.type === "hls") streamHLS(stream); else streamFile(stream);
+    })();
+    return () => { live = false; abort.abort(); cleanup(); };
     // Restart only for another file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, ready]);
+  }, [id, ready, play]);
 
-  // Saving the position to put.io (and how long the video is, for the watched bars).
-  const save = useCallback((force = false, el: HTMLVideoElement | null = video.current) => {
-    if (finished.current || epoch.current !== accountEpoch()) return;
+  /** A Plex, Jellyfin, WebDAV or folder play (not put.io's): what its server hears goes through its reporter. */
+  const sourcePlay = useCallback(() => {
+    const p = playRef.current;
+    return p && p.kind !== "putio" ? p : undefined;
+  }, []);
+
+  // Saving the position (and how long the video is, for the watched bars): to put.io through positionSync, or here
+  // and to the media server (native PlaybackSession). `closing`: the player is closing or the page going away, so the
+  // server hears "stopped". Stable for the file (put.io through a ref): its cleanup below runs only at the close.
+  const save = useCallback((force = false, el: HTMLVideoElement | null = video.current, closing = false) => {
+    if (epoch.current !== accountEpoch()) return;
+    const source = sourcePlay();
+    // Marked watched on the way to the next episode: the server keeps it watched.
+    if (finished.current) { if (closing) source?.reporter.closed(0); return; }
     const now = playedNow(el, lastSeen.current);
     const length = now.duration;
-    if (!length) return;
     const position = Math.floor(now.position);
+    if (!length) { if (closing) source?.reporter.closed(position); return; }
     if (!force && Math.abs(position - lastSaved.current) < SAVE_EVERY) return;
     lastSaved.current = position;
     // The play goes into the person's watch log (other devices see it), then the position is kept and sent.
     const watchedNow = reachedWatched(position, length, watchedPointRef.current);
     if (watchedNow) sawWatched.current = true;
     lib.notePlay(id, position, length, watchedNow);
-    void positionSync.save(putio, id, position, length, watchedPointRef.current);
-  }, [id, putio, lib]);
+    if (!source) {
+      const client = putioRef.current;
+      if (client && id >= 0) void positionSync.save(client, id, position, length, watchedPointRef.current);
+      return;
+    }
+    // Opening a watched video for a few seconds doesn't un-mark it, here or on the server.
+    const peek = !watchedNow && position < STARTED_SECONDS && lib.isWatched(id);
+    if (!peek) {
+      if (watchedNow) lib.noteWatched(id, length); else lib.noteProgress(id, position, length);
+    }
+    reportSave(source.reporter, { position, watched: watchedNow, paused: Boolean(el?.paused), closing, peek });
+  }, [id, lib, sourcePlay]);
 
   // Watched: the end was reached, or the next episode was played (by the button or the countdown).
   const finish = useCallback((el: HTMLVideoElement | null = video.current) => {
@@ -334,8 +482,17 @@ function PlayerScreen({ id }: { id: number }) {
     if (el) lastSaved.current = Math.floor(el.currentTime);
     sawWatched.current = true;
     lib.notePlay(id, 0, length, true);
-    void positionSync.finish(putio, id, length);
-  }, [id, putio, lib]);
+    const source = sourcePlay();
+    if (source) {
+      lib.noteWatched(id, length);
+      source.reporter.watched();
+    } else if (putioRef.current && id >= 0) {
+      void positionSync.finish(putioRef.current, id, length);
+    }
+  }, [id, lib, sourcePlay]);
+
+  /** The video has played (its first "playing"), so a pause and a play again are a resume. */
+  const startedPlaying = useRef(false);
 
   // What this play teaches about where the show's credits start (once per play: Next Episode, or the close).
   const learn = useCallback((el: HTMLVideoElement | null, pressedNext: boolean) => {
@@ -349,9 +506,10 @@ function PlayerScreen({ id }: { id: number }) {
   useEffect(() => {
     // Held here: React has let go of the ref by the time this cleanup runs.
     const el = video.current;
-    const onHide = () => save(true, el);
+    // The page going away and the close: saved, and a media server hears "stopped" (sent with keepalive).
+    const onHide = () => save(true, el, true);
     window.addEventListener("pagehide", onHide);
-    return () => { window.removeEventListener("pagehide", onHide); save(true, el); learn(el, false); };
+    return () => { window.removeEventListener("pagehide", onHide); save(true, el, true); learn(el, false); };
   }, [save, learn]);
 
   // The close: whether this play reached watched decides what "How was it?" asks (after the save above, so it runs
@@ -442,8 +600,8 @@ function PlayerScreen({ id }: { id: number }) {
   }, []);
   useEffect(() => () => window.clearTimeout(hideTimer.current), []);
   // When a hold ends the 3 s count starts again; while one is on, the controls show.
-  useEffect(() => { if (mayFade(holds.current)) poke(); }, [menu, goToTime, scrubbing, ended, error, poke]);
-  useEffect(() => { if (!mayFade(holds.current)) setChrome(true); }, [menu, goToTime, scrubbing, ended, error]);
+  useEffect(() => { if (mayFade(holds.current)) poke(); }, [menu, goToTime, scrubbing, ended, shownError, poke]);
+  useEffect(() => { if (!mayFade(holds.current)) setChrome(true); }, [menu, goToTime, scrubbing, ended, shownError]);
   // Faded controls can't be focused.
   useLayoutEffect(() => {
     for (const bar of [topBar.current, bottomBar.current, centerBar.current]) bar?.toggleAttribute("inert", !chrome);
@@ -530,7 +688,7 @@ function PlayerScreen({ id }: { id: number }) {
     else void stage.current?.requestFullscreen();
   }, []);
   const close = useCallback(() => {
-    save(true);
+    save(true, video.current, true);
     if (window.history.length > 1) navigate(-1); else navigate(item ? titlePath(item) : "/");
   }, [navigate, item, save]);
   const playNext = useCallback(() => {
@@ -572,7 +730,7 @@ function PlayerScreen({ id }: { id: number }) {
 
   // Next Episode: shows when the credits start, counts down and plays (Settings → auto-play), hides on a seek back.
   const remaining = duration ? duration - time : 0;
-  const cardState = next ? nextUpCardState(time, duration, ended, creditsDismissed, start?.seconds, credits.isHolding) : "hidden";
+  const cardState = next ? nextUpCardState(time, duration, ended, creditsDismissed, start?.seconds, holding) : "hidden";
   useEffect(() => {
     if (creditsDismissed && start && time < start.seconds) setCreditsDismissed(false);
   }, [creditsDismissed, start, time]);
@@ -598,7 +756,12 @@ function PlayerScreen({ id }: { id: number }) {
         ref={video}
         className="player-video"
         playsInline
-        onPlay={() => { setPlaying(true); setEnded(false); poke(); }}
+        onPlay={(e) => {
+          setPlaying(true); setEnded(false); poke();
+          // Playing again after a pause: a media server hears it isn't paused any more (native's resumed).
+          if (startedPlaying.current && sourcePlay() && e.currentTarget.currentTime > 0) save(true, e.currentTarget);
+        }}
+        onPlaying={(e) => { startedPlaying.current = true; sourcePlay()?.reporter.playing(e.currentTarget.currentTime); }}
         onPause={() => { setPlaying(false); poke(); save(true); }}
         onTimeUpdate={(e) => { noteSeen(e.currentTarget); setTime(e.currentTarget.currentTime); save(); tickIntro(e.currentTarget); }}
         onDurationChange={(e) => { noteSeen(e.currentTarget); setDuration(e.currentTarget.duration); }}
@@ -610,7 +773,7 @@ function PlayerScreen({ id }: { id: number }) {
         {subs.trackURL && <track key={subs.trackURL} ref={trackRef} kind="subtitles" src={subs.trackURL} label="Subtitles" />}
       </video>
 
-      {!error && <SubtitleOverlay track={textTrack} style={settings.subtitleStyle} frame={frame} lift={lift} />}
+      {!shownError && <SubtitleOverlay track={textTrack} style={settings.subtitleStyle} frame={frame} lift={lift} />}
 
       <div className="player-top" ref={topBar} {...holdPointer}>
         <div className="player-title">
@@ -651,9 +814,9 @@ function PlayerScreen({ id }: { id: number }) {
         </div>
       </div>
 
-      {error ? (
+      {shownError ? (
         <div className="player-center player-error" ref={centerBar} {...holdPointer}>
-          <p>{error}</p>
+          <p>{shownError}</p>
           <button type="button" className="pill" onClick={close}>Close</button>
         </div>
       ) : (
@@ -678,7 +841,7 @@ function PlayerScreen({ id }: { id: number }) {
           onPlay={playNext} onWatchCredits={() => { setCreditsDismissed(true); credits.watchCreditsChosen(); }} />
       )}
 
-      {introUI && !error && <SkipIntro state={introUI} bottom={chrome ? lift + 16 : 24} onSkip={skipIntro} />}
+      {introUI && !shownError && <SkipIntro state={introUI} bottom={chrome ? lift + 16 : 24} onSkip={skipIntro} />}
 
       <div className="player-bottom" ref={bottomBar} {...holdPointer}>
         <div className="scrubber">
