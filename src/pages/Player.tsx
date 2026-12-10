@@ -156,16 +156,19 @@ function PlayerScreen({ id }: { id: number }) {
   const [fileMarks, setFileMarks] = useState<FileChapter[]>([]);
   const [chaptersKnown, setChaptersKnown] = useState(false); // TheIntroDB is asked once this is true.
   const fileName = entry?.name ?? file.data?.name;
+  // Read through a ref: the details arriving must not restart a read that is already under way.
+  const contentTypeRef = useRef(file.data?.content_type);
+  contentTypeRef.current = file.data?.content_type;
   useEffect(() => {
     if (!fileName) return;
     let live = true;
     const abort = new AbortController();
-    void fileChapters({ id, name: fileName, contentType: file.data?.content_type }, () => putio.originalURL(id), undefined, undefined, abort.signal)
+    void fileChapters({ id, name: fileName, contentType: contentTypeRef.current }, () => putio.originalURL(id), undefined, undefined, abort.signal)
       .then((list) => { if (live) setFileMarks(list); })
       .catch(() => {})
       .finally(() => { if (live) setChaptersKnown(true); });
     return () => { live = false; abort.abort(); };
-  }, [id, fileName, file.data?.content_type, putio]);
+  }, [id, fileName, putio]);
   // No file name to read chapters from (the file can't be found): nothing will be read, so they are known.
   useEffect(() => { if (!fileName && file.isError) setChaptersKnown(true); }, [fileName, file.isError]);
   const marks = useMemo(() => toMarks(fileMarks, duration || entry?.duration), [fileMarks, duration, entry?.duration]);

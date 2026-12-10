@@ -5,9 +5,8 @@
  * already that account's own. Before that, the profile in use gets its last save (`leaveAccount`). The profile copies
  * go too, only the deleted-here memory stays. */
 import { clearLastSourceErrors } from "../api/sources";
+import { keys, writeString } from "./storage";
 import { clearChapters } from "./player/chapters/cache";
-import { clearCreditsSamples } from "./player/creditsMemory";
-import { clearIntroTimes } from "./player/introCache";
 import { clearPerson } from "./personClear";
 import { readApplied, writeApplied } from "./profiles/appliedRecord";
 import { forgetProfileCopies } from "./profiles/forgetCopies";
@@ -52,8 +51,9 @@ export function forgetAccount(): void {
   clearPerson();
   clearRatingAsks();
   clearChapters();
-  clearIntroTimes(); // their keys are the episodes and shows played: a viewing history on a shared browser
-  clearCreditsSamples();
+  // Written here, not through the player modules (they'd join the first load): the keys are the episodes and shows played: a viewing history on a shared browser.
+  writeString(keys.introTimes, null);
+  writeString(keys.creditsSamples, null);
   // Nothing of a profile is held any more (also when the profile code never loaded): the record, and the family's
   // profile copies kept in this browser (the controller's leave already did this when it ran).
   writeApplied(undefined);
