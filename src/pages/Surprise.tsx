@@ -8,7 +8,7 @@ import { CheckIcon, DiceIcon, EyeIcon, HistoryIcon, InfoIcon, PlayIcon, PlusIcon
 import { TopBar } from "../components/TopBar";
 import { runtime } from "../lib/format";
 import { choose, initialSurprise, itemKey, moodByID, moods, afterRefilter, blastNote, roll, rollBlast, seenItKey, surpriseText, type SurpriseMode, type SurpriseState } from "../lib/surprise";
-import { library } from "../lib/library";
+import { isPutioEntry, library } from "../lib/library";
 import { BLAST_WAIT_MS, FIRST_ROLL_WAIT_MS, readWatched, useWatched } from "../lib/watchHistory/useWatched";
 import { problemText, watchHistory } from "../lib/watchHistory/store";
 import { certifications } from "../lib/kids/certifications";
@@ -248,7 +248,7 @@ function Pick({ item, moodLabel, onSeen, blast, label, watch, note }: { item: Ca
           <span>{item.kind === "tv" ? "Series" : "Film"}</span>
           {length && <span>{length}</span>}
           {item.kind === "tv" && seasons ? <span>{seasons} season{seasons === 1 ? "" : "s"}</span> : null}
-          {files.length > 0 && <span className="in-putio"><CheckIcon size={15} />In put.io</span>}
+          {files.some(isPutioEntry) && <span className="in-putio"><CheckIcon size={15} />In put.io</span>}
           {item.rating ? <><span className="badge-tmdb">TMDB</span><span className="strong">{Math.round(item.rating * 10)}%</span></> : null}
         </div>
         {note && <div className="surprise-note"><HistoryIcon size={15} />{note}</div>}

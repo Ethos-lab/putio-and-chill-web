@@ -68,9 +68,9 @@ export function Search() {
         </form>
 
         <div className="chips">
-          {/* No release search in a Kids profile. */}
-          {q && !kids.active && (
-            <button type="button" className="pill" disabled={!get.canGet} title={get.cantGet}
+          {/* No release search while the Get gate is closed (a Kids profile, no put.io, no sources on). */}
+          {q && get.canGet && (
+            <button type="button" className="pill"
               onClick={() => { remember(); setVersions({ item: { tmdbID: 0, kind: "movie", title: q }, text: q }); }}>
               Search releases for “{q}”
             </button>
@@ -93,7 +93,7 @@ export function Search() {
                 <div className="muted small">{top.kind === "tv" ? "Series" : "Movie"}{top.year ? ` · ${top.year}` : ""}{inPutio(top) ? " · In put.io" : ""}</div>
                 {top.overview && <p className="clamp-3">{top.overview}</p>}
               </div>
-              <span className="pill pill-primary pill-small"><PlayIcon size={12} />{inPutio(top) || kids.active ? "Open" : "Get & Watch"}</span>
+              <span className="pill pill-primary pill-small"><PlayIcon size={12} />{inPutio(top) || !get.canGet ? "Open" : "Get & Watch"}</span>
             </Link>
           </section>
         )}

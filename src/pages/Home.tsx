@@ -11,7 +11,7 @@ import { CheckIcon, DiceIcon, HistoryIcon } from "../components/Icons";
 import { Shelf } from "../components/Shelf";
 import { useSettings } from "../lib/settings";
 import { matchRef, type TitleRef } from "../lib/kids/kidsAccess";
-import type { LibraryEntry } from "../lib/library";
+import { isPutioEntry, type LibraryEntry } from "../lib/library";
 import { useContinueWatching } from "../state/continueWatching";
 import { useLibrary, useMyList, usePositionChecks } from "../state/hooks";
 import { useKids } from "../state/kids";
@@ -19,7 +19,7 @@ import "../styles/lists.css";
 
 export function useInPutio() {
   const lib = useLibrary();
-  const set = new Set(lib.entries.flatMap((e) => (e.match ? [`${e.match.kind}-${e.match.tmdbID}`] : [])));
+  const set = new Set(lib.entries.filter(isPutioEntry).flatMap((e) => (e.match ? [`${e.match.kind}-${e.match.tmdbID}`] : [])));
   return (item: Pick<CatalogItem, "kind" | "tmdbID">) => set.has(`${item.kind}-${item.tmdbID}`);
 }
 
@@ -180,7 +180,7 @@ export function Home() {
         )}
         <CatalogShelf title="My List" items={myList.items} seeAll="/list/mylist/all" />
         {recent.length > 0 && (
-          <Shelf title="Recently Added to put.io" seeAll="/library">
+          <Shelf title="New in Your Library" seeAll="/library">
             {recent.map((e) => <EntryCard key={e.id} entry={e} />)}
           </Shelf>
         )}

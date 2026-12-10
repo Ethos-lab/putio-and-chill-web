@@ -2,6 +2,7 @@
  * The open page is in the address (?page=…), so Back returns to the hub. */
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useGetAndWatch } from "../components/GetAndWatch";
 import { Dialog } from "../components/files/Dialog";
 import { PinPad } from "../components/profiles/PinPad";
 import { Group, NavRow, glyphs } from "../components/settings/Controls";
@@ -59,6 +60,9 @@ function Hub() {
   const s = useSettings();
   const sources = useSearchSources();
   const profiles = useProfiles().snapshot.all;
+  const { putio } = useSession();
+  // Smart Get is only there while Get can work; Search Sources and put.io Folders only with put.io.
+  const canGet = useGetAndWatch().canGet;
   const smartGet = s.oneTapGet ? [qualityName(s.smartGet.resolution), s.smartGet.maxSizeGB ? `≤ ${s.smartGet.maxSizeGB} GB` : ""].filter(Boolean).join(" · ") : "Off";
   // IMDb is the profile's own (its row is beside Playback): Connected Services counts the shared ones.
   const connected = (s.openSubtitlesKey ? 1 : 0) + (s.mdblistKey ? 1 : 0);
@@ -76,13 +80,15 @@ function Hub() {
           <NavRow page="profiles" icon={glyphs.people} color="#ec4899" label="Profiles" value={profilesValue(profiles.length)} />
         </Group>
       )}
-      <Group>
-        <NavRow page="smart-get" icon={glyphs.bolt} color="#eab308" label="Smart Get" value={smartGet} />
-        <NavRow page="sources" icon={glyphs.antenna} color="#a855f7" label="Search Sources" value={sourcesValue(sources, (id) => isSourceOn(s, id))} />
-      </Group>
+      {putio && (
+        <Group>
+          {canGet && <NavRow page="smart-get" icon={glyphs.bolt} color="#eab308" label="Smart Get" value={smartGet} />}
+          <NavRow page="sources" icon={glyphs.antenna} color="#a855f7" label="Search Sources" value={sourcesValue(sources, (id) => isSourceOn(s, id))} />
+        </Group>
+      )}
       <Group>
         <NavRow page="library" icon={glyphs.stack} color="#14b8a6" label="Library" value={s.libraryAutoUpdate ? "Updates automatically" : "Manual"} />
-        <NavRow page="folders" icon={glyphs.folder} color="#06b6d4" label="put.io Folders" value={s.moviesFolder || s.tvFolder ? "Custom" : "Default"} />
+        {putio && <NavRow page="folders" icon={glyphs.folder} color="#06b6d4" label="put.io Folders" value={s.moviesFolder || s.tvFolder ? "Custom" : "Default"} />}
       </Group>
       <Group>
         <NavRow page="services" icon={glyphs.link} color="#22c55e" label="Connected Services" value={`${connected} connected`} />

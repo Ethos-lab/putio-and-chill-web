@@ -12,7 +12,7 @@ import { TopBar } from "../components/TopBar";
 import { left as leftLabel, runtime } from "../lib/format";
 import { badReleases } from "../lib/badReleases";
 import { isFakeTransfer } from "../lib/fakeDownloads";
-import type { LibraryEntry } from "../lib/library";
+import { isPutioEntry, type LibraryEntry } from "../lib/library";
 import { useIMDbRating } from "../lib/imdbRatings";
 import { ratingLine } from "../lib/ratingLine";
 import { titleLine } from "../lib/player/ratingAsk";
@@ -57,6 +57,7 @@ function TitleView({ detail }: { detail: TitleDetail }) {
   const [versions, setVersions] = useState<GetTarget | null>(null);
   const [trailer, setTrailer] = useState(false);
   const files = lib.matching(item.tmdbID).filter((e) => e.match?.kind === item.kind);
+  const canGet = get.canGet;
   const profileID = useProfiles().active?.id ?? "";
   const movieKey = titleKey({ tmdbID: item.tmdbID, kind: "movie" });
   // Continue Watching's card for this title: an episode to resume, or (a finished one's) next episode.
@@ -87,7 +88,7 @@ function TitleView({ detail }: { detail: TitleDetail }) {
             {item.year && <span>{item.year}</span>}
             {runtime(detail.runtimeMinutes) && <span>{runtime(detail.runtimeMinutes)}</span>}
             {item.kind === "tv" && detail.numberOfSeasons ? <span>{detail.numberOfSeasons} season{detail.numberOfSeasons === 1 ? "" : "s"}</span> : null}
-            {files.length > 0 && <span className="in-putio"><CheckIcon size={15} />In put.io</span>}
+            {files.some(isPutioEntry) && <span className="in-putio"><CheckIcon size={15} />In put.io</span>}
             {item.rating ? <><span className="badge-tmdb">TMDB</span><span className="strong">{Math.round(item.rating * 10)}%</span></> : null}
             {detail.imdbID && !kids && <a className="badge-imdb" href={`https://www.imdb.com/title/${detail.imdbID}/`} target="_blank" rel="noreferrer">IMDb</a>}
             <YourRating titleKey={item.kind === "movie" ? movieKey : undefined} item={item} watched={files.some((f) => lib.isWatched(f.id)) || lib.hasWatchedMark({ tmdbID: item.tmdbID, kind: "movie" })}
@@ -100,12 +101,12 @@ function TitleView({ detail }: { detail: TitleDetail }) {
               <Link to={upNext?.entry ? `${playPath(playable.id)}?from=0` : playPath(playable.id)} className="pill pill-primary">
                 <PlayIcon size={16} />{playLabel}
               </Link>
-            ) : item.kind === "movie" && !kids ? (
+            ) : item.kind === "movie" && canGet ? (
               <button type="button" className="pill pill-primary" disabled={get.busy} onClick={() => get.getBest(target)}>
                 <PlayIcon size={16} />{get.busy ? "Getting…" : "Get & Watch"}
               </button>
             ) : null}
-            {item.kind === "movie" && !kids && <button type="button" className="pill" onClick={() => setVersions(target)}><LayersIcon />Versions</button>}
+            {item.kind === "movie" && canGet && <button type="button" className="pill" onClick={() => setVersions(target)}><LayersIcon />Versions</button>}
             <button type="button" className="pill" aria-pressed={myList.has(item)} onClick={() => myList.toggle(item)}>
               {myList.has(item) ? <CheckIcon /> : <PlusIcon />}My List
             </button>
@@ -151,7 +152,6 @@ const initials = (name: string) => name.split(" ").map((w) => w[0]).join("").sli
 function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?: { season: number }; onVersions: (t: GetTarget) => void }) {
   const lib = useLibrary();
   const get = useGetAndWatch();
-  const kids = useKids().active;
   const { item } = detail;
   // Open on the episode asked for (an Up Next card that isn't in put.io), else the season being watched (Up Next's,
   // or the latest started episode's), else the first.
@@ -203,7 +203,7 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
     const t = transferFor(pending, live, item.tmdbID, season, episode);
     const p = t && pending.find((x) => x.transferID === t.id);
     return episodeMark(t, {
-      inPutio: files.length > 0, stalled: t ? stalled.has(t.id) : false,
+      inPutio: files.some(isPutioEntry), stalled: t ? stalled.has(t.id) : false,
       fake: t ? isFakeTransfer(t, p, bad) : false, packMissing: t ? packs[t.id]?.kind === "missing" : false,
     });
   };
@@ -218,7 +218,7 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
           </select>
           {selectedMark && <DownloadMark state={selectedMark.state} label={selectedMark.state.kind === "downloading" && !selectedMark.text ? "Episodes downloading" : undefined} />}
         </h2>
-        {!haveAll && !kids && (
+        {!haveAll && get.canGet && (
           <div className="actions">
             <button type="button" className="pill" disabled={get.busy} onClick={() => get.getBest(target)}><CloudDown />{get.busy ? "Getting…" : "Get season"}</button>
             <button type="button" className="pill" onClick={() => onVersions(target)}><LayersIcon />Versions</button>
@@ -296,7 +296,7 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
       <div className="episode-actions">
         {watched ? (
           <Link to={playPath(watched.id)} className="round-button round-primary" aria-label={`Play episode ${episode.number}`}><PlayIcon /></Link>
-        ) : !upcoming && !kids ? (
+        ) : !upcoming && get.canGet ? (
           <button type="button" className="round-button" disabled={get.busy} aria-label={`Get episode ${episode.number}`} onClick={() => get.getBest(target)}><CloudDown size={20} /></button>
         ) : null}
         {/* A Kids profile: Start Over only (no Choose a Version, no links out). */}
@@ -309,7 +309,7 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
                 setMenu(false);
                 openRatingEditor({ key, titleLine: titleLine(detail.item.title, season, episode.number, episode.name), profileID, tmdbID: detail.item.tmdbID, kind: "tv", season, episode: episode.number });
               }}><StarIcon size={14} />{yours !== undefined ? "Change Rating…" : "Rate…"}</button>}
-              {!kids && <button type="button" role="menuitem" onClick={() => { setMenu(false); onVersions(target); }}><LayersIcon size={14} />Choose a Version…</button>}
+              {get.canGet && <button type="button" role="menuitem" onClick={() => { setMenu(false); onVersions(target); }}><LayersIcon size={14} />Choose a Version…</button>}
               {!kids && <a role="menuitem" href={`https://www.themoviedb.org/tv/${detail.item.tmdbID}/season/${season}/episode/${episode.number}`} target="_blank" rel="noreferrer"><InfoIcon size={14} />Episode on TMDB</a>}
             </div>
           )}

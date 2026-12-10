@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { image, type CatalogItem } from "../api/tmdb";
 import { left as leftLabel } from "../lib/format";
+import { isPutioEntry } from "../lib/library";
 import { useLibrary, useMyList } from "../state/hooks";
 import { useKids } from "../state/kids";
 import { playPath, titlePath } from "./Cards";
@@ -48,7 +49,7 @@ export function Hero({ items, label }: { items: CatalogItem[]; label: string }) 
 
 function HeroMeta({ item }: { item: CatalogItem }) {
   const lib = useLibrary();
-  const inPutio = lib.matching(item.tmdbID).some((e) => e.match?.kind === item.kind);
+  const inPutio = lib.matching(item.tmdbID).some((e) => e.match?.kind === item.kind && isPutioEntry(e));
   return (
     <div className="meta-row">
       {item.year && <span>{item.year}</span>}
@@ -62,7 +63,6 @@ function HeroActions({ item }: { item: CatalogItem }) {
   const lib = useLibrary();
   const myList = useMyList();
   const get = useGetAndWatch();
-  const kids = useKids().active;
   const files = lib.matching(item.tmdbID).filter((e) => e.match?.kind === item.kind);
   const started = lib.continueWatching().find((e) => e.match?.tmdbID === item.tmdbID && e.match.kind === item.kind);
   const earliest = [...files].sort((a, b) => ((a.match?.season ?? 0) - (b.match?.season ?? 0)) || ((a.match?.episode ?? 0) - (b.match?.episode ?? 0)))[0];
@@ -78,7 +78,7 @@ function HeroActions({ item }: { item: CatalogItem }) {
         <Link to={playPath(playable.id)} className="pill pill-primary">
           <PlayIcon size={16} />{started ? `Resume ${code}${remaining !== undefined ? leftLabel(remaining) : ""}`.replace(/ · $/, "") : "Play"}
         </Link>
-      ) : item.kind === "movie" && !kids ? (
+      ) : item.kind === "movie" && get.canGet ? (
         <button type="button" className="pill pill-primary" disabled={get.busy} onClick={() => get.getBest({ item })}>
           <PlayIcon size={16} />{get.busy ? "Getting…" : "Get & Watch"}
         </button>

@@ -9,6 +9,7 @@ import { proxyFetcher, type RecipeFetcher } from "../api/sources/recipes/fetcher
 import type { Release, ReleaseQuery } from "../api/sources/types";
 import type { PutioTransfer } from "../api/putio";
 import { hasTMDB, tmdb } from "../api/tmdb";
+import { getGateOpen } from "../lib/getGate";
 import { bytes } from "../lib/format";
 import { resolutionLabel } from "../lib/releaseName";
 import { noProvidersMessage, noQueryMessage, noVersionsMessage, releaseQuery, type GetTarget } from "../lib/releaseQuery";
@@ -77,9 +78,7 @@ export function useGetAndWatch() {
   const kids = useKids().active;
   // Every search source request goes through the app's proxy with the put.io token and the file's version.
   const fetcher = useMemo(() => proxyFetcher(() => putioToken, sourcesVersionHeader), [putioToken]);
-  const canGet = !kids && Boolean(putio) && enabledProviders(settings, status, fetcher).length > 0;
-  /** Why Get can't search, for a disabled button's tooltip. */
-  const cantGet = !putio ? "Sign in to put.io first." : canGet ? undefined : noProvidersMessage(status);
+  const canGet = getGateOpen({ putio: Boolean(putio), kids, providers: enabledProviders(settings, status, fetcher).length });
 
   async function search(target: GetTarget, options: { onUpdate?: (s: ReleaseSnapshot) => void; signal?: AbortSignal } = {}): Promise<SearchResult> {
     const current = sourcesStatus();
@@ -192,7 +191,7 @@ export function useGetAndWatch() {
     else if (release) await send(target, release).catch(() => {});
   }
 
-  return { busy, getBest, releases, search, send, canGet, cantGet, deps };
+  return { busy, getBest, releases, search, send, canGet, deps };
 }
 
 /** Versions opened by Get & Watch (one-tap Get off). The pages own their own Versions state, so this one gets a

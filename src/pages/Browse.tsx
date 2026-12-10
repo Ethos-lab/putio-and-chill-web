@@ -27,7 +27,7 @@ export function Browse({ kind }: { kind: MediaKind }) {
       <Hero items={heroItems} label={kind === "tv" && heroItems === featured.data?.items ? "NEW SERIES" : "POPULAR"} />
       <div className="page-body page-body-under-hero">
         {recent.length > 0 && (
-          <Shelf title="Recently Added to put.io" seeAll="/library">
+          <Shelf title="New in Your Library" seeAll="/library">
             {recent.map((e) => <EntryCard key={e.id} entry={e} />)}
           </Shelf>
         )}

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { tmdb, type CatalogItem, type MediaKind } from "../api/tmdb";
-import { library, type LibraryEntry } from "../lib/library";
+import { isPutioEntry, library, type LibraryEntry } from "../lib/library";
 import { libraryScope } from "../lib/libraryScope";
 import { myListItems, subscribeMyList, toggleMyList } from "../lib/myList";
 import { playingFileID } from "../lib/nowPlaying";
@@ -113,7 +113,7 @@ export function replaceVersions(putio: NonNullable<ReturnType<typeof useSession>
     putio, account, toast, stillCurrent,
     tracked: () => pendingTransfers().map((pending) => ({ pending, transfer: live.find((t) => t.id === pending.transferID) })),
     keepOneVersion: () => loadSettings().keepOneVersion,
-    entries: () => library.entries,
+    entries: () => library.entries.filter(isPutioEntry),
     isRefreshing: () => library.isRefreshing,
     places: () => placesFrom(library.folderTree, loadSettings()),
     playingFileID,
