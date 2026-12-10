@@ -73,6 +73,8 @@ export const keys = {
   chapters: "pc.chapters.v1",
   /** Per show, how long before the end the credits started (lib/player/creditsMemory.ts). */
   creditsSamples: "pc.creditsSamples.v1",
+  /** TheIntroDB answers per episode (lib/player/introCache.ts). */
+  introTimes: "pc.introTimes.v1",
   durations: "pc.durations.v1",
   positions: "pc.positions.v1",
   /** When each file was watched (lib/watched.ts). */
