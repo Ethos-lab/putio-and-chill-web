@@ -41,6 +41,18 @@ describe("Add Folder", () => {
     expect(store.value.folders).toHaveLength(1);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
+  it("when the code that saves it can't load, the stored handle is taken away again and it says so", async () => {
+    const handles = memory();
+    const refresh = vi.fn();
+    const out = await addFolder({
+      store, handles, picker: async () => fakeFolder("Home Videos", FOLDER_FILES).root, refresh,
+      loadWrites: () => Promise.reject(new Error("chunk")),
+    });
+    expect(out).toEqual({ message: "Can't add this folder" });
+    expect(handles.map.size).toBe(0);
+    expect(store.value.folders).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
   it("closing the picker says nothing", async () => {
     const out = await addFolder({ store, handles: memory(), picker: async () => { throw new DOMException("closed", "AbortError"); }, refresh: vi.fn() });
     expect(out).toBeUndefined();

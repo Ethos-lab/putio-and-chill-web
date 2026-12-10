@@ -803,7 +803,7 @@ the same `fetch` hook as the fake put.io, so nothing reaches a network.
   - "Start watching" · "Just browse for now" · "Back"
 - **Media Servers:**
   - "Media Servers" · "{n} library" / "{n} libraries"
-  - "Signed in as {name}" · "Not signed in" · "Sign In" · "Sign Out"
+  - "Signed in as {name}" (native's "Signed in" while the put.io account loads) · "Not signed in" · "Sign In" · "Sign Out"
   - "{n} video" / "{n} videos" · "Can't reach this server" · "Not signed in. Sign in again." · "Not signed in. Tap to
     sign in."
   - "Local" · "Remote" · "Relay" · "Not connected yet" · "Show in Library" · "Remove Account" · "Allow access" ·
@@ -811,6 +811,9 @@ the same `fetch` hook as the fake put.io, so nothing reaches a network.
   - "Add Jellyfin Server" · "Add Plex Account" · "Add WebDAV Server" · "Add Folder"
   - The footers in 2.11, and "Folders need Chrome or Edge on a computer. Other browsers can't keep access to a
     folder."
+  - A WebDAV row whose last read was refused (native): "Wrong username or password. Tap to change it."
+  - A removal, or a Plex server hidden, that couldn't be made (nothing changed; no native equivalent, as native's
+    removal can't fail this way): "Couldn't change your media servers. Try again."
 - **Jellyfin:**
   - "Server address" · "Continue" · "Use Quick Connect" · "Sign in with password" · "Username" · "Password" ·
     "Sign In" · "Waiting for approval"
@@ -825,13 +828,20 @@ the same `fetch` hook as the fake put.io, so nothing reaches a network.
 - **Plex:**
   - "Asking Plex for a code" · "Go to plex.tv/link and enter this code." · "Open plex.tv/link" · "Waiting for you to
     enter it"
-  - "The code expired. Try again." · "Couldn't sign in to Plex. Try again."
+  - "The code expired. Try again." · "Couldn't sign in to Plex. Try again." · "Try Again" (native's button after a
+    failure)
 - **WebDAV:**
   - "Server address" · "Name (optional)" · "Username (optional)" · "Password" · "Save" · "Cancel"
+  - The title "Add WebDAV Server", or "Edit WebDAV Server" for a listed server (native)
   - "The address of the WebDAV share. Outside your home network it needs https://."
   - "Enter the server's address, like 192.168.1.20:5005 or https://dav.example.com."
   - "Wrong username or password."
   - "Couldn't read this server from the browser. It may be off, on another network, or not allow this site (CORS)."
+  - Native's WebDAVSetup messages: "Use https:// for servers outside your home network." · "This server needs a
+    username and password." (401/403 without a username) · "Nothing is at that address. Check the path." (404) ·
+    "That address answered, but it isn't a WebDAV server." (an unreadable answer) · "Couldn't reach a WebDAV server at
+    that address." (any other failure, and when the form's code can't load) · "Enter the password to sign in again."
+    (editing a server whose password is gone, with the field empty)
 - **Folders:** "This folder is already in your library." · "A folder inside this one is already in your library.
   Remove it first, then add this one."
 - **Reach:**

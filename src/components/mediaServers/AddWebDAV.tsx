@@ -40,7 +40,8 @@ export function AddWebDAV({ onClose, onAdded, edit }: { onClose: () => void; onA
       onAdded?.(out.key);
       onClose();
     } catch {
-      // The form's code didn't load (offline, or a new version): nothing was saved.
+      // The form's code didn't load (offline, or a newer version was deployed): nothing was saved.
+      if (!a.signal.aborted) setError(T.webdavUnreachable);
     } finally {
       if (!a.signal.aborted) setSaving(false);
     }
@@ -48,7 +49,8 @@ export function AddWebDAV({ onClose, onAdded, edit }: { onClose: () => void; onA
   const close = () => { abort.current?.abort(); setPassword(""); onClose(); };
 
   return (
-    <Dialog title={edit ? T.editWebDAV : T.addWebDAV} onClose={close} busy={saving}>
+    // Not `busy`: Escape always closes, and closing stops the check as Cancel does.
+    <Dialog title={edit ? T.editWebDAV : T.addWebDAV} onClose={close}>
       <form className="stack-small" onSubmit={save}>
         <label htmlFor={ids.address} className="strong">{T.serverAddress}</label>
         <input id={ids.address} className="text-field" value={address} onChange={(e) => setAddress(e.target.value)} data-autofocus={edit ? undefined : true}
@@ -63,7 +65,7 @@ export function AddWebDAV({ onClose, onAdded, edit }: { onClose: () => void; onA
           autoComplete="off" autoCapitalize="none" spellCheck={false} />
         <label htmlFor={ids.password} className="visually-hidden">{T.password}</label>
         <input id={ids.password} className="text-field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={T.password}
-          autoComplete="off" />
+          autoComplete="new-password" />
         <p className="muted small ms-text">{T.webdavSecurity}{edit ? T.webdavKeepPassword : ""}</p>
 
         {error && <p className="ms-problem small ms-text" role="alert">{error}</p>}

@@ -8,6 +8,7 @@ import { serverWrites } from "../../lib/mediaServers/storeWrites";
 import type { SourceKey } from "../../lib/mediaServers/types";
 import { WebDAVClient } from "../../lib/mediaServers/webdav/client";
 import { WEBDAV_LIMITS, WEBDAV_TEXT } from "../../lib/mediaServers/webdav/source";
+import { MEDIA_SERVERS_TEXT } from "./text";
 
 /** Native's WebDAVSetup and WebDAVAddressError messages; a server the browser can't read says the CORS line. */
 export const WEBDAV_FORM_TEXT = {
@@ -15,7 +16,7 @@ export const WEBDAV_FORM_TEXT = {
   needsSignIn: "This server needs a username and password.",
   notFound: "Nothing is at that address. Check the path.",
   notWebDAV: "That address answered, but it isn't a WebDAV server.",
-  unreachable: "Couldn't reach a WebDAV server at that address.",
+  unreachable: MEDIA_SERVERS_TEXT.webdavUnreachable,
   enterPassword: "Enter the password to sign in again.",
 };
 
@@ -32,7 +33,8 @@ export interface WebDAVFormDeps {
 /** Saved (its key, to read it now), or what's wrong; undefined when cancelled. */
 export type WebDAVSaveResult = { key: SourceKey } | { error: string } | undefined;
 
-const hostOf = (address: string) => new URL(address).hostname;
+/** The host without its port: the name a server gets when none is typed (native's `address.host()`). */
+const hostnameOf = (address: string) => new URL(address).hostname;
 
 function message(error: unknown, signedIn: boolean): string {
   if (error instanceof HttpError) {
@@ -71,7 +73,7 @@ export async function saveWebDAV(input: WebDAVFormInput, edit: WebDAVServer | un
   const result = (r: string | "cancelled" | undefined) => (r === "cancelled" ? undefined : r === undefined ? r : { error: r });
 
   if (edit) {
-    const name = typedName || hostOf(edit.address);
+    const name = typedName || hostnameOf(edit.address);
     const server = { id: edit.id, name, address: edit.address, ...(user ? { username: user } : {}) };
     const changedUser = user !== edit.username;
     const passwordGone = edit.hasPassword && deps.store.secret(`webdav.${edit.id}`) === undefined;
@@ -95,6 +97,6 @@ export async function saveWebDAV(input: WebDAVFormInput, edit: WebDAVServer | un
   const problem = await check(address, user, input.password, deps);
   if (problem !== undefined) return result(problem);
   const id = (deps.newID ?? (() => crypto.randomUUID()))();
-  writes.addWebDAV({ id, name: typedName || hostOf(address), address, ...(user ? { username: user } : {}) }, user ? input.password : undefined);
+  writes.addWebDAV({ id, name: typedName || hostnameOf(address), address, ...(user ? { username: user } : {}) }, user ? input.password : undefined);
   return { key: `dav:${id}` };
 }

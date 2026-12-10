@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { JELLYFIN_TEXT } from "../../lib/mediaServers/jellyfin/signIn";
+import { WEBDAV_TEXT } from "../../lib/mediaServers/webdav/source";
 import {
   footerWithHelp, librariesValue, MEDIA_SERVERS_TEXT, plexConnectionKind, plexConnectionName, serverRowDetail, serverRowState, videosValue,
 } from "./text";
@@ -44,7 +46,7 @@ describe("Media Servers text", () => {
     expect(serverRowState({ kind: "webdav", userName: "alex", host: "nas.local:5005", count: 2, signedIn: true }).text).toBe("alex · nas.local:5005 · 2 videos");
     expect(serverRowState({ kind: "webdav", host: "dav.example.com", signedIn: false })).toEqual({ text: "Not signed in. Tap to sign in.", problem: true, action: "signIn" });
     expect(serverRowState({ kind: "webdav", host: "h", signedIn: true, status: { state: "failed", reason: "signIn", at: 1 } }))
-      .toEqual({ text: "Wrong username or password.", problem: true, action: "signIn" });
+      .toEqual({ text: "Wrong username or password. Tap to change it.", problem: true, action: "signIn" });
     expect(serverRowState({ kind: "webdav", host: "h", signedIn: true, status: { state: "failed", reason: "unreachable", at: 1 } }))
       .toEqual({ text: "Can't reach this server", problem: true });
     expect(serverRowState({ kind: "folder", count: 3, signedIn: true })).toEqual({ text: "3 videos", problem: false });
@@ -76,6 +78,16 @@ describe("Media Servers text", () => {
       .toEqual(["Add Jellyfin Server", "Add Plex Account", "Add WebDAV Server", "Add Folder"]);
     expect([MEDIA_SERVERS_TEXT.showInLibrary, MEDIA_SERVERS_TEXT.removeAccount, MEDIA_SERVERS_TEXT.allowAccess]).toEqual(["Show in Library", "Remove Account", "Allow access"]);
     expect(MEDIA_SERVERS_TEXT.signedInAs("alex")).toBe("Signed in as alex");
+    expect(MEDIA_SERVERS_TEXT.signedIn).toBe("Signed in");
+    expect(MEDIA_SERVERS_TEXT.webdavWrongPassword).toBe("Wrong username or password. Tap to change it.");
+    expect([MEDIA_SERVERS_TEXT.editWebDAV, MEDIA_SERVERS_TEXT.tryAgain]).toEqual(["Edit WebDAV Server", "Try Again"]);
+  });
+  it("what's said when a change or a dialog's code can't be made or loaded", () => {
+    expect(MEDIA_SERVERS_TEXT.changeFailed).toBe("Couldn't change your media servers. Try again.");
+    // The dialogs say their own failure before the sign-in or form code loads (it may be what failed to load).
+    expect(MEDIA_SERVERS_TEXT.jellyfinCouldntSignIn).toBe(JELLYFIN_TEXT.couldntSignIn);
+    expect(MEDIA_SERVERS_TEXT.webdavUnreachable).toBe("Couldn't reach a WebDAV server at that address.");
+    expect(MEDIA_SERVERS_TEXT.webdavCORS).toBe(WEBDAV_TEXT.cors);
   });
   it("the browser footer's Help is a link; the words around it stay as they are", () => {
     expect(footerWithHelp(MEDIA_SERVERS_TEXT.browserFooter)).toEqual({

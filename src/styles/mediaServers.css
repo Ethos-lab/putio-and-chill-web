@@ -16,7 +16,7 @@ button.ms-problem { align-self: flex-start; text-align: left; }
 .ms-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); line-height: 1.45; }
 .ms-working { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--muted); }
 .ms-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.ms-spinner { display: inline-block; flex: none; width: 16px; height: 16px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, 0.25); border-top-color: #fff; animation: ms-spin 0.8s linear infinite; vertical-align: -3px; }
+.ms-spinner { display: inline-block; flex: none; width: 16px; height: 16px; border-radius: 999px; border: 2px solid var(--border-strong); border-top-color: currentColor; animation: ms-spin 0.8s linear infinite; vertical-align: -3px; }
 @keyframes ms-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ms-spinner { animation-duration: 2.4s; } }
 

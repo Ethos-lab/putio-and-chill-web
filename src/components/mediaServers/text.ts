@@ -24,6 +24,8 @@ export const WEBDAV_HELP_URL = "https://github.com/AmirhosseinKhanlari/putio-and
 export const MEDIA_SERVERS_TEXT = {
   title: "Media Servers",
   signedInAs: (name: string) => `Signed in as ${name}`,
+  /** The put.io row while its account loads (native). */
+  signedIn: "Signed in",
   notSignedIn: "Not signed in",
   signIn: "Sign In",
   signOut: "Sign Out",
@@ -31,6 +33,8 @@ export const MEDIA_SERVERS_TEXT = {
   cantReach: "Can't reach this server",
   signInAgain: "Not signed in. Sign in again.",
   tapToSignIn: "Not signed in. Tap to sign in.",
+  /** A WebDAV row whose last read was refused (native's MediaServersView). */
+  webdavWrongPassword: "Wrong username or password. Tap to change it.",
   showInLibrary: "Show in Library",
   removeAccount: "Remove Account",
   allowAccess: FOLDER_TEXT.allow,
@@ -79,6 +83,11 @@ export const MEDIA_SERVERS_TEXT = {
   webdavAddressFooter: "The address of the WebDAV share. Outside your home network it needs https://.",
   webdavSecurity: "On your home network http:// works; your password is sent unencrypted there. Use https:// when you can.",
   webdavKeepPassword: " Leave the password empty to keep the saved one.",
+
+  /** Said by the dialogs when their sign-in or form code can't load (offline, or a newer version was deployed). */
+  jellyfinCouldntSignIn: "Couldn't sign in. Check the address and try again.",
+  webdavUnreachable: "Couldn't reach a WebDAV server at that address.",
+  webdavCORS: "Couldn't read this server from the browser. It may be off, on another network, or not allow this site (CORS).",
 } as const;
 
 /** The browser footer around its "Help" link. */
@@ -119,7 +128,7 @@ export function serverRowState(p: {
       return { text: plexConnectionName(p.connection), problem: false };
     case "webdav":
       if (!p.signedIn) return { text: T.tapToSignIn, problem: true, action: "signIn" };
-      if (failed === "signIn") return { text: "Wrong username or password.", problem: true, action: "signIn" };
+      if (failed === "signIn") return { text: T.webdavWrongPassword, problem: true, action: "signIn" };
       if (failed) return { text: T.cantReach, problem: true };
       return { text: [p.userName, p.host, videos].filter(Boolean).join(" · "), problem: false };
     case "folder":

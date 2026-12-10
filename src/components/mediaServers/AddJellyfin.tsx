@@ -17,6 +17,8 @@ export function AddJellyfin({ onClose, onAdded, address }: { onClose: () => void
   const flow = useRef<JellyfinSignIn>();
   const writes = useRef<ServerWrites>();
   const [ready, setReady] = useState(false);
+  /** The sign-in code didn't load (offline, or a newer version was deployed). */
+  const [loadFailed, setLoadFailed] = useState(false);
   const [state, setState] = useState<JellyfinSignInState>({ step: "address" });
   const [text, setText] = useState(address ?? "");
   /** The address the shown server was checked for: editing the field hides it until Continue checks again. */
@@ -36,7 +38,7 @@ export function AddJellyfin({ onClose, onAdded, address }: { onClose: () => void
       flow.current = f;
       writes.current = w.serverWrites(mediaServers);
       setReady(true);
-    }).catch(() => {});
+    }).catch(() => { if (live) setLoadFailed(true); });
     return () => {
       live = false;
       flow.current?.cancel();
@@ -71,7 +73,8 @@ export function AddJellyfin({ onClose, onAdded, address }: { onClose: () => void
   const choice = state.step === "choose" && checked === text ? state : undefined;
   const failed = state.step === "failed" ? state : undefined;
   return (
-    <Dialog title={T.addJellyfin} onClose={close} busy={busy}>
+    // Not `busy`: Escape always closes, and closing stops a check or a sign-in as Cancel does.
+    <Dialog title={T.addJellyfin} onClose={close}>
       <form className="stack-small" onSubmit={check}>
         <label htmlFor={ids.address} className="strong">{T.serverAddress}</label>
         <div className="settings-field-row">
@@ -97,11 +100,12 @@ export function AddJellyfin({ onClose, onAdded, address }: { onClose: () => void
           ) : (
             <form className="stack-small" onSubmit={signIn}>
               <label htmlFor={ids.user} className="visually-hidden">{T.username}</label>
+              {/* The password is never stored (spec 2.2): nothing invites the browser to save it either. */}
               <input id={ids.user} className="text-field" value={user} onChange={(e) => setUser(e.target.value)} placeholder={T.username}
-                autoComplete="username" autoCapitalize="none" spellCheck={false} />
+                autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus />
               <label htmlFor={ids.password} className="visually-hidden">{T.password}</label>
               <input id={ids.password} className="text-field" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-                placeholder={T.password} autoComplete="current-password" />
+                placeholder={T.password} autoComplete="new-password" />
               <div className="actions">
                 <button type="submit" className="pill pill-primary" disabled={!user.trim()}>{T.signIn}</button>
               </div>
@@ -112,7 +116,7 @@ export function AddJellyfin({ onClose, onAdded, address }: { onClose: () => void
 
       {state.step === "waiting" && (
         <section className="stack-small" aria-label={state.serverName}>
-          <p className="ms-code" aria-label={state.code.split("").join(" ")}>{state.code}</p>
+          <p className="ms-code"><span aria-hidden="true">{state.code}</span><span className="visually-hidden">{state.code.split("").join(" ")}</span></p>
           <p className="muted small ms-text">{T.quickConnectHelp}</p>
           <div className="ms-working small">
             <span className="ms-spinner" aria-hidden="true" />
@@ -124,6 +128,7 @@ export function AddJellyfin({ onClose, onAdded, address }: { onClose: () => void
 
       {state.step === "signingIn" && <div className="ms-working"><span className="ms-spinner" aria-hidden="true" /></div>}
 
+      {loadFailed && <p className="ms-problem small ms-text" role="alert">{T.jellyfinCouldntSignIn}</p>}
       {failed && (
         <div className="ms-failed">
           <p className="ms-problem small ms-text" role="alert">{failed.message}</p>

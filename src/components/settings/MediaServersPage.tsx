@@ -140,7 +140,7 @@ export function MediaServersPage() {
   const webdavRow = (s: WebDAVServer) => {
     const key = `dav:${s.id}`;
     const state = serverRowState({
-      kind: "webdav", userName: s.username, host: hostOf(s.address), count: count(key), status: statuses.get(key),
+      kind: "webdav", userName: s.username, host: hostWithPort(s.address), count: count(key), status: statuses.get(key),
       signedIn: !(s.username && s.hasPassword && mediaServers.secret(`webdav.${s.id}`) === undefined),
     });
     return (
@@ -169,7 +169,7 @@ export function MediaServersPage() {
     <>
       <Group footer={T.footer}>
         <ServerRow icon={glyphs.cloud} color={COLOR.putio} title="put.io"
-          state={{ text: putio ? (account?.username ? T.signedInAs(account.username) : "") : T.notSignedIn, problem: false }}>
+          state={{ text: putio ? (account?.username ? T.signedInAs(account.username) : T.signedIn) : T.notSignedIn, problem: false }}>
           {putio
             ? !confirmPutio && <button type="button" className="pill pill-small pill-danger" onClick={() => setConfirmPutio(true)}>{T.signOut}</button>
             : <button type="button" className="pill pill-small pill-primary" onClick={() => setOpened({ kind: "putio" })}>{T.signIn}</button>}
@@ -179,7 +179,7 @@ export function MediaServersPage() {
       </Group>
 
       {list.plexAccount && (
-        <Group title={T.plex} footer={list.plexServers.length > 0 ? T.plexFooter : undefined}>
+        <Group title={T.plex} footer={T.plexFooter}>
           <ServerRow icon={glyphs.play} color={COLOR.plex} title={T.plex}
             state={plexSignedIn ? { text: T.signedInAs(list.plexAccount.username), problem: false } : { text: T.signInAgain, problem: true, action: "signIn" }}
             onAction={() => setOpened({ kind: "plex" })} />
@@ -219,7 +219,8 @@ export function MediaServersPage() {
   );
 }
 
-const hostOf = (address: string) => { try { return new URL(address).host; } catch { return address; } };
+/** The host and its port, as the row shows it (native: host:port). */
+const hostWithPort = (address: string) => { try { return new URL(address).host; } catch { return address; } };
 
 /** A server's row: its icon, name and line (a problem in red; one with an action is a button), and its controls. */
 function ServerRow({ icon, color, title, state, onAction, children }: {

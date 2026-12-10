@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { focusLost } from "./dialogFocus";
 import { cleanName, renameSelection } from "./fileLogic";
 
 const focusable = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -28,6 +29,20 @@ export function Dialog({ title, onClose, children, alert = false, wide = false, 
     if (box && !box.contains(document.activeElement)) (box.querySelector<HTMLElement>("[data-autofocus]") ?? box).focus();
     return () => { if (opener?.isConnected) opener.focus(); };
   }, [opener]);
+
+  // After each change of what's inside: a focused control that went away or was just disabled hands focus back to the
+  // dialog, so Escape and Tab keep working there.
+  useEffect(() => {
+    const box = ref.current;
+    const active = document.activeElement;
+    if (!box) return;
+    const lost = focusLost({
+      isBody: active === null || active === document.body,
+      inside: active !== null && box.contains(active),
+      disabled: active instanceof HTMLElement && (active as HTMLButtonElement).disabled === true,
+    });
+    if (lost) box.focus();
+  });
 
   function onKeyDown(event: React.KeyboardEvent) {
     if (event.key === "Escape") {
