@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc -b",
     "check:names": "node scripts/check-no-source-names.mjs",
+    "check:latest": "node scripts/check-latest-lists.mjs",
     "fake:media": "node scripts/fake-media.mjs"
   },
   "dependencies": {

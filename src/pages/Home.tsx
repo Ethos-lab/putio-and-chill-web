@@ -122,7 +122,7 @@ export function RankedCard({ rank, title, item, inPutio, change }: { rank: numbe
     : <div className="ranked-card" role="img" aria-label={label}>{body}</div>;
 }
 
-/** "Latest Movies" / "Latest Shows": MyMoviz's newest. */
+/** "Latest Movies" / "Latest Shows": MyMoviz's newest (TMDB's when MyMoviz is long unreadable; see api/lists/latest.ts). */
 export function LatestShelf({ kind }: { kind: MediaKind }) {
   const [slot, near] = useNearViewport<HTMLDivElement>();
   const titles = useLatest(kind, near);

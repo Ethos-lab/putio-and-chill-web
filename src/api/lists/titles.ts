@@ -3,6 +3,8 @@
 import { items, tmdbGet, type CatalogItem, type MediaKind, type RawItem } from "../tmdb";
 import { readJSON, writeJSON } from "../../lib/storage";
 
+export { decodeEntities, splitYear } from "./text";
+
 export interface ListTitle {
   kind: MediaKind;
   title: string;
@@ -60,19 +62,6 @@ export function imdbIDIn(...values: (string | undefined | null)[]): string | und
     if (m) return m[0];
   }
   return undefined;
-}
-
-/** "Unit 23 Reloaded 2024" → ["Unit 23 Reloaded", 2024]. */
-export function splitYear(label: string): [string, number | undefined] {
-  const m = /\s((?:19|20)\d{2})$/.exec(label);
-  return m ? [label.slice(0, m.index), Number(m[1])] : [label, undefined];
-}
-
-export function decodeEntities(text: string): string {
-  return text
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
 // MARK: Matching to TMDB

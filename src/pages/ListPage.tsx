@@ -208,8 +208,9 @@ function LatestList({ kind }: { kind: MediaKind }) {
   return (
     <>
       <Heading eyebrow={kind === "tv" ? "TV" : "MOVIES"} title={kind === "tv" ? "Latest Shows" : "Latest Movies"}
-        note="From MyMoviz, newest first" />
-      <Status loading={titles.isLoading || (resolved.isLoading && !resolved.data) || (checking && !shown.length)} failed={titles.isError}
+        note={titles.data?.[0]?.source === "TMDB" ? "Recent releases from TMDB" : "From MyMoviz, newest first"} />
+      {/* A failed refresh keeps the saved titles: only say it failed when there are none. */}
+      <Status loading={titles.isLoading || (resolved.isLoading && !resolved.data) || (checking && !shown.length)} failed={titles.isError && !total}
         empty={!shown.length && !(kids.active && count < total)} />
       {shown.length > 0 && <Grid items={items} />}
       <MoreButton hasMore={count < total && Boolean(resolved.data)} loading={resolved.isFetching} onMore={() => setCount((c) => c + STEP)}

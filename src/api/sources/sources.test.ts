@@ -141,6 +141,8 @@ describe("proxy", () => {
   it("goes only to listed hosts", () => {
     expect(resolveProxy("/proxy/imdb/", "?q=x")?.url).toBe("https://api.graphql.imdb.com/?q=x");
     expect(resolveProxy("/proxy/mymoviz/latest")?.url).toBe("https://mymoviz.co/latest");
+    // The latest lists read later pages as ?p=2, ?p=3.
+    expect(resolveProxy("/proxy/mymoviz/main/latest-movies", "?p=2")?.url).toBe("https://mymoviz.co/main/latest-movies?p=2");
     expect(resolveProxy("/proxy/evil/x")).toBeUndefined();
     expect(resolveProxy("/proxy/constructor/x")).toBeUndefined();
     expect(new URL(resolveProxy("/proxy/mymoviz//evil.example/x")!.url).host).toBe("mymoviz.co");

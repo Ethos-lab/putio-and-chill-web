@@ -5,8 +5,8 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { readJSON, writeJSON } from "../../lib/storage";
 import type { CatalogItem, MediaKind } from "../tmdb";
 import { imdbListTitles, imdbRefKey, parseIMDbRef } from "./imdb";
-import { myMovizLatest } from "./mymoviz";
-import { combine, knownMatch, mapLimited, mergeKey, resolveTitle, resolveTitles, uniqueItems, type ListTitle } from "./titles";
+import { latestKey, loadLatest } from "./latest";
+import { knownMatch, mapLimited, mergeKey, resolveTitle, resolveTitles, uniqueItems, type ListTitle } from "./titles";
 import { tmdbListPage, tmdbListSpec, nextEpisode, utcDay } from "./tmdbLists";
 import { boxOffice, chartTitles, charts, hasTrakt, type BoxOfficeEntry } from "./trakt";
 
@@ -67,16 +67,13 @@ export function useChart(chartID: string, enabled = true) {
   });
 }
 
-/** "Latest Movies" / "Latest Shows": MyMoviz's newest, newest first. */
+/** "Latest Movies" / "Latest Shows": MyMoviz's newest, newest first; TMDB's when MyMoviz is long unreadable
+ * (latest.ts). A failed refresh throws, so the saved row stays. */
 export function useLatest(kind: MediaKind, enabled = true) {
-  const storageKey = `pc.lists.latest.${kind}.open.v1`;
+  const storageKey = latestKey(kind);
   return useQuery({
     queryKey: ["latest", kind],
-    queryFn: async () => {
-      const titles = combine([await myMovizLatest(kind)]).filter((t) => t.kind === kind);
-      if (!titles.length) throw new Error("No latest titles");
-      return save(storageKey, titles);
-    },
+    queryFn: async () => save(storageKey, await loadLatest(kind)),
     enabled,
     staleTime: 6 * hour,
     ...saved<ListTitle[]>(storageKey),
