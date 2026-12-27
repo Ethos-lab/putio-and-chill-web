@@ -22,7 +22,7 @@ export function plexConnectionKind(record: PlexServerRecord): PlexConnectionKind
 }
 
 /** The Help link in the browser footer: the WebDAV and CORS notes in the repo's docs. */
-export const WEBDAV_HELP_URL = "https://github.com/AmirhosseinKhanlari/putio-and-chill-web/blob/main/docs/FEATURES.md#webdav-and-cors";
+export const WEBDAV_HELP_URL = "https://github.com/Ethos-lab/putio-and-chill-web/blob/main/docs/FEATURES.md#webdav-and-cors";
 
 export const MEDIA_SERVERS_TEXT = {
   title: "Media Servers",

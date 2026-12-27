@@ -15,7 +15,7 @@ Browse every movie and show, send the best release to put.io in one click,<br>
 and watch with your progress and subtitles on any computer.
 
 [Features](docs/FEATURES.md) · [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) ·
-[iPhone, iPad and Apple TV app](https://github.com/AmirhosseinKhanlari/putio-and-chill)
+[iPhone, iPad and Apple TV app](https://github.com/Ethos-lab/putio-and-chill)
 
 </div>
 
@@ -25,7 +25,7 @@ and watch with your progress and subtitles on any computer.
 
 put.io is a great place to keep movies and shows. Putio & Chill makes it feel like a streaming service: your library
 matched to rich artwork and ratings, smart discovery, one-click "Get & Watch" and a real player. This is the web
-version of the [native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): the same library, the same
+version of the [native app](https://github.com/Ethos-lab/putio-and-chill): the same library, the same
 Get & Watch rules and the same put.io folders, in any modern browser, with nothing to install. Profiles are shared
 with the native app through your put.io, so everyone keeps their own history, lists and settings, and Kids profiles
 show only titles rated for the child's age, behind a parent PIN.
@@ -100,7 +100,7 @@ brings back a favorite, and Movies and TV show what's new to stream and MDBList'
 ## Get started
 
 ```bash
-git clone https://github.com/AmirhosseinKhanlari/putio-and-chill-web.git
+git clone https://github.com/Ethos-lab/putio-and-chill-web.git
 cd putio-and-chill-web
 npm install
 cp .env.example .env.local      # add your TMDB token (and optional keys)

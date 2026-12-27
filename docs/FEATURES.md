@@ -1,7 +1,7 @@
 # Features
 
 Everything the web version of Putio & Chill does, by area. It is a port of the
-[native app](https://github.com/AmirhosseinKhanlari/putio-and-chill) for iPhone, iPad and Apple TV; the last section
+[native app](https://github.com/Ethos-lab/putio-and-chill) for iPhone, iPad and Apple TV; the last section
 lists what the web version leaves out.
 
 - [Getting started](#getting-started)
@@ -480,7 +480,7 @@ Settings asks for the PIN first.
 ## Not in the web version
 
 Things a browser can't do, or that only make sense on a device, stay in the
-[native app](https://github.com/AmirhosseinKhanlari/putio-and-chill): AirPlay, the Apple TV app, iPhone Duo,
+[native app](https://github.com/Ethos-lab/putio-and-chill): AirPlay, the Apple TV app, iPhone Duo,
 offline downloads, Siri, Spotlight, widgets, Live Activities, Control Center, Top Shelf, Ask Chill, episode alerts for followed shows, MDBList ratings, a built-in MDBList key, iCloud My List, Organize
 library and Clean Up, and settings shared through iCloud Keychain. Here, personal settings travel with the profile
 through put.io, and the rest stay in this browser.
