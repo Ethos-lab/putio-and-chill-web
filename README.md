@@ -75,7 +75,8 @@ brings back a favorite, and Movies and TV show what's new to stream and MDBList'
         <li>Best release by your rules: quality, size, seeders</li>
         <li>Sent to put.io into Movies / TV Series / Season folders</li>
         <li>Progress, speed and a Ready to watch toast; plays when ready</li>
-        <li>Or pick any version yourself, filtered by quality</li>
+        <li>Or pick any version yourself, in the resolutions you choose</li>
+        <li>Retry or Retry All when downloads fail</li>
       </ul>
     </td>
     <td width="50%" valign="top">

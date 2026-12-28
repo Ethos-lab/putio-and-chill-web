@@ -5,7 +5,8 @@
 .make-room-row input { width: 18px; height: 18px; accent-color: var(--poor); flex: none; }
 .make-room-row img, .make-room-poster { width: 40px; height: 60px; border-radius: 6px; object-fit: cover; flex: none; background: rgba(255, 255, 255, 0.08); }
 .make-room-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.make-room-trash { display: flex; justify-content: space-between; gap: 12px; }
+.make-room-again { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.make-room-again input { width: 18px; height: 18px; accent-color: var(--good); flex: none; }
 .make-room-total { display: flex; justify-content: space-between; font-weight: 600; }
 .make-room-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 .pill-primary.pill-danger-text { color: #c81e1e; }

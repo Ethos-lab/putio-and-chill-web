@@ -6,8 +6,10 @@ import { parseIMDbRef } from "../../api/lists/imdb";
 import { lastSourceError } from "../../api/sources";
 import { hasTMDB } from "../../api/tmdb";
 import { lineUnder, NO_FILE_TEXT, problemText, sourcesSummary } from "../../lib/searchSourcesView";
-import { isSourceOn, cleanLanguages, languageName, languages, moveLanguage, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
+import { isSourceOn, cleanLanguages, languageName, languages, makeRoomMode, makeRoomSettings, moveLanguage, qualityName, setSourceOn, updateSettings, useSettings } from "../../lib/settings";
 import { reloadSourcesFile, useSearchSources } from "../../lib/sourcesFile";
+import { makeRoomChoices, makeRoomExplanation } from "../../lib/makeRoomText";
+import { lowestResolutions } from "../../lib/versionFilter";
 import { defaultMoviesPath, defaultTVPath, displayPath } from "../../lib/smartGet";
 import { useProfiles } from "../../state/profiles";
 import { refreshAllLibraries, useLibrary } from "../../state/hooks";
@@ -18,6 +20,7 @@ import { AsyncSaveField, Group, Row, SaveField, SelectRow, ToggleRow, type Optio
 import { Avatar } from "../profiles/Avatar";
 import { PinPad } from "../profiles/PinPad";
 import { FolderPicker } from "./FolderPicker";
+import { SizeLimitRow } from "./SizeLimitRow";
 import { SubtitleStyleEditor } from "./SubtitleStyleEditor";
 
 export { MediaServersPage } from "./MediaServersPage";
@@ -88,10 +91,6 @@ export function SubtitlesPage() {
   );
 }
 
-const sizeOptions: Option<number | null>[] = [
-  { value: 2, label: "2 GB" }, { value: 5, label: "5 GB" }, { value: 10, label: "10 GB" }, { value: 20, label: "20 GB" }, { value: 40, label: "40 GB" }, { value: null, label: "No limit" },
-];
-
 export function SmartGetPage() {
   const s = useSettings();
   const rule = s.smartGet;
@@ -102,13 +101,13 @@ export function SmartGetPage() {
         : "Get & Watch opens Versions, so you pick the release yourself."}>
         <ToggleRow label="One-tap Get" description="Off: Get & Watch always opens Versions." checked={s.oneTapGet} onChange={(oneTapGet) => updateSettings({ oneTapGet })} />
         <SelectRow label="Quality" value={rule.resolution} options={resolutionOptions("Best there is")} disabled={!s.oneTapGet} onChange={(resolution) => updateSettings({ smartGet: { ...rule, resolution } })} />
-        <SelectRow label="Max size" value={rule.maxSizeGB} options={sizeOptions} disabled={!s.oneTapGet} onChange={(maxSizeGB) => updateSettings({ smartGet: { ...rule, maxSizeGB } })} />
+        <SizeLimitRow label="Max size" value={rule.maxSizeGB} disabled={!s.oneTapGet} onChange={(maxSizeGB) => updateSettings({ smartGet: { ...rule, maxSizeGB } })} />
       </Group>
-      <Group title="Versions" footer="The quality Versions shows first. The others are one tap away.">
-        <SelectRow label="Versions list shows" value={s.defaultResolution} options={resolutionOptions("All")} onChange={(defaultResolution) => updateSettings({ defaultResolution })} />
+      <Group title="Versions" footer="What's picked when the list opens. The buttons above it add or take away any resolution.">
+        <SelectRow label="Versions list shows" value={s.defaultResolution} options={lowestResolutions} onChange={(defaultResolution) => updateSettings({ defaultResolution })} />
       </Group>
-      <Group footer="Offers to delete whole downloads in Movies and TV Series, the ones unseen longest first, and always asks first. Nothing you're watching or saved to My List is ever offered. Off: just says there isn't enough space.">
-        <ToggleRow label="Make room on put.io when a download doesn't fit" checked={s.makeRoom} onChange={(makeRoom) => updateSettings({ makeRoom })} />
+      <Group footer={makeRoomExplanation[makeRoomMode(s)]}>
+        <SelectRow label="When put.io is full" value={makeRoomMode(s)} options={makeRoomChoices} onChange={(mode) => updateSettings(makeRoomSettings(mode))} />
       </Group>
       <Group>
         <ToggleRow label="Keep one version" description="Getting another version replaces the one you have." checked={s.keepOneVersion} onChange={(keepOneVersion) => updateSettings({ keepOneVersion })} />

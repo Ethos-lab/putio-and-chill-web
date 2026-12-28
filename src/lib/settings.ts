@@ -18,6 +18,10 @@ export interface SmartGetRule {
   maxSizeGB: number | null;
 }
 
+/** What happens when a download doesn't fit in put.io: show what would be deleted and ask, once; delete it without
+ * asking, then say what went; or only say there isn't enough space. */
+export type MakeRoomMode = "ask" | "automatic" | "off";
+
 export interface SubtitleStyle {
   size: "small" | "medium" | "large" | "extraLarge";
   background: "none" | "translucent" | "solid";
@@ -32,7 +36,7 @@ export interface PutioFolderRef {
 
 export interface AppSettings {
   sources: SourceConfig[];
-  /** Preselected in Versions; null = all. */
+  /** The lowest resolution Versions lists when it opens (that and higher); null = all. */
   defaultResolution: number | null;
   /** "Get & Watch" sends the best release straight away instead of opening Versions. */
   oneTapGet: boolean;
@@ -67,9 +71,11 @@ export interface AppSettings {
   autoCleanDays: number | null;
   /** IMDb watchlist link, shown on Home. */
   imdbWatchlist: string | null;
-  /** A download that doesn't fit in put.io offers to delete whole downloads in Movies and TV Series, the ones unseen
-   * longest first (always asking first). Off: just says there isn't enough space. */
+  /** A download that doesn't fit in put.io makes room by deleting whole downloads in Movies and TV Series, the ones
+   * unseen longest first. Off: just says there isn't enough space. Read both through `makeRoomMode`. */
   makeRoom: boolean;
+  /** Makes that room without asking first (only while `makeRoom` is on). */
+  makeRoomWithoutAsking: boolean;
   /** A new download replaces an older version of the same title (the old one goes to put.io's Trash). */
   keepOneVersion: boolean;
 }
@@ -97,6 +103,7 @@ export const defaultSettings: AppSettings = {
   autoCleanDays: null,
   imdbWatchlist: null,
   makeRoom: true,
+  makeRoomWithoutAsking: false,
   keepOneVersion: true,
 };
 
@@ -194,6 +201,12 @@ function set(next: AppSettings) {
 export function useSettings(): AppSettings {
   return useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => current);
 }
+
+/** Settings → "When put.io is full": the two saved switches as one choice. */
+export const makeRoomMode = (s: Pick<AppSettings, "makeRoom" | "makeRoomWithoutAsking">): MakeRoomMode =>
+  (!s.makeRoom ? "off" : s.makeRoomWithoutAsking ? "automatic" : "ask");
+export const makeRoomSettings = (mode: MakeRoomMode): Pick<AppSettings, "makeRoom" | "makeRoomWithoutAsking"> =>
+  ({ makeRoom: mode !== "off", makeRoomWithoutAsking: mode === "automatic" });
 
 export const isSourceOn = (s: Pick<AppSettings, "sources">, id: string) => s.sources.find((x) => x.id === id)?.enabled ?? true;
 

@@ -86,6 +86,26 @@ describe("FakePutio", () => {
     await expect(new PutioClient("someone-else").account()).rejects.toMatchObject({ status: 401 });
   });
 
+  it("has failed downloads and too little space when asked, and counts the Trash as used", async () => {
+    const fake = await FakePutio.seeded(now);
+    fake.addFailedDownloads();
+    vi.stubGlobal("fetch", fake.fetchWith((() => { throw new Error("network"); }) as typeof fetch));
+    const client = new PutioClient(FAKE_PUTIO_TOKEN);
+    const avail = async () => (await client.account()).disk!.avail;
+    expect((await client.transfers()).map((t) => t.status)).toEqual(["ERROR", "ERROR", "ERROR"]);
+    expect(await avail()).toBe(1_000_000_000);
+    const movies = (await client.list(0)).files.find((f) => f.name === "Movies")!;
+    const movie = (await client.list(movies.id)).files.find((f) => f.name.startsWith("Inside.Out"))!;
+    await client.deleteFiles([movie.id]);
+    expect(await avail()).toBe(1_000_000_000);
+    await client.deleteFromTrash([movie.id]);
+    expect(await avail()).toBe(3_000_000_000);
+    expect(await client.retryTransfer(502)).toMatchObject({ id: 502, status: "IN_QUEUE" });
+    expect((await client.transfers()).map((t) => t.status)).toEqual(["ERROR", "DOWNLOADING", "ERROR"]);
+    await client.cleanTransfers([501]);
+    expect(await client.transfers()).toHaveLength(2);
+  });
+
   it("signs in with a code once it counts as entered", async () => {
     vi.useFakeTimers({ now, toFake: ["Date"] });
     try {

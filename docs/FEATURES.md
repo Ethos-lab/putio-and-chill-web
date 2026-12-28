@@ -48,7 +48,7 @@ lists what the web version leaves out.
 - **Per profile**: Continue Watching and watch positions, watched marks, the watch history, My List, recent searches,
   the subtitle picked for each file, the IMDb link, and the personal settings: Playback (auto-play when ready,
   auto-play next episode, audio language), subtitle language and style, and Smart Get's one-tap Get, quality, max
-  size and the quality Versions shows first.
+  size and the lowest resolution Versions lists.
 - **Shared by every profile in this browser**: the OpenSubtitles key, Library and put.io Folders settings, Make Room,
   Keep one version and the search source switches.
 - **The main profile** is the account's first one. When the web makes it, it starts from this browser's history and
@@ -218,9 +218,10 @@ lists what the web version leaves out.
   Anyway (when the episode is only weak), Choose Version and Cancel. The season is sent for that episode, so
   Continue Watching and Up Next find it, and Play opens that episode when it finishes. The player's Next Episode
   never asks.
-- **Versions**: every version found, best first, with a quality filter (4K / 1080p / 720p / …, only the qualities
-  found), seeders, size and source; the same version found on several sources is one row with the most seeders any
-  of them reports. For an episode, season packs are listed under **Whole season**, and sending one uses the episode.
+- **Versions**: every version found, best first, with a button for each resolution found (4K, 1080p, 720p, …). Pick
+  any number of them, or All; it opens with the lowest one set in Settings and everything above it. Each row has
+  seeders, size and source; the same version found on several sources is one row with the most seeders any of them
+  reports. For an episode, season packs are listed under **Whole season**, and sending one uses the episode.
 - **Marks**: a green check means it is in put.io, an orange clock means it is downloading (with the percent and speed,
   or "Stalled: no peers"), a red exclamation means it failed. They show on episode rows, season buttons and Versions
   rows. A season button shows the check when every episode is in put.io, and a line under the buttons follows a
@@ -234,11 +235,16 @@ lists what the web version leaves out.
   video in it is replaced; otherwise only the old file goes. An old copy is deleted only when the app is sure: a
   season pack counts as the whole season however it was sent, and an older record counts as one only when its name
   shows a season and no episode. The file you are playing is never offered or deleted.
-- **Make Room**: when a download doesn't fit, the app offers to delete whole downloads. The ones unseen longest go
-  first. Each row says "Last watched 3 months ago" or "Never watched". Nothing you're partway through, on My List,
-  playing or still downloading is offered, and nothing is deleted before you confirm.
-- **Transfers**: progress, speed and status in Library; a failed transfer says why. A **Ready to watch** toast when
-  done, and a title you asked for while its page is open counts down and plays (Auto-play when ready).
+- **Make Room**: when a download doesn't fit, the app shows the downloads that would go and asks once. The ones unseen
+  longest go first. Each row says "Last watched 3 months ago" or "Never watched". Nothing you're partway through, on My
+  List, playing or still downloading is offered. What goes is put in put.io's Trash; when put.io still counts it there,
+  exactly those items are deleted from the Trash too. Settings → Smart Get → **When put.io is full** has Ask first (the
+  default), Delete automatically (no question; it then says what went) and Don't make room. "Don't ask again" in the
+  question turns on Delete automatically.
+- **Transfers**: progress, speed and status in Library; a failed transfer says why and has **Retry** (also on its
+  title page). With more than one failed there's **Retry All**: those that need space are asked about once, together.
+  A fake isn't retried; it offers another version. A **Ready to watch** toast when done, and a title you asked for
+  while its page is open counts down and plays (Auto-play when ready).
 - **put.io folders**: downloads go to `Movies` and `TV Series/<Show>/Season N` at the top of put.io (found ignoring
   case, created when missing), or to folders you pick in Settings. Libraries from older builds that used
   `AMDB/Movies` and `AMDB/TV` are merged into these once, per put.io account.
@@ -466,8 +472,8 @@ Settings asks for the PIN first.
 - **Subtitles**: Subtitle Languages (in order), style with a preview, OpenSubtitles API key.
 - **IMDb**: the profile's IMDb watchlist link ("Each profile connects its own IMDb.").
 - **Profiles**: the profile in use (Switch profile), Manage Profiles, and Change PIN when a PIN is set.
-- **Smart Get**: one-tap Get, quality, max size, the quality Versions shows first, Make Room, and **Keep one
-  version**.
+- **Smart Get**: one-tap Get, quality, max size (a bar: any whole GB up to 80 or no limit, locking on to 5, 10, 20, 40
+  and 80), the lowest resolution Versions lists, When put.io is full, and **Keep one version**.
 - **Search Sources**: what was read from `search-sources.json` (how many sources and when, or the error), a Reload
   button, and an on/off switch for each source with its last error. Without the file it explains where to put it.
 - **Media Servers**: Jellyfin, Plex, WebDAV and folders (see Libraries): add, sign in again, hide, remove. It is

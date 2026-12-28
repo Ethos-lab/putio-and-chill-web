@@ -65,7 +65,9 @@ same-origin proxy for the few services that don't allow that.
 | `sourcesFile.ts`, `sourcesFileLookup.ts`, `searchSourcesView.ts` | Finding and reading `search-sources.json` in put.io, keeping the last good copy, and the state Settings shows |
 | `smartGet.ts`, `getReasons.ts`, `seasonPack.ts` | The Get & Watch rule: which version to send, why nothing was sent, and the season offer |
 | `transfers.ts`, `versionReplacer.ts`, `versionReplaceRun.ts` | Tracking downloads and marks, the already-added check, and Keep one version: what to cancel and what to delete when a new version is ready |
-| `makeRoom.ts`, `makeRoomRun.ts` | Make Room: whole downloads ordered by last seen, and the deletes |
+| `makeRoom.ts`, `makeRoomRun.ts` | Make Room: whole downloads ordered by last seen, and the deletes (asked once, or without asking) |
+| `retryDownloads.ts` | Retry and Retry All: which failed downloads can be tried again, and trying them |
+| `sizeLimit.ts`, `versionFilter.ts` | The max size bar's scale, and the resolutions Versions lists |
 | `folders.ts` | put.io folder layout (`Movies`, `TV Series/<Show>/Season N`), finding or creating folders |
 | `folderMerge.ts`, `folderMergeRun.ts` | The one-time merge of the old `AMDB/…` folders: a pure planner and the runner that calls put.io |
 | `settings.ts` | The settings model and store (the native app's AppSettings, minus what only a device can do); which ones are personal |

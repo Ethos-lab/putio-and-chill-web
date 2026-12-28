@@ -490,7 +490,7 @@ describe("placeRelease", () => {
   const steps = (log: string[], extra: Partial<Parameters<typeof placeRelease<string>>[0]> = {}) => ({
     roomOffer: async () => { log.push("offer"); return "offer" as string | undefined; },
     checkAlreadyAdded: async () => { log.push("check"); },
-    askToMakeRoom: async (_offer: string, run: () => Promise<void>) => { log.push("ask"); await run(); return "Made room."; },
+    makeRoom: async (_offer: string, run: () => Promise<void>) => { log.push("ask"); await run(); return "Made room."; },
     send: async () => { log.push("send"); return sentTransfer; },
     declined: (offer: string) => new Error(`declined ${offer}`),
     ...extra,
@@ -516,9 +516,13 @@ describe("placeRelease", () => {
     expect(log).toEqual(["offer", "send"]);
   });
 
+  it("sent without a question or a deletion after all: there's nothing to add", async () => {
+    expect(await placeRelease(steps([], { makeRoom: async (_offer, run) => { await run(); return ""; } }))).toEqual({ transfer: sentTransfer });
+  });
+
   it("a declined question sends nothing", async () => {
     const log: string[] = [];
-    const error = await placeRelease(steps(log, { askToMakeRoom: async () => { log.push("ask"); return undefined; } })).catch((e) => e);
+    const error = await placeRelease(steps(log, { makeRoom: async () => { log.push("ask"); return undefined; } })).catch((e) => e);
     expect(error).toEqual(new Error("declined offer"));
     expect(log).toEqual(["offer", "check", "ask"]);
   });

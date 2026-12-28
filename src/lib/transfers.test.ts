@@ -155,6 +155,11 @@ describe("pollInterval", () => {
     expect(pollInterval([pend(1, { addedAt: 1000 })], [], 1000 + 30_000)).toBe(POLL_RUNNING_MS);
     expect(pollInterval([pend(1, { addedAt: 1000 })], [], 1000 + 120_000)).toBe(POLL_IDLE_MS);
   });
+  it("looks again soon at one just tried again that still shows its old error", () => {
+    const failed = [live(1, { status: "ERROR" })];
+    expect(pollInterval([pend(1, { addedAt: 1000 })], failed, 1000 + 30_000)).toBe(POLL_RUNNING_MS);
+    expect(pollInterval([pend(1, { addedAt: 1000 })], failed, 1000 + 120_000)).toBe(POLL_IDLE_MS);
+  });
 });
 
 describe("episodeMark", () => {

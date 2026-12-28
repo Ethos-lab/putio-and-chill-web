@@ -102,7 +102,8 @@ export function stallStep(previous: StallState | undefined, t: PutioTransfer, no
 
 export const POLL_RUNNING_MS = 5_000;
 export const POLL_IDLE_MS = 60_000;
-/** A download just sent may not be in put.io's list yet: it counts as running this long. */
+/** A download just sent may not be in put.io's list yet, and one just tried again may still show its old error: it
+ * counts as running this long. */
 const JUST_SENT_MS = 60_000;
 
 /** Every 5 s while a download the app sent is still running (with the Library open, `watchingAll`: any transfer),
@@ -111,7 +112,7 @@ export function pollInterval(pending: PendingTransfer[], live: PutioTransfer[], 
   if (watchingAll && live.some(isRunning)) return POLL_RUNNING_MS;
   const running = pending.some((p) => {
     const t = live.find((x) => x.id === p.transferID);
-    return t ? isRunning(t) : now - p.addedAt < JUST_SENT_MS;
+    return t !== undefined && !isFailed(t) ? isRunning(t) : now - p.addedAt < JUST_SENT_MS;
   });
   return running ? POLL_RUNNING_MS : POLL_IDLE_MS;
 }

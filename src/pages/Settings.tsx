@@ -9,6 +9,7 @@ import { Group, NavRow, glyphs } from "../components/settings/Controls";
 import {
   AboutPage, FoldersPage, IMDbPage, LibraryPage, MediaServersPage, PlaybackPage, ProfilesPage, SearchSourcesPage, ServicesPage, SmartGetPage, SubtitlesPage,
 } from "../components/settings/Pages";
+import { sizeLimitText } from "../lib/sizeLimit";
 import { PutioSignOutConfirm } from "../components/settings/PutioSignOut";
 import { TopBar } from "../components/TopBar";
 import { bytes } from "../lib/format";
@@ -67,7 +68,7 @@ function Hub() {
   useMediaServers();
   // Smart Get is only there while Get can work; Search Sources and put.io Folders only with put.io.
   const canGet = useGetGate().canGet;
-  const smartGet = s.oneTapGet ? [qualityName(s.smartGet.resolution), s.smartGet.maxSizeGB ? `≤ ${s.smartGet.maxSizeGB} GB` : ""].filter(Boolean).join(" · ") : "Off";
+  const smartGet = s.oneTapGet ? [qualityName(s.smartGet.resolution), s.smartGet.maxSizeGB ? `≤ ${sizeLimitText(s.smartGet.maxSizeGB)}` : ""].filter(Boolean).join(" · ") : "Off";
   // IMDb is the profile's own (its row is beside Playback): Connected Services counts the shared ones.
   const connected = (s.openSubtitlesKey ? 1 : 0) + (s.mdblistKey ? 1 : 0);
   return (

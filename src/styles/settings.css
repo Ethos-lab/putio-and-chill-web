@@ -67,3 +67,21 @@ button.settings-item:hover, a.settings-item:hover { background: rgba(255, 255, 2
   .settings-item .select { width: 100%; }
   .settings-nav-value { display: none; }
 }
+
+/* Max size: a bar with the sizes it locks on to under it. The handle's middle travels half its width in from both ends. */
+.size-limit { --thumb: 24px; }
+.size-limit[aria-disabled="true"] { opacity: 0.45; }
+.size-limit-value { display: flex; align-items: center; gap: 10px; }
+.size-limit-value output { min-width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
+.size-limit-step { width: 36px; height: 36px; font-size: 20px; line-height: 1; }
+.size-limit-bar { flex: 1 1 100%; min-width: 0; }
+.size-limit-bar input { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 32px; margin: 0; background: none; cursor: pointer; touch-action: pan-y; }
+.size-limit-bar input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); }
+.size-limit-bar input::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.22); }
+.size-limit-bar input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: var(--thumb); height: var(--thumb); margin-top: -9px; border: none; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.size-limit-bar input::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border: none; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.size-limit-bar input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 8px; }
+.size-limit-marks { position: relative; height: 28px; margin: 0 calc(var(--thumb) / 2); }
+.size-limit-marks button { position: absolute; top: 0; transform: translateX(-50%); min-width: 36px; height: 28px; padding: 0; border: none; background: none; color: var(--muted); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.size-limit-marks button::before { content: ""; display: block; width: 2px; height: 5px; margin: 0 auto 3px; border-radius: 1px; background: currentColor; }
+.size-limit-marks .size-limit-on { color: #fff; font-weight: 700; }

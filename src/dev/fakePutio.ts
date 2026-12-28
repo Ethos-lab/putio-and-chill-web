@@ -7,8 +7,9 @@
  * Sam has a fake IMDb (ratings, check-ins, watchlist); MDBList answers made-up charts and lists to the fake key.
  * Media servers (Jellyfin, Plex and plex.tv, WebDAV) and a folder picker are faked in fakeMediaServers.ts; their
  * requests come through here. A search-sources.json with two made-up sources is added once, so Get shows and the Get
- * gate can be closed by turning both off in Settings. */
-import { PutioClient, type PutioAccount, type PutioFile } from "../api/putio";
+ * gate can be closed by turning both off in Settings.
+ * `VITE_FAKE_PUTIO_FAILED=1` adds three failed downloads, two of them for lack of space, with put.io nearly full. */
+import { PutioClient, type PutioAccount, type PutioFile, type PutioTransfer } from "../api/putio";
 import { makePin } from "../lib/kids/kidsPin";
 import { defaultPersonalSettings, encodeProfile, newProfile, type Profile } from "../lib/profiles/profileFile";
 import { fromBase64, toBase64 } from "../lib/profiles/profileJSON";
@@ -16,6 +17,7 @@ import { PROFILES_FOLDER } from "../lib/profiles/profilesFolder";
 import { mkvWithChapters } from "../lib/player/chapters/sampleFiles";
 import { SOURCES_FILE_NAME } from "../api/sources/recipes/sourcesFile";
 import { loadSettings, updateSettings } from "../lib/settings";
+import { savePendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { keys } from "../lib/storage";
 import { FAKE_IMDB_LINK, FAKE_MDBLIST_KEY, handleDiscovery, ownsDiscovery } from "./fakeDiscovery";
 import { handleMediaServer, installFakeMediaServers, ownsMediaServer } from "./fakeMediaServers";
@@ -81,6 +83,10 @@ export class FakePutio {
   private trash: TrashEntry[] = [];
   private startFrom = new Map<number, number>();
   private codes = new Map<string, number>();
+  /** Never saved: a reload starts them over. */
+  private transfers: PutioTransfer[] = [];
+  /** put.io's whole space, when it's nearly full (files and the Trash count); undefined: plenty, always. */
+  private capacity?: number;
   /** Called after every change (the browser install saves the state then). */
   onChange?: () => void;
 
@@ -181,7 +187,7 @@ export class FakePutio {
   private answer(method: string, path: string, query: URLSearchParams, form: URLSearchParams): Response {
     const ids = (value: string | null) => (value ?? "").split(",").filter(Boolean).map(Number);
     switch (`${method} ${path}`) {
-      case "GET account/info": return json({ info: { ...FAKE_ACCOUNT, trash_size: this.trashSize() } });
+      case "GET account/info": return json({ info: { ...FAKE_ACCOUNT, ...this.disk(), trash_size: this.trashSize() } });
       case "GET files/list": {
         const parent = Number(query.get("parent_id") ?? 0);
         if (parent !== 0 && this.files.get(parent)?.file_type !== "FOLDER") return failure(404, "Folder not found");
@@ -213,11 +219,21 @@ export class FakePutio {
       case "POST trash/restore": this.restoreTrash(ids(form.get("file_ids"))); return json({ status: "OK" });
       case "POST trash/delete": this.dropTrash(ids(form.get("file_ids"))); return json({ status: "OK" });
       case "POST trash/empty": this.dropTrash(this.trash.map((t) => t.file.id)); return json({ status: "OK" });
-      case "GET transfers/list": return json({ transfers: [] });
-      case "POST transfers/add":
-      case "POST transfers/retry": return failure(400, "The fake put.io doesn't download anything.");
+      case "GET transfers/list": return json({ transfers: this.transfers = this.transfers.map((t) => (t.status === "ERROR" ? t : { ...t, status: "DOWNLOADING", percent_done: Math.min((t.percent_done ?? 0) + 7, 95), down_speed: 5_100_000, peers_connected: 9 })) });
+      case "POST transfers/retry": {
+        const t = this.transfers.find((x) => x.id === Number(form.get("id")));
+        if (!t) return failure(404, "Transfer not found");
+        const again: PutioTransfer = { id: t.id, name: t.name, size: t.size, status: "IN_QUEUE", percent_done: 0 };
+        this.transfers = this.transfers.map((x) => (x === t ? again : x));
+        return json({ transfer: again });
+      }
+      case "POST transfers/add": return failure(400, "The fake put.io doesn't download anything.");
       case "POST transfers/cancel":
-      case "POST transfers/clean": return json({ status: "OK" });
+      case "POST transfers/clean": {
+        const gone = ids(form.get("transfer_ids"));
+        this.transfers = this.transfers.filter((t) => !gone.includes(t.id));
+        return json({ status: "OK" });
+      }
     }
     const match = /^files\/(\d+)(?:\/(.*))?$/.exec(path);
     if (!match) return failure(404, "Not found");
@@ -286,6 +302,27 @@ export class FakePutio {
   addSearchSources(now: number): void {
     if (this.children(0).some((f) => f.name.toLowerCase() === SOURCES_FILE_NAME)) return;
     this.add({ name: SOURCES_FILE_NAME, file_type: "TEXT", content_type: "application/json", parent_id: 0 }, now, new TextEncoder().encode(FAKE_SEARCH_SOURCES));
+  }
+
+  /** Three failed downloads, the last two for lack of space, with 1 GB free: they fit once Inside Out went. */
+  addFailedDownloads(): PutioTransfer[] {
+    this.capacity = this.used() + 1_000_000_000;
+    const failed = (id: number, name: string, size: number, error_message: string): PutioTransfer => ({ id, name, size, status: "ERROR", percent_done: 0, error_message });
+    return this.transfers = [
+      failed(501, "Arrival.2016.1080p", 900_000_000, "No peers were found"),
+      failed(502, "Dune.Part.Two.2024.1080p", 1_200_000_000, "Not enough disk space"),
+      failed(503, "Severance.S02.1080p", 1_300_000_000, "Not enough disk space"),
+    ];
+  }
+
+  private used(): number {
+    return [...this.files.values()].reduce((sum, f) => sum + (f.size ?? 0), 0) + this.trashSize();
+  }
+
+  private disk(): Pick<PutioAccount, "disk"> {
+    if (this.capacity === undefined) return {};
+    const used = this.used();
+    return { disk: { avail: this.capacity - used, size: this.capacity, used } };
   }
 
   /** Whether the file is Bluey's first episode (any copy): the one that has chapters, subtitles and a test stream. */
@@ -415,6 +452,11 @@ export async function installFakePutio(): Promise<void> {
   if (!localStorage.getItem(SOURCES_ADDED_KEY)) {
     fake.addSearchSources(Date.now());
     localStorage.setItem(SOURCES_ADDED_KEY, "1");
+  }
+  // Failed downloads and too little space, for Retry and making room.
+  if (import.meta.env.VITE_FAKE_PUTIO_FAILED === "1") {
+    const titles: Pick<PendingTransfer, "tmdbID" | "kind" | "title" | "season">[] = [{ tmdbID: 329865, kind: "movie", title: "Arrival" }, { tmdbID: 693134, kind: "movie", title: "Dune: Part Two" }, { tmdbID: 95396, kind: "tv", title: "Severance", season: 2 }];
+    savePendingTransfers(fake.addFailedDownloads().map((t, i) => ({ ...titles[i]!, transferID: t.id, releaseName: t.name!, addedAt: Date.now() - 3_600_000 })));
   }
   // MDBList's rows need a key: the fake one, which only the fake MDBList accepts.
   if (!loadSettings().mdblistKey) updateSettings({ mdblistKey: FAKE_MDBLIST_KEY });

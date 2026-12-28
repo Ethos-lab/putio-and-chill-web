@@ -6,7 +6,6 @@ import type { PutioTransfer } from "../api/putio";
 import { EntryCard, playPath, Poster, titlePath, WatchedChip } from "../components/Cards";
 import { Menu, placeUnder, type MenuPlace } from "../components/files/Menu";
 import { FixMatchDialog } from "../components/FixMatch";
-import { retryMakingRoom } from "../components/MakeRoom";
 import { CloseIcon, FolderIcon, MoreIcon, PlayIcon, RefreshIcon } from "../components/Icons";
 import { TopBar } from "../components/TopBar";
 import { countEpisodes } from "../lib/episodeCount";
@@ -15,9 +14,9 @@ import type { LibraryEntry } from "../lib/library";
 import { entriesRequest, type FixMatchRequest } from "../lib/matchOverrides";
 import { badReleases } from "../lib/badReleases";
 import { fakeMessage, isFakeTransfer } from "../lib/fakeDownloads";
-import { isOutOfSpace } from "../lib/makeRoom";
+import { canRetry, downloadTitle, retryable } from "../lib/retryDownloads";
 import { settledPacks } from "../lib/seasonPack";
-import { pendingTransfers, savePendingTransfers, type PendingTransfer } from "../lib/smartGet";
+import { pendingTransfers, savePendingTransfers } from "../lib/smartGet";
 import { isDone, isFailed, statusText } from "../lib/transfers";
 import { matchRef } from "../lib/kids/kidsAccess";
 import { mediaServers } from "../lib/mediaServers/store";
@@ -25,6 +24,7 @@ import { gridHeading } from "./libraryText";
 import { refreshAllLibraries, useAccount, useLibrary, useMyList, useToast } from "../state/hooks";
 import { useKids } from "../state/kids";
 import { usePutio, useSession } from "../state/session";
+import { useRetryDownloads } from "../state/retryDownloads";
 import { useEveryTransfer, useTransfers } from "../state/transfers";
 
 type Filter = "all" | "movie" | "tv" | "other";
@@ -172,6 +172,7 @@ function Transfers() {
   const putio = usePutio();
   const toast = useToast();
   const client = useQueryClient();
+  const { busy, retry } = useRetryDownloads();
   const transfers = useTransfers();
   // Fresh when the Library opens; every 5 s while anything downloads.
   useEveryTransfer();
@@ -182,15 +183,7 @@ function Transfers() {
   const shown = transfers.live.filter((t) => !isDone(t) || pending.some((p) => p.transferID === t.id)).slice(0, 12);
   if (!shown.length) return null;
 
-  /** put.io stopped it for lack of space: make room (asking first), then retry it. */
-  async function makeRoom(t: PutioTransfer, p?: PendingTransfer) {
-    try {
-      toast(await retryMakingRoom(putio, t, p ?? { title: t.name ?? "This download", kind: "movie", tmdbID: 0 }));
-      await client.invalidateQueries({ queryKey: ["transfers"] });
-    } catch {
-      toast("Couldn't retry it on put.io. Try again.");
-    }
-  }
+  const again = retryable(shown, pending, bad);
 
   async function cancel(t: PutioTransfer) {
     try {
@@ -204,13 +197,18 @@ function Transfers() {
 
   return (
     <section className="stack">
-      <h2>Downloading to put.io</h2>
+      <div className="section-head">
+        <h2>Downloading to put.io</h2>
+        {again.length > 1 && (
+          <button type="button" className="pill pill-small" disabled={busy.size > 0} onClick={() => void retry(again)}><RefreshIcon size={16} />{busy.size > 1 ? "Retrying…" : "Retry All"}</button>
+        )}
+      </div>
       <div className="transfers">
         {shown.map((t) => {
           const p = pending.find((x) => x.transferID === t.id);
           const fake = isDone(t) && isFakeTransfer(t, p, bad);
           const done = isDone(t) && !fake;
-          const label = p ? `${p.title}${p.episode !== undefined ? ` · S${p.season} E${p.episode}` : p.season !== undefined ? ` · Season ${p.season}` : ""}` : t.name ?? "Transfer";
+          const label = downloadTitle(t, p);
           const pack = packs[t.id];
           const missing = done && pack?.kind === "missing" ? pack.message : undefined;
           const status = fake ? fakeMessage : missing ?? (done ? "Ready to watch" : isFailed(t) ? t.error_message || "Didn't download" : statusText(t, stalled.has(t.id)));
@@ -220,7 +218,9 @@ function Transfers() {
               <div className="transfer-text">
                 <div className="strong clamp-1">{label}</div>
                 <div className={missing ? "small muted" : done ? "small good" : fake || isFailed(t) ? "small error-text" : "small muted"}>{status}</div>
-                {isFailed(t) && isOutOfSpace(t.error_message) && <button type="button" className="link-button small" onClick={() => void makeRoom(t, p)}>Make room &amp; retry</button>}
+                {canRetry(t, p, bad) && (
+                  <button type="button" className="pill pill-small transfer-retry" disabled={busy.size > 0} aria-label={`Retry ${label}`} onClick={() => void retry([t])}><RefreshIcon size={14} />{busy.has(t.id) ? "Retrying…" : "Retry"}</button>
+                )}
                 {fake && p && p.tmdbID > 0 && <Link to={titlePath({ kind: p.kind, tmdbID: p.tmdbID })} className="small">Choose Another Version</Link>}
                 {!done && !fake && !isFailed(t) && <div className="meter meter-thin"><div className="meter-fill" style={{ width: `${t.percent_done ?? 0}%` }} /></div>}
               </div>
@@ -232,7 +232,7 @@ function Transfers() {
                   ? <Link to={`/files/${t.file_id}`} className="round-button round-primary" aria-label={`Open ${label}`}><FolderIcon /></Link>
                   : <Link to={playPath(t.file_id)} className="round-button round-primary" aria-label={`Play ${label}`}><PlayIcon /></Link>
               ) : null}
-              <button type="button" className="round-button round-quiet" aria-label={done || fake ? `Remove ${label} from this list` : `Cancel ${label}`} onClick={() => void cancel(t)}><CloseIcon /></button>
+              <button type="button" className="round-button round-quiet" aria-label={done || fake || isFailed(t) ? `Remove ${label} from this list` : `Cancel ${label}`} onClick={() => void cancel(t)}><CloseIcon /></button>
             </div>
           );
         })}

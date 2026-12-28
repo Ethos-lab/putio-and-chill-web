@@ -286,16 +286,16 @@ export function seasonDecision(episode: Release | undefined, packs: Release[], r
  * episode keeps the episode, so Continue Watching and next-up find it). */
 export type GetTargetForSend = Omit<PendingTransfer, "transferID" | "releaseName" | "link" | "infoHash" | "addedAt" | "pack">;
 
-/** One release to put.io, asking to make room first when it doesn't fit. put.io is checked for the version before
- * the question, so nobody is asked to delete anything for a version put.io already has; the question still comes
- * before anything is deleted. Throws `declined(offer)` when the user says no (nothing is sent). */
+/** One release to put.io, making room first when it doesn't fit (asking, unless Settings says not to). put.io is
+ * checked for the version before that, so nothing is deleted for a version put.io already has. Throws `declined(offer)` when the user says no (nothing is sent). */
 export async function placeRelease<Offer>(steps: {
   /** The make-room offer; undefined when the download fits. */
   roomOffer: () => Promise<Offer | undefined>;
   /** Throws AlreadyAdded when put.io has the version. */
   checkAlreadyAdded: () => Promise<unknown>;
-  /** Asks, then makes room and runs `send`; resolves with what to tell the user, undefined when declined. */
-  askToMakeRoom: (offer: Offer, send: () => Promise<void>) => Promise<string | undefined>;
+  /** Makes room (asking first, by default) and runs `send`; resolves with what to tell the user ("" when there's
+   * nothing to add), undefined when declined. */
+  makeRoom: (offer: Offer, send: () => Promise<void>) => Promise<string | undefined>;
   send: () => Promise<PutioTransfer>;
   declined: (offer: Offer) => Error;
 }): Promise<{ transfer: PutioTransfer; note?: string }> {
@@ -303,12 +303,12 @@ export async function placeRelease<Offer>(steps: {
   if (offer === undefined) return { transfer: await steps.send() };
   await steps.checkAlreadyAdded();
   let sent: PutioTransfer | undefined;
-  const note = await steps.askToMakeRoom(offer, async () => { sent = await steps.send(); });
-  if (!note || !sent) throw steps.declined(offer);
-  return { transfer: sent, note };
+  const note = await steps.makeRoom(offer, async () => { sent = await steps.send(); });
+  if (note === undefined || !sent) throw steps.declined(offer);
+  return { transfer: sent, ...(note ? { note } : {}) };
 }
 
-/** The send half: one release to put.io for the target. The page asks to make room first (placeRelease). */
+/** The send half: one release to put.io for the target. The page makes room first (placeRelease). */
 export function sendRelease(putio: PutioClient, release: Release, target: GetTargetForSend): Promise<PutioTransfer> {
   return sendToPutio(putio, release, target);
 }

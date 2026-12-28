@@ -1,12 +1,14 @@
 /** Making room on put.io, against put.io (the native apps' RoomKeeper / RoomSession): reads what could go, deletes
- * exactly what the user confirmed, and, when put.io still counts the deleted items in its Trash, removes exactly those
- * from the Trash after asking again. The whole Trash is never emptied. */
-import { isFolder, isVideo, type PutioClient, type PutioFile, type PutioTrashFile } from "../api/putio";
+ * exactly what was picked, and, when put.io still counts the deleted items in its Trash, removes exactly those from the
+ * Trash too (the one question says so). The whole Trash is never emptied. */
+import { isFolder, isVideo, type PutioClient, type PutioFile } from "../api/putio";
 import type { CatalogItem, MediaKind } from "../api/tmdb";
 import { bytes } from "./format";
 import type { LibraryEntry } from "./library";
-import { availableToFree, chosen, isSkippedFolder, myListKey, planRoom, requiredSpace, type RoomPlan, type RoomRules } from "./makeRoom";
+import { availableToFree, chosen, isSkippedFolder, myListKey, planRoom, requiredSpace, type RoomPlan, type RoomTarget } from "./makeRoom";
 import { defaultFolders, sameName } from "./folders";
+import { userMessage } from "./getReasons";
+import { madeRoomText } from "./makeRoomText";
 
 export type RoomPutio = Pick<PutioClient, "account" | "list" | "deleteFiles" | "trash" | "deleteFromTrash">;
 
@@ -19,15 +21,19 @@ export interface RoomOffer {
   avail: number;
   /** Undefined when making room is turned off in Settings. */
   plan?: RoomPlan;
+  /** Several downloads tried again ("3 downloads"), or one: Delete & Retry instead of Delete & Get. */
+  retrying?: number;
+  /** Making room without asking went wrong: what happened, shown instead of the question. */
+  failure?: string;
 }
 
 export const neededFor = (offer: Pick<RoomOffer, "size" | "avail">) => Math.max(requiredSpace(offer.size) - offer.avail, 0);
 export const canMakeRoom = (offer: RoomOffer) => Boolean(offer.plan && availableToFree(offer.plan) >= offer.plan.needed && offer.plan.needed > 0);
-export const offerMessage = (offer: RoomOffer) => `${offer.title} needs ${bytes(offer.size)}, you have ${bytes(Math.max(offer.avail, 0))} free.`;
+export const offerMessage = (offer: RoomOffer) => `${offer.title} ${(offer.retrying ?? 1) > 1 ? "need" : "needs"} ${bytes(offer.size)}, you have ${bytes(Math.max(offer.avail, 0))} free.`;
 
 /** Why nothing is offered for deleting, when nothing is. */
 export function offerExplanation(offer: RoomOffer): string | undefined {
-  if (!offer.plan) return "Free up space in put.io, or turn on making room in Settings → Smart Get.";
+  if (!offer.plan) return "Free up space in put.io, or let Arcana make room (Settings → Smart Get).";
   if (canMakeRoom(offer)) return undefined;
   if (!offer.plan.candidates.length) return "Nothing in Movies or TV Series can go: what's left is being watched, on My List, or what you're getting.";
   return `Deleting everything that can go in Movies and TV Series would free only ${bytes(availableToFree(offer.plan))}. Nothing was deleted.`;
@@ -74,7 +80,8 @@ export interface PlanInputs {
   isWatched: (fileID: number) => boolean;
   resumeSeconds: (entry: LibraryEntry) => number;
   myList: CatalogItem[];
-  target?: RoomRules["target"];
+  target?: RoomTarget;
+  otherTargets?: RoomTarget[];
   /** Folders running downloads save into. */
   busyFolders?: number[];
   /** When a file was last watched (ms; LibraryIndex.lastSeen): the order goes longest unseen first. */
@@ -91,6 +98,7 @@ export async function planFor(putio: Pick<PutioClient, "list">, needed: number, 
     positions: new Map(inputs.entries.map((e) => [e.id, inputs.resumeSeconds(e)])),
     myList: new Set(inputs.myList.map((i) => myListKey(i.kind, i.tmdbID))),
     target: inputs.target,
+    otherTargets: inputs.otherTargets,
     busyFolders: new Set(inputs.busyFolders ?? []),
     lastSeen: new Map(inputs.entries.flatMap((e) => { const t = inputs.lastSeen(e.id); return t === undefined ? [] : [[e.id, t] as const]; })),
     playing: inputs.playingFileID,
@@ -117,66 +125,109 @@ export async function holdsOnly(putio: Pick<PutioClient, "list">, folderID: numb
   return true;
 }
 
-export type RoomStep =
-  /** put.io has the room: send the download. */
-  | { kind: "ready"; freed: number; deletedIDs: number[]; forgotten: number[] }
-  /** Deleted, but put.io still counts these Trash items: ask before removing them for good. */
-  | { kind: "trash"; freed: number; deletedIDs: number[]; forgotten: number[]; items: PutioTrashFile[] }
-  | { kind: "failed"; message: string; freed: number; deletedIDs: number[]; forgotten: number[] };
+export interface RoomResult {
+  /** put.io has the room (send the download), or why it doesn't. */
+  kind: "ready" | "failed";
+  message?: string;
+  /** What was deleted (in put.io's Trash or gone). */
+  titles: string[];
+  freed: number;
+  /** The library's videos that went. */
+  forgotten: number[];
+}
 
 const BATCH = 20;
+/** How long put.io gets to count the space as free before it's asked once more. */
+const SETTLE_MS = 2000;
 
-/** Deletes exactly the confirmed candidates (after checking each folder still holds only what the library knew),
- * then checks put.io's free space against `required`. */
-export async function deleteForRoom(putio: RoomPutio, plan: RoomPlan, selection: ReadonlySet<number>, required: number, title: string): Promise<RoomStep> {
+/** Deletes exactly the picked candidates (after checking each folder still holds only what the library knew), then
+ * checks put.io's free space against `required`. When it still counts what went, exactly those items are removed from
+ * its Trash (nothing else there is touched). `onStep` says what it's doing. */
+export async function makeRoomOnPutio(
+  putio: RoomPutio, plan: RoomPlan, selection: ReadonlySet<number>, required: number, title: string,
+  { onStep = () => {}, settleMs = SETTLE_MS }: { onStep?: (text: string) => void; settleMs?: number } = {},
+): Promise<RoomResult> {
   const picked = chosen(plan, selection);
+  const deleted: typeof picked = [];
+  const result = (kind: RoomResult["kind"], message?: string): RoomResult =>
+    ({ kind, message, titles: deleted.map((c) => c.title), freed: deleted.reduce((sum, c) => sum + c.size, 0), forgotten: deleted.flatMap((c) => c.fileIDs) });
+
+  onStep("Checking…");
   for (const c of picked.filter((c) => c.isFolder)) {
     if (!(await holdsOnly(putio, c.id, c.fileIDs))) {
-      return { kind: "failed", message: `“${c.name}” changed since the library was last read. Nothing was deleted. Update the library and try again.`, freed: 0, deletedIDs: [], forgotten: [] };
+      return result("failed", `“${c.name}” changed since the library was last read. Nothing was deleted. Update the library and try again.`);
     }
   }
-  const deleted: typeof picked = [];
+  onStep("Deleting…");
   for (let i = 0; i < picked.length; i += BATCH) {
     const batch = picked.slice(i, i + BATCH);
     try {
       await putio.deleteFiles(batch.map((c) => c.id));
       deleted.push(...batch);
     } catch {
-      return {
-        kind: "failed", message: `put.io stopped answering after ${deleted.length} of ${picked.length} deletions. ${title} wasn't sent.`,
-        freed: sum(deleted), deletedIDs: deleted.map((c) => c.id), forgotten: deleted.flatMap((c) => c.fileIDs),
-      };
+      return result("failed", `put.io stopped answering after ${deleted.length} of ${picked.length} deletions. ${title} wasn't sent.`);
     }
   }
-  const done = { freed: sum(deleted), deletedIDs: deleted.map((c) => c.id), forgotten: deleted.flatMap((c) => c.fileIDs) };
-  return afterDeleting(putio, done, required, title, false);
+
+  let avail: number | undefined;
+  // Asked twice: put.io can take a moment to count what was deleted. Not answering: let the download try (put.io decides).
+  const hasRoom = async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, settleMs));
+      avail = await freeSpace(putio);
+      if (avail === undefined || avail >= required) return true;
+    }
+    return false;
+  };
+  onStep("Checking free space…");
+  if (await hasRoom()) return result("ready");
+  const gone = new Set(deleted.map((c) => c.id));
+  const ids = ((await putio.trash().catch(() => undefined))?.files ?? []).map((f) => f.id).filter((id) => gone.has(id));
+  if (ids.length) {
+    onStep("Deleting from Trash…");
+    for (let i = 0; i < ids.length; i += BATCH) {
+      try {
+        await putio.deleteFromTrash(ids.slice(i, i + BATCH));
+      } catch {
+        return result("failed", `Couldn't delete them from put.io's Trash, where they still use space. ${title} wasn't sent.`);
+      }
+    }
+    if (await hasRoom()) return result("ready");
+  }
+  return result("failed", `Deleted ${bytes(result("failed").freed)}, but put.io still shows only ${bytes(avail ?? 0)} free, so ${title} wasn't sent. Try again in a few minutes.`);
 }
 
-/** Removes exactly the deleted items from put.io's Trash (never anything else), then checks the free space again. */
-export async function purgeForRoom(putio: RoomPutio, step: Extract<RoomStep, { kind: "trash" }>, required: number, title: string): Promise<RoomStep> {
-  const deleted = new Set(step.deletedIDs);
-  const ids = step.items.map((i) => i.id).filter((id) => deleted.has(id));
-  const done = { freed: step.freed, deletedIDs: step.deletedIDs, forgotten: step.forgotten };
-  for (let i = 0; i < ids.length; i += BATCH) {
+/** Room being made without asking, one download at a time (two would plan to delete the same thing). */
+let making: Promise<unknown> = Promise.resolve();
+
+/** Makes the room without asking, then runs `run` (the send or retry). `again` reads the offer afresh: the download
+ * before this one may have made (or used) room meanwhile. "ask" hands back an offer for the dialog: it says what went
+ * wrong, or that nothing more can go. Throws, saying what was deleted, when `run` fails. */
+export function makeRoomWithoutAsking(deps: {
+  again: () => Promise<RoomOffer | undefined>;
+  make: (offer: RoomOffer & { plan: RoomPlan }) => Promise<RoomResult>;
+  /** Something was deleted (also when there's still no room). */
+  onDeleted: (result: RoomResult) => void;
+  run: () => Promise<unknown>;
+}): Promise<{ kind: "done"; note: string } | { kind: "ask"; offer: RoomOffer }> {
+  const mine = making.then(async () => {
+    const offer = await deps.again();
+    if (!offer) {
+      await deps.run();
+      return { kind: "done" as const, note: "" };
+    }
+    if (!offer.plan || !canMakeRoom(offer)) return { kind: "ask" as const, offer };
+    const result = await deps.make({ ...offer, plan: offer.plan });
+    if (result.titles.length) deps.onDeleted(result);
+    if (result.kind === "failed") return { kind: "ask" as const, offer: { ...offer, failure: result.message } };
+    const went = madeRoomText(result.titles, result.freed);
     try {
-      await putio.deleteFromTrash(ids.slice(i, i + BATCH));
-    } catch {
-      return { kind: "failed", message: `Couldn't delete them from put.io's Trash. ${title} wasn't sent.`, ...done };
+      await deps.run();
+    } catch (error) {
+      throw new Error(`${went}, but couldn't send ${offer.title} to put.io. ${userMessage(error)}`);
     }
-  }
-  return afterDeleting(putio, done, required, title, true);
+    return { kind: "done" as const, note: `${went} · Getting ${offer.title}` };
+  });
+  making = mine.catch(() => {});
+  return mine;
 }
-
-async function afterDeleting(putio: RoomPutio, done: { freed: number; deletedIDs: number[]; forgotten: number[] }, required: number, title: string, trashPurged: boolean): Promise<RoomStep> {
-  const avail = await freeSpace(putio);
-  // put.io not answering: let the download try (put.io decides).
-  if (avail === undefined || avail >= required) return { kind: "ready", ...done };
-  if (!trashPurged) {
-    const deleted = new Set(done.deletedIDs);
-    const items = ((await putio.trash().catch(() => undefined))?.files ?? []).filter((f) => deleted.has(f.id));
-    if (items.length) return { kind: "trash", items, ...done };
-  }
-  return { kind: "failed", message: `Deleted ${bytes(done.freed)}, but put.io still shows only ${bytes(avail)} free, so ${title} wasn't sent. Try again in a few minutes.`, ...done };
-}
-
-const sum = (items: { size: number }[]) => items.reduce((total, c) => total + c.size, 0);

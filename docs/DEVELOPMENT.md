@@ -121,6 +121,9 @@ still the real one (it is only read).
   lists to the fake key that fake mode saves; any other key is refused.
 - **Old fake data** from before this part is seeded again, because the saved version moved to 3.
 - **Get** answers that the fake doesn't download anything, and search sources aren't read.
+- **Failed downloads**: `VITE_FAKE_PUTIO=1 VITE_FAKE_PUTIO_FAILED=1 npm run dev` adds three failed downloads, two of them
+  for lack of space, with 1 GB free. Retry All asks once and deletes *Inside Out*; a reload starts the downloads over,
+  but the movie stays deleted until the site data is cleared.
 - **Its own port** (5174), so its browser storage never mixes with a real sign-in on 5173. On an address that holds a
   real put.io sign-in it refuses to start and says so.
 - **Kept in this browser**: what you change is still there after a reload. To start over, clear the site data for

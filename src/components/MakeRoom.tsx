@@ -4,11 +4,13 @@ import { image, type CatalogItem } from "../api/tmdb";
 import type { PutioClient, PutioTransfer } from "../api/putio";
 import { bytes } from "../lib/format";
 import { library } from "../lib/library";
-import { candidateDetail, freedBy, requiredSpace, seenText, shortfall, type RoomCandidate, type RoomRules } from "../lib/makeRoom";
-import { canMakeRoom, deleteForRoom, freeSpace, neededFor, offerExplanation, offerMessage, offerTitle, planFor, purgeForRoom, type RoomOffer, type RoomStep } from "../lib/makeRoomRun";
+import { candidateDetail, freedBy, requiredSpace, seenText, shortfall, type RoomCandidate, type RoomTarget } from "../lib/makeRoom";
+import { canMakeRoom, freeSpace, makeRoomOnPutio, makeRoomWithoutAsking, neededFor, offerExplanation, offerMessage, offerTitle, planFor, type RoomOffer } from "../lib/makeRoomRun";
+import { trashNote } from "../lib/makeRoomText";
 import { playingFileID } from "../lib/nowPlaying";
 import { myListItems } from "../lib/myList";
-import { loadSettings } from "../lib/settings";
+import type { RoomOutcome } from "../lib/retryDownloads";
+import { loadSettings, makeRoomMode, makeRoomSettings, updateSettings } from "../lib/settings";
 import { busyFolders } from "../lib/transfers";
 import { refreshLibrary } from "../state/hooks";
 import { currentTransfers } from "../state/transfers";
@@ -25,27 +27,47 @@ async function savingFolders(putio: PutioClient): Promise<number[]> {
   return busyFolders(live);
 }
 
-/** The offer for a download of `size` that doesn't fit (free space read fresh); undefined when it fits, or the size
- * or free space is unknown. */
-export async function roomOffer(putio: PutioClient, size: number | undefined, target: { title: string; kind: CatalogItem["kind"]; tmdbID: number; season?: number; episode?: number }): Promise<RoomOffer | undefined> {
-  if (size === undefined) return undefined;
-  const avail = await freeSpace(putio);
+interface Wanted { title: string; kind: CatalogItem["kind"]; tmdbID: number; season?: number; episode?: number }
+
+/** What could go for `size` bytes that don't fit in `avail`, keeping what's there of every target; undefined when
+ * they fit, or the size is unknown. */
+async function offerFor(putio: PutioClient, title: string, size: number, avail: number, targets: RoomTarget[]): Promise<RoomOffer | undefined> {
   const missing = shortfall(size, avail);
-  if (missing === undefined || avail === undefined) return undefined;
-  const title = offerTitle(target.title, target.kind, target.season, target.episode);
-  if (!loadSettings().makeRoom) return { title, size, avail };
-  const goal: RoomRules["target"] = { tmdbID: target.tmdbID, kind: target.kind, season: target.season };
+  if (missing === undefined) return undefined;
+  if (makeRoomMode(loadSettings()) === "off") return { title, size, avail };
   const plan = await planFor(putio, missing, {
     entries: library.entries, isWatched: (id) => library.isWatched(id), resumeSeconds: (e) => library.resumeSeconds(e),
-    myList: myListItems(), target: goal, busyFolders: await savingFolders(putio),
+    myList: myListItems(), target: targets[0], otherTargets: targets.slice(1), busyFolders: await savingFolders(putio),
     lastSeen: (id) => library.lastSeen(id), playingFileID: playingFileID(),
   });
   return { title, size, avail, plan };
 }
 
+/** The offer for a download of `size` that doesn't fit (free space read fresh); undefined when it fits, or the size
+ * or free space is unknown. */
+export async function roomOffer(putio: PutioClient, size: number | undefined, target: Wanted): Promise<RoomOffer | undefined> {
+  if (size === undefined) return undefined;
+  const avail = await freeSpace(putio);
+  if (avail === undefined) return undefined;
+  return offerFor(putio, offerTitle(target.title, target.kind, target.season, target.episode), size, avail, [target]);
+}
+
+/** Makes room for a download that doesn't fit, then runs `run` (the send or retry): by asking, or by itself when
+ * Settings says so and enough can go (`again` reads the offer afresh first). Resolves with what to tell the user ("":
+ * nothing to add); undefined when the user said no or it couldn't be done, which the dialog has already said. */
+export async function makeRoomFor(offer: RoomOffer, putio: PutioClient, again: () => Promise<RoomOffer | undefined>, run: () => Promise<unknown>): Promise<string | undefined> {
+  if (makeRoomMode(loadSettings()) !== "automatic" || !canMakeRoom(offer)) return askToMakeRoom(offer, putio, run);
+  const result = await makeRoomWithoutAsking({
+    again, run,
+    make: (o) => makeRoomOnPutio(putio, o.plan, new Set(o.plan.suggested), requiredSpace(o.size), o.title),
+    onDeleted: ({ forgotten }) => { library.forget(forgotten); void refreshLibrary(putio, true); },
+  });
+  return result.kind === "ask" ? askToMakeRoom(result.offer, putio, run) : result.note;
+}
+
 /** Shows the make-room question over the page. Resolves with what to tell the user once room was made and `run`
- * (the send or retry) went through; undefined when the user cancelled or it couldn't be done. */
-export function askToMakeRoom(offer: RoomOffer, putio: PutioClient, run: () => Promise<unknown>): Promise<string | undefined> {
+ * went through; undefined when the user cancelled or it couldn't be done. */
+function askToMakeRoom(offer: RoomOffer, putio: PutioClient, run: () => Promise<unknown>): Promise<string | undefined> {
   return new Promise((resolve) => {
     const element = document.createElement("div");
     document.body.appendChild(element);
@@ -55,25 +77,35 @@ export function askToMakeRoom(offer: RoomOffer, putio: PutioClient, run: () => P
   });
 }
 
-/** For a transfer put.io stopped for lack of space: makes room (asking first) and retries it. Returns the message. */
-export async function retryMakingRoom(putio: PutioClient, transfer: PutioTransfer, target: { title: string; kind: CatalogItem["kind"]; tmdbID: number; season?: number; episode?: number }): Promise<string> {
-  if (!transfer.size) return "put.io ran out of space for this download. Free up some space, then try again.";
-  const offer = await roomOffer(putio, transfer.size, target);
+/** For transfers put.io stopped for lack of space: room for all of them together, then `run` retries them. A size
+ * put.io never said isn't counted (put.io decides). */
+export async function makeRoomToRetry(putio: PutioClient, short: { transfer: PutioTransfer; target: Wanted }[], run: () => Promise<void>): Promise<RoomOutcome> {
+  const size = short.reduce((sum, s) => sum + Math.max(s.transfer.size ?? 0, 0), 0);
+  const first = short[0].target;
+  const title = short.length > 1 ? `${short.length} downloads` : offerTitle(first.title, first.kind, first.season, first.episode);
+  const read = async (): Promise<RoomOffer | undefined> => {
+    const avail = await freeSpace(putio);
+    if (avail === undefined) throw new Error("Couldn't reach put.io. Try again.");
+    const offer = await offerFor(putio, title, size, avail, short.map((s) => s.target));
+    return offer && { ...offer, retrying: short.length };
+  };
+  const offer = await read();
   if (!offer) {
-    await putio.retryTransfer(transfer.id);
-    return `Trying ${target.title} again`;
+    await run();
+    return { kind: "retried" };
   }
-  return (await askToMakeRoom(offer, putio, () => putio.retryTransfer(transfer.id))) ?? `${target.title} wasn't retried.`;
+  const note = await makeRoomFor(offer, putio, read, run);
+  return note === undefined ? { kind: "declined" } : { kind: "retried", ...(note ? { note } : {}) };
 }
 
-type Phase = { kind: "choosing" } | { kind: "working"; text: string } | { kind: "trash"; step: Extract<RoomStep, { kind: "trash" }> } | { kind: "failed"; message: string };
+type Phase = { kind: "choosing" } | { kind: "working"; text: string } | { kind: "failed"; message: string };
 
 function MakeRoomDialog({ offer, putio, run, onClose }: { offer: RoomOffer; putio: PutioClient; run: () => Promise<unknown>; onClose: (result?: string) => void }) {
   const [selection, setSelection] = useState(() => new Set(offer.plan?.suggested ?? []));
-  const [phase, setPhase] = useState<Phase>({ kind: "choosing" });
+  const [phase, setPhase] = useState<Phase>(offer.failure ? { kind: "failed", message: offer.failure } : { kind: "choosing" });
+  const [dontAskAgain, setDontAskAgain] = useState(false);
   const changed = useRef(false);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const required = requiredSpace(offer.size);
   const needed = neededFor(offer);
   const freed = offer.plan ? freedBy(offer.plan, selection) : 0;
   const working = phase.kind === "working";
@@ -101,31 +133,22 @@ function MakeRoomDialog({ offer, putio, run, onClose }: { offer: RoomOffer; puti
     setSelection(next);
   }
 
-  async function after(step: RoomStep) {
-    if (step.forgotten.length) { library.forget(step.forgotten); changed.current = true; }
-    if (step.kind === "trash") { setPhase({ kind: "trash", step }); return; }
-    if (step.kind === "failed") { setPhase({ kind: "failed", message: step.message }); return; }
+  async function confirm() {
+    if (!canDelete || !offer.plan) return;
+    if (dontAskAgain) updateSettings(makeRoomSettings("automatic"));
+    setPhase({ kind: "working", text: "Checking…" });
+    const made = await makeRoomOnPutio(putio, offer.plan, selection, requiredSpace(offer.size), offer.title, { onStep: (text) => setPhase({ kind: "working", text }) });
+    if (made.titles.length) { library.forget(made.forgotten); changed.current = true; }
+    if (made.kind === "failed") { setPhase({ kind: "failed", message: made.message ?? "" }); return; }
     setPhase({ kind: "working", text: "Sending to put.io…" });
     try {
       await run();
     } catch {
-      setPhase({ kind: "failed", message: `Made room, but couldn't send ${offer.title} to put.io. Try Get again.` });
+      setPhase({ kind: "failed", message: `Made room, but couldn't send ${offer.title} to put.io. Try ${offer.retrying ? "Retry" : "Get"} again.` });
       return;
     }
     if (changed.current) void refreshLibrary(putio, true);
-    onClose(`Freed ${bytes(step.freed)} · Getting ${offer.title}`);
-  }
-
-  async function confirm() {
-    if (!canDelete || !offer.plan) return;
-    setPhase({ kind: "working", text: "Deleting…" });
-    await after(await deleteForRoom(putio, offer.plan, selection, required, offer.title));
-  }
-
-  async function purge() {
-    if (phase.kind !== "trash") return;
-    setPhase({ kind: "working", text: "Deleting from Trash…" });
-    await after(await purgeForRoom(putio, phase.step, required, offer.title));
+    onClose(`Freed ${bytes(made.freed)} · Getting ${offer.title}`);
   }
 
   return (
@@ -156,30 +179,21 @@ function MakeRoomDialog({ offer, putio, run, onClose }: { offer: RoomOffer; puti
                   <span className={freed >= needed ? "good" : "error-text"}>Frees {bytes(freed)}</span>
                   <span className="muted">Needs {bytes(needed)}</span>
                 </div>
+                <label className="make-room-again small">
+                  <input type="checkbox" checked={dontAskAgain} onChange={(e) => setDontAskAgain(e.target.checked)} />
+                  Don't ask again, delete like this automatically
+                </label>
                 <div className="make-room-actions">
                   <button type="button" className="pill" onClick={() => close()}>Cancel</button>
-                  <button type="button" className="pill pill-primary pill-danger-text" disabled={!canDelete} onClick={() => void confirm()}>Delete &amp; Get</button>
+                  <button type="button" className="pill pill-primary pill-danger-text" disabled={!canDelete} onClick={() => void confirm()}>{offer.retrying ? "Delete & Retry" : "Delete & Get"}</button>
                 </div>
-                <p className="muted small">Deleted files go to put.io's Trash first.</p>
+                <p className="muted small">{trashNote}</p>
               </>
             )}
           </>
         )}
 
         {phase.kind === "working" && <p className="muted" role="status">{phase.text}</p>}
-
-        {phase.kind === "trash" && (
-          <>
-            <p>These are in put.io's Trash and still use space. Delete them permanently?</p>
-            <ul className="make-room-list">
-              {phase.step.items.map((i) => <li key={i.id} className="make-room-trash small"><span className="clamp-1">{i.name}</span><span className="muted">{bytes(i.size)}</span></li>)}
-            </ul>
-            <div className="make-room-actions">
-              <button type="button" className="pill" onClick={() => setPhase({ kind: "failed", message: `They're in put.io's Trash, and put.io still counts them, so ${offer.title} wasn't sent. You can restore them from Files → Trash.` })}>Keep in Trash</button>
-              <button type="button" className="pill pill-primary pill-danger-text" onClick={() => void purge()}>Delete Permanently</button>
-            </div>
-          </>
-        )}
 
         {phase.kind === "failed" && (
           <>

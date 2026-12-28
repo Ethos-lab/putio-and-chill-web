@@ -15,6 +15,7 @@ import { resolutionLabel } from "../lib/releaseName";
 import { noProvidersMessage, noQueryMessage, noVersionsMessage, releaseQuery, type GetTarget } from "../lib/releaseQuery";
 import { loadSettings, qualityName, useSettings } from "../lib/settings";
 import { badReleases, isBlocked } from "../lib/badReleases";
+import { andHigher, inResolutions, resolutionsIn, toggleResolution } from "../lib/versionFilter";
 import { sourcesStatus, sourcesVersionHeader, useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { reasonMessage, userMessage } from "../lib/getReasons";
 import { AlreadyAdded, displayPath, ensureNotAlreadyAdded, placeRelease, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
@@ -25,7 +26,7 @@ import { useSession } from "../state/session";
 import { useTransfers } from "../state/transfers";
 import { DownloadMark } from "./DownloadMark";
 import { CloseIcon } from "./Icons";
-import { askToMakeRoom, NotEnoughSpace, roomOffer } from "./MakeRoom";
+import { makeRoomFor, NotEnoughSpace, roomOffer } from "./MakeRoom";
 import { askSeasonQuestion } from "./SeasonQuestion";
 import "../styles/versions.css";
 
@@ -109,18 +110,19 @@ export function useGetAndWatch() {
     return snapshot.releases;
   }
 
-  /** Sends one release, first asking to make room when it doesn't fit (nothing is deleted without asking, and never
-   * for a version put.io already has). Throws NotEnoughSpace when the user declines. `note` is what the make-room
+  /** Sends one release, first making room when it doesn't fit (asking, unless Settings says not to; never for a
+   * version put.io already has). Throws NotEnoughSpace when the user declines. `note` is what the make-room
    * flow says, when it ran. */
   async function place(target: GetTarget, release: Release): Promise<{ transfer: PutioTransfer; note?: string }> {
     if (!putio) throw new Error("Sign in to put.io first.");
     const { item, season, episode } = target;
     // Already running on put.io (another device): now followed here, so the marks show it too.
     const refreshOnAlready = (error: unknown) => { if (error instanceof AlreadyAdded) void queryClient.invalidateQueries({ queryKey: ["transfers"] }); throw error; };
+    const readOffer = () => roomOffer(putio, release.sizeBytes, { title: item.title, kind: item.kind, tmdbID: target.text ? 0 : item.tmdbID, season, episode }).catch(() => undefined);
     return placeRelease({
-      roomOffer: () => roomOffer(putio, release.sizeBytes, { title: item.title, kind: item.kind, tmdbID: target.text ? 0 : item.tmdbID, season, episode }).catch(() => undefined),
+      roomOffer: readOffer,
       checkAlreadyAdded: () => ensureNotAlreadyAdded(putio, release, forSend(target)).catch(refreshOnAlready),
-      askToMakeRoom: (offer, run) => askToMakeRoom(offer, putio, run),
+      makeRoom: (offer, run) => makeRoomFor(offer, putio, readOffer, run),
       // Sent: the transfer watcher reads put.io now (and every 5 s while it runs), so the marks show it.
       send: () => sendRelease(putio, release, forSend(target)).then((t) => { void queryClient.invalidateQueries({ queryKey: ["transfers"] }); return t; }, refreshOnAlready),
       declined: (offer) => new NotEnoughSpace(offer.title),
@@ -235,7 +237,8 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
   const [query, setQuery] = useState<ReleaseQuery>();
   const [started, setStarted] = useState(false);
   const [error, setError] = useState<string>();
-  const [resolution, setResolution] = useState<number | null>(settings.defaultResolution);
+  // The resolutions listed; empty = all of them.
+  const [picked, setPicked] = useState(() => andHigher(settings.defaultResolution));
   const [sort, setSort] = useState<ReleaseSort>("seeders");
   const [sending, setSending] = useState<string>();
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -270,13 +273,10 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
   }, [onClose]);
 
   const everything = useMemo(() => [...snapshot.releases, ...packs], [snapshot.releases, packs]);
-  const resolutions = useMemo(() => {
-    const found = new Set<number>(everything.map((r) => r.parsed.resolution).filter((r) => r > 0));
-    if (resolution !== null) found.add(resolution);
-    return [...found].sort((a, b) => b - a);
-  }, [everything, resolution]);
+  const resolutions = useMemo(() => resolutionsIn(everything), [everything]);
   const count = (r: number) => everything.filter((x) => x.parsed.resolution === r).length;
-  const shown = (list: Release[]) => sortReleases(resolution === null ? list : list.filter((r) => r.parsed.resolution === resolution), sort);
+  const shown = (list: Release[]) => sortReleases(inResolutions(list, picked), sort);
+  const showAll = () => setPicked(new Set());
   const rows = shown(snapshot.releases);
   const packRows = shown(packs);
 
@@ -341,10 +341,10 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
         </div>
 
         <div className="versions-controls">
-          <div className="chips versions-chips" role="group" aria-label="Quality">
-            <button type="button" className="chip" aria-pressed={resolution === null} onClick={() => setResolution(null)}>All{everything.length ? ` · ${everything.length}` : ""}</button>
+          <div className="chips versions-chips" role="group" aria-label="Resolutions shown">
+            <button type="button" className="chip" aria-pressed={picked.size === 0} onClick={showAll}>All{everything.length ? ` · ${everything.length}` : ""}</button>
             {resolutions.map((r) => (
-              <button key={r} type="button" className="chip" aria-pressed={resolution === r} onClick={() => setResolution(r)}>{qualityName(r)} · {count(r)}</button>
+              <button key={r} type="button" className="chip" aria-pressed={picked.has(r)} onClick={() => setPicked(toggleResolution(picked, r, resolutions))}>{qualityName(r)} · {count(r)}</button>
             ))}
           </div>
           <label className="versions-sort">
@@ -365,8 +365,8 @@ function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: Ver
         {error && <p className="error-text">{error} {settingsLink("sources", "Open Settings")}</p>}
         {allFailed && <p className="error-text">{snapshot.failures.map((f) => f.message).join(" ")} {settingsLink("sources", "Check sources")}</p>}
         {nothing && <p className="muted">{noVersionsMessage(query)}</p>}
-        {!searching && resolution !== null && everything.length > 0 && !rows.length && !packRows.length && (
-          <p className="muted">None in {qualityName(resolution)} yet. <button type="button" className="link-button" onClick={() => setResolution(null)}>Show all</button></p>
+        {!searching && picked.size > 0 && everything.length > 0 && !rows.length && !packRows.length && (
+          <p className="muted">Nothing in these resolutions, {everything.length} in others. <button type="button" className="link-button" onClick={showAll}>Show all</button></p>
         )}
 
         <ul className="versions">{rows.map(row)}</ul>

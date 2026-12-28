@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import type { PutioTransfer } from "../api/putio";
 import { image, tmdb, type Episode, type MediaKind, type TitleDetail } from "../api/tmdb";
 import { playPath, WatchedBar, WatchedChip } from "../components/Cards";
 import { AgeBadge } from "../components/AgeBadge";
 import { DownloadMark } from "../components/DownloadMark";
 import { useGetAndWatch, VersionsDialog, type GetTarget } from "../components/GetAndWatch";
-import { CheckIcon, CloudDown, InfoIcon, LayersIcon, MoreIcon, PlayIcon, PlusIcon, StarIcon, TrailerIcon } from "../components/Icons";
+import { CheckIcon, CloudDown, InfoIcon, LayersIcon, MoreIcon, PlayIcon, PlusIcon, RefreshIcon, StarIcon, TrailerIcon } from "../components/Icons";
 import { KidsChecking, NotAvailable } from "../components/NotAvailable";
 import { TopBar } from "../components/TopBar";
 import { left as leftLabel, runtime } from "../lib/format";
@@ -17,6 +18,7 @@ import { useIMDbRating } from "../lib/imdbRatings";
 import { ratingLine } from "../lib/ratingLine";
 import { titleLine } from "../lib/player/ratingAsk";
 import { titleKey } from "../lib/profiles/titleMarks";
+import { canRetry } from "../lib/retryDownloads";
 import { settledPacks } from "../lib/seasonPack";
 import { putioEpisodes } from "../lib/putioMarks";
 import { airedEpisodes, episodeMark, markFor, seasonMark, seasonTransfer, statusText, transferFor, wholeSeasonInPutio, type MarkState } from "../lib/transfers";
@@ -25,6 +27,7 @@ import { useLibrary, useMyList } from "../state/hooks";
 import { useKids } from "../state/kids";
 import { useProfiles } from "../state/profiles";
 import { openRatingEditor, useYourRating } from "../state/ratingPrompt";
+import { useRetryDownloads } from "../state/retryDownloads";
 import { useTransfers } from "../state/transfers";
 import { CatalogShelf } from "./Home";
 // Cast & Crew links share the person page's styles.
@@ -113,6 +116,7 @@ function TitleView({ detail }: { detail: TitleDetail }) {
             </button>
             {detail.trailerKey && !kids && <button type="button" className="pill" onClick={() => setTrailer(true)}><TrailerIcon />Trailer</button>}
           </div>
+          {item.kind === "movie" && canGet && !files.some(isPutioEntry) && <FailedDownload tmdbID={item.tmdbID} />}
         </div>
       </section>
 
@@ -201,6 +205,11 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
     const t = seasonTransfer(pending, live, item.tmdbID, s.number);
     return t ? [{ number: s.number, transfer: t }] : [];
   });
+  /** The episode's own download, failed and worth trying again. */
+  const failedOf = (episode: number, files: LibraryEntry[]): PutioTransfer | undefined => {
+    const t = transferFor(pending, live, item.tmdbID, season, episode);
+    return t && !files.some(isPutioEntry) && canRetry(t, pending.find((x) => x.transferID === t.id), bad) ? t : undefined;
+  };
   const markOf = (episode: number, files: LibraryEntry[]): MarkState | undefined => {
     const t = transferFor(pending, live, item.tmdbID, season, episode);
     const p = t && pending.find((x) => x.transferID === t.id);
@@ -232,15 +241,31 @@ function Episodes({ detail, upNext, onVersions }: { detail: TitleDetail; upNext?
           <DownloadMark state={markFor(transfer, stalled.has(transfer.id))} />Getting Season {number} · {statusText(transfer, stalled.has(transfer.id))}
         </p>
       ))}
+      {!haveAll && get.canGet && <FailedDownload tmdbID={item.tmdbID} season={season} />}
       {episodes.isLoading && <p className="muted">Loading episodes…</p>}
       {(episodes.data ?? []).map((ep) => {
         const files = inSeason.filter((f) => f.match?.episode === ep.number);
         return (
           <EpisodeRow key={ep.number} detail={detail} season={season} episode={ep} isBest={best > 0 && ep.rating === best}
-            files={files} done={seen.has(ep.number)} mark={markOf(ep.number, files)} onVersions={onVersions} />
+            files={files} done={seen.has(ep.number)} mark={markOf(ep.number, files)} failed={failedOf(ep.number, files)} onVersions={onVersions} />
         );
       })}
     </section>
+  );
+}
+
+/** The title's (or season's) last download failed: why, and Retry. */
+function FailedDownload({ tmdbID, season }: { tmdbID: number; season?: number }) {
+  const { live, pending } = useTransfers();
+  const { busy, retry } = useRetryDownloads();
+  const t = transferFor(pending, live, tmdbID, season);
+  if (!t || !canRetry(t, pending.find((p) => p.transferID === t.id), badReleases())) return null;
+  return (
+    <p className="download-failed small">
+      <DownloadMark state={markFor(t)} />
+      <span className="error-text">{season !== undefined ? `Season ${season} didn't` : "Didn't"} download{t.error_message ? `: ${t.error_message}` : "."}</span>
+      <button type="button" className="pill pill-small" disabled={busy.size > 0} onClick={() => void retry([t])}><RefreshIcon size={16} />{busy.size ? "Retrying…" : "Retry"}</button>
+    </p>
   );
 }
 
@@ -256,11 +281,12 @@ function YourRating({ titleKey: key, item, watched, onRate }: { titleKey: string
   );
 }
 
-function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVersions }: {
-  detail: TitleDetail; season: number; episode: Episode; files: LibraryEntry[]; isBest: boolean; done: boolean; mark?: MarkState; onVersions: (t: GetTarget) => void;
+function EpisodeRow({ detail, season, episode, files, isBest, done, mark, failed, onVersions }: {
+  detail: TitleDetail; season: number; episode: Episode; files: LibraryEntry[]; isBest: boolean; done: boolean; mark?: MarkState; failed?: PutioTransfer; onVersions: (t: GetTarget) => void;
 }) {
   const lib = useLibrary();
   const get = useGetAndWatch();
+  const { busy, retry } = useRetryDownloads();
   const kids = useKids().active;
   const [menu, setMenu] = useState(false);
   const profileID = useProfiles().active?.id ?? "";
@@ -298,6 +324,8 @@ function EpisodeRow({ detail, season, episode, files, isBest, done, mark, onVers
       <div className="episode-actions">
         {watched ? (
           <Link to={playPath(watched.id)} className="round-button round-primary" aria-label={`Play episode ${episode.number}`}><PlayIcon /></Link>
+        ) : failed && get.canGet ? (
+          <button type="button" className="round-button" disabled={busy.size > 0} aria-label={`Retry episode ${episode.number}`} title="Retry" onClick={() => void retry([failed])}><RefreshIcon size={20} /></button>
         ) : !upcoming && get.canGet ? (
           <button type="button" className="round-button" disabled={get.busy} aria-label={`Get episode ${episode.number}`} onClick={() => get.getBest(target)}><CloudDown size={20} /></button>
         ) : null}

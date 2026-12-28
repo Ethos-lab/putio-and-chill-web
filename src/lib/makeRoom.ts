@@ -81,6 +81,9 @@ export interface RoomPlan {
   suggested: number[];
 }
 
+/** What's being got, for keeping what's already there of it. */
+export interface RoomTarget { tmdbID: number; kind: MediaKind; season?: number }
+
 export interface RoomRules {
   /** Files watched to the end. */
   watched: ReadonlySet<number>;
@@ -89,7 +92,9 @@ export interface RoomRules {
   /** My List, as "movie-603" / "tv-1399". */
   myList: ReadonlySet<string>;
   /** What's being got: the same movie, or the same show's season, is kept. */
-  target?: { tmdbID: number; kind: MediaKind; season?: number };
+  target?: RoomTarget;
+  /** More being got with it (Retry All): kept too. */
+  otherTargets?: RoomTarget[];
   /** Folders downloads are saving into: they, and the folders holding them, are kept. */
   busyFolders?: ReadonlySet<number>;
   topLevelFolders?: string[];
@@ -124,10 +129,12 @@ function isInProgress(entry: LibraryEntry, rules: RoomRules) {
 }
 
 function isTarget(entry: LibraryEntry, rules: RoomRules) {
-  const t = rules.target, m = entry.match;
-  if (!t || !m || !(t.tmdbID > 0) || m.tmdbID !== t.tmdbID || m.kind !== t.kind) return false;
-  if (t.kind !== "tv" || t.season === undefined || m.season === undefined) return true;
-  return t.season === m.season;
+  const m = entry.match;
+  if (!m) return false;
+  return [...(rules.target ? [rules.target] : []), ...(rules.otherTargets ?? [])].some((t) => {
+    if (!(t.tmdbID > 0) || m.tmdbID !== t.tmdbID || m.kind !== t.kind) return false;
+    return t.kind !== "tv" || t.season === undefined || m.season === undefined || t.season === m.season;
+  });
 }
 
 /** The one unseen longest first: last watched, or when put.io got it if never (no date: last); then by id. */
