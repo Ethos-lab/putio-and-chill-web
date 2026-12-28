@@ -70,7 +70,7 @@ a.files-crumb:hover, button.files-crumb:hover { color: #fff; background: rgba(25
 .files-bar {
   position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 16;
   width: min(600px, calc(100% - 20px)); display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 18px;
-  border-radius: 999px; background: rgba(30, 30, 38, 0.92); border: 1px solid var(--border-strong);
+  border-radius: 999px; background: rgba(14, 34, 31, 0.92); border: 1px solid var(--border-strong);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
 }
 .files-bar-count { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -1,6 +1,6 @@
 # Features
 
-Everything the web version of Putio & Chill does, by area. It is a port of the
+Everything the web version of Arcana does, by area. It is a port of the
 [native app](https://github.com/Ethos-lab/putio-and-chill) for iPhone, iPad and Apple TV; the last section
 lists what the web version leaves out.
 
@@ -98,11 +98,11 @@ lists what the web version leaves out.
   tries in a row lock the pad for a minute.
 - **Where it's asked**: inside a Kids profile, to open Settings or Who's watching? (the avatar in the top bar), to
   switch to another profile or manage profiles, and to sign out. Staying in the same Kids profile needs no PIN.
-- **Forgot PIN?**: on the web it only explains: "To reset the PIN, open Putio & Chill on an iPhone, iPad or Mac, go
+- **Forgot PIN?**: on the web it only explains: "To reset the PIN, open Arcana on an iPhone, iPad or Mac, go
   to Settings → Change PIN and choose Forgot PIN? there. The new PIN works here too once it syncs." The app's Forgot
   PIN? asks for the put.io password, so a child can't use it. While the pad is open after Forgot PIN?, the web reads
   put.io again each time the tab comes back, so the new PIN works at once. When a Kids profile exists but no PIN does
-  (made on another device or by an older version), the pad says "No PIN is set yet. Make one in Putio & Chill on an
+  (made on another device or by an older version), the pad says "No PIN is set yet. Make one in Arcana on an
   iPhone, iPad or Mac." and no digits get through. A parent can also make one on the web from an ordinary profile:
   changing a Kids profile's birth month or year, or making a profile a Kids profile, asks for one.
 - **Why the web doesn't reset the PIN itself**: a web page can't make put.io ask for the password. The web's own
@@ -293,7 +293,7 @@ profile's progress is sent to it; another profile reports nothing.
 
 ### What each kind needs
 
-The browser talks to your servers itself. Nothing goes through Putio & Chill's servers, and no password or token is
+The browser talks to your servers itself. Nothing goes through Arcana's servers, and no password or token is
 ever put in a URL.
 
 | Kind | An https address | A plain http address on your network | Needs from the server |
@@ -311,7 +311,7 @@ secure page. Use the server's https:// address." Outside your home network, http
 Most WebDAV servers don't tell browsers that a page on another site may talk to them, so the browser refuses before
 the server sees a request. The server has to answer this site's requests with these headers:
 
-- `Access-Control-Allow-Origin` set to this site's address (the address you open Putio & Chill at);
+- `Access-Control-Allow-Origin` set to this site's address (the address you open Arcana at);
 - `Access-Control-Allow-Methods` including `GET`, `HEAD`, `PROPFIND` and `OPTIONS`;
 - `Access-Control-Allow-Headers` including `Authorization`, `Depth`, `Content-Type` and `Range`;
 - an answer to the browser's `OPTIONS` check, without needing a sign-in (204).

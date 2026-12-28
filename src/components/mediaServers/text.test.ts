@@ -73,7 +73,7 @@ describe("Media Servers text", () => {
     expect(MEDIA_SERVERS_TEXT.jellyfinAddressFooter).toBe("Use the address you open Jellyfin with. http:// works on your home network; anywhere else needs https://.");
     expect(MEDIA_SERVERS_TEXT.webdavAddressFooter).toBe("The address of the WebDAV share. Outside your home network it needs https://.");
     expect(MEDIA_SERVERS_TEXT.quickConnectHelp).toBe("In Jellyfin, open your profile → Quick Connect and enter this code.");
-    expect(MEDIA_SERVERS_TEXT.browserFooter).toBe("Putio & Chill talks to your servers from this browser; nothing goes through our servers. Addresses need https://, except home-network addresses in Chrome and Edge, which ask first. WebDAV servers must allow this site (see Help).");
+    expect(MEDIA_SERVERS_TEXT.browserFooter).toBe("Arcana talks to your servers from this browser; nothing goes through our servers. Addresses need https://, except home-network addresses in Chrome and Edge, which ask first. WebDAV servers must allow this site (see Help).");
     expect([MEDIA_SERVERS_TEXT.addJellyfin, MEDIA_SERVERS_TEXT.addPlex, MEDIA_SERVERS_TEXT.addWebDAV, MEDIA_SERVERS_TEXT.addFolder])
       .toEqual(["Add Jellyfin Server", "Add Plex Account", "Add WebDAV Server", "Add Folder"]);
     expect([MEDIA_SERVERS_TEXT.showInLibrary, MEDIA_SERVERS_TEXT.removeAccount, MEDIA_SERVERS_TEXT.allowAccess]).toEqual(["Show in Library", "Remove Account", "Allow access"]);
@@ -91,7 +91,7 @@ describe("Media Servers text", () => {
   });
   it("the browser footer's Help is a link; the words around it stay as they are", () => {
     expect(footerWithHelp(MEDIA_SERVERS_TEXT.browserFooter)).toEqual({
-      before: "Putio & Chill talks to your servers from this browser; nothing goes through our servers. Addresses need https://, except home-network addresses in Chrome and Edge, which ask first. WebDAV servers must allow this site (see ",
+      before: "Arcana talks to your servers from this browser; nothing goes through our servers. Addresses need https://, except home-network addresses in Chrome and Edge, which ask first. WebDAV servers must allow this site (see ",
       link: "Help",
       after: ").",
     });

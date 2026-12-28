@@ -60,7 +60,7 @@ export const MEDIA_SERVERS_TEXT = {
   footer: "Titles in more than one library play from the one you watched last.",
   plexFooter: "Hidden servers leave your library; their watch progress comes back from Plex when you show them again.",
   foldersUnsupported: FOLDER_TEXT.unsupported,
-  browserFooter: "Putio & Chill talks to your servers from this browser; nothing goes through our servers. Addresses need https://, except home-network addresses in Chrome and Edge, which ask first. WebDAV servers must allow this site (see Help).",
+  browserFooter: "Arcana talks to your servers from this browser; nothing goes through our servers. Addresses need https://, except home-network addresses in Chrome and Edge, which ask first. WebDAV servers must allow this site (see Help).",
 
   removeTitle: (name: string) => `Remove ${name}?`,
   removeBody: "Its videos leave your library. You can add it again later.",

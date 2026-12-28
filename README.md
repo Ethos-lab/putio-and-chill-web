@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/home.jpg" alt="Putio & Chill on the web: Home" width="100%">
+<img src="docs/images/home.jpg" alt="Arcana on the web: Home" width="100%">
 
 <br>
 
@@ -8,7 +8,7 @@
 <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white">
 <img alt="Vite 6" src="https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white">
 <img alt="Cloudflare Pages" src="https://img.shields.io/badge/Cloudflare-Pages-F38020?logo=cloudflare&logoColor=white">
-<img alt="Tests" src="https://img.shields.io/badge/tests-1000%2B%20passing-34C759">
+<img alt="Tests" src="https://img.shields.io/badge/tests-2100%2B%20passing-34C759">
 
 **The put.io client for the browser.**<br>
 Browse every movie and show, send the best release to put.io in one click,<br>
@@ -21,9 +21,9 @@ and watch with your progress and subtitles on any computer.
 
 <br>
 
-## Why Putio & Chill
+## Why Arcana
 
-put.io is a great place to keep movies and shows. Putio & Chill makes it feel like a streaming service: your library
+put.io is a great place to keep movies and shows. Arcana makes it feel like a streaming service: your library
 matched to rich artwork and ratings, smart discovery, one-click "Get & Watch" and a real player. This is the web
 version of the [native app](https://github.com/Ethos-lab/putio-and-chill): the same library, the same
 Get & Watch rules and the same put.io folders, in any modern browser, with nothing to install. Profiles are shared
@@ -167,7 +167,7 @@ vite.config.ts       Dev server, with the development proxy
 
 ## Disclaimer
 
-Putio & Chill is a personal project, not affiliated with put.io, TMDB, IMDb, Trakt, OpenSubtitles or
+Arcana is a personal project, not affiliated with put.io, TMDB, IMDb, Trakt, OpenSubtitles or
 any release source. You are responsible for what you download; follow the laws where you live and the terms of the
 services you connect.
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Putio & Chill on the web is a single-page React app: pages and components on top of a logic layer ported from the
+Arcana on the web is a single-page React app: pages and components on top of a logic layer ported from the
 native app's Swift package, talking to put.io, TMDB and the user's own search sources straight from the browser, with a small
 same-origin proxy for the few services that don't allow that.
 

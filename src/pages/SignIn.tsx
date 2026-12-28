@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Logo } from "../components/Icons";
+import { Mark, Wordmark } from "../components/Icons";
 
 // The code panel loads with this page only (it's shown after put.io revoked a sign-in, or in a dialog).
 const PutioCodeSignIn = lazy(() => import("../components/PutioCodeSignIn").then((m) => ({ default: m.PutioCodeSignIn })));
@@ -10,8 +10,8 @@ export function SignIn({ onContinue }: { onContinue: () => void }) {
   return (
     <main className="signin">
       <div className="signin-card">
-        <Logo size={56} />
-        <h1 className="display-small">Putio &amp; Chill</h1>
+        <Mark size={64} />
+        <h1 className="signin-wordmark"><Wordmark /></h1>
         <p className="muted">put.io signed you out.</p>
         <Suspense fallback={<div className="device-code" aria-hidden="true">······</div>}>
           <PutioCodeSignIn />

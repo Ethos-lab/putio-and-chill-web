@@ -95,7 +95,7 @@ describe("Jellyfin source", () => {
     expect(stream.type).toBe("hls");
     if (stream.type !== "hls") return;
     expect(stream.url).toMatch(/^https:\/\/jf\.example\.com\/Videos\/ep-2\/master\.m3u8\?mediaSourceId=ep-2&videoCodec=h264&audioCodec=aac&playSessionId=[0-9a-f-]{36}$/);
-    expect(stream.headers).toEqual({ Authorization: 'MediaBrowser Client="Putio and Chill", Device="Web browser", DeviceId="d", Version="5.0", Token="T"' });
+    expect(stream.headers).toEqual({ Authorization: 'MediaBrowser Client="Arcana", Device="Web browser", DeviceId="d", Version="5.0", Token="T"' });
   });
   it("reports go to the right calls with one session per playback", async () => {
     const srv = fakeJellyfin();

@@ -36,6 +36,6 @@ describe("Search Sources page text", () => {
   });
 
   it("explains where the file goes", () => {
-    expect(NO_FILE_TEXT).toBe("Search sources come from a file named search-sources.json in the top folder of your put.io (Your Files, not inside a folder). The Putio & Chill app on iPhone, iPad, Mac and Apple TV reads the same file. Upload it on put.io's website, then tap Reload.");
+    expect(NO_FILE_TEXT).toBe("Search sources come from a file named search-sources.json in the top folder of your put.io (Your Files, not inside a folder). The Arcana app on iPhone, iPad, Mac and Apple TV reads the same file. Upload it on put.io's website, then tap Reload.");
   });
 });

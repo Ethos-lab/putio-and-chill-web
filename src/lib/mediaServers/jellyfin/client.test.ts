@@ -21,13 +21,13 @@ describe("Jellyfin client", () => {
   it("sends native's header, with the token only in it", async () => {
     const { f, seen } = recorder({ "GET /System/Info/Public": { ServerName: "Home", Id: "s1", Version: "10.10.3" } });
     expect(await client(f, "TOKEN").publicInfo()).toEqual({ name: "Home", serverID: "s1", version: "10.10.3" });
-    expect(seen[0]!.headers.get("authorization")).toBe('MediaBrowser Client="Putio and Chill", Device="Web browser", DeviceId="dev-1", Version="5.0", Token="TOKEN"');
+    expect(seen[0]!.headers.get("authorization")).toBe('MediaBrowser Client="Arcana", Device="Web browser", DeviceId="dev-1", Version="5.0", Token="TOKEN"');
     expect(seen[0]!.url).not.toContain("TOKEN");
   });
   it("without a token, the header has none", async () => {
     const { f, seen } = recorder({ "GET /System/Info/Public": { ServerName: "Home", Id: "s1" } });
     await client(f).publicInfo();
-    expect(seen[0]!.headers.get("authorization")).toBe('MediaBrowser Client="Putio and Chill", Device="Web browser", DeviceId="dev-1", Version="5.0"');
+    expect(seen[0]!.headers.get("authorization")).toBe('MediaBrowser Client="Arcana", Device="Web browser", DeviceId="dev-1", Version="5.0"');
   });
   it("a server without an id isn't Jellyfin (native: it doesn't decode)", async () => {
     const { f } = recorder({ "GET /System/Info/Public": { ServerName: "Home" } });

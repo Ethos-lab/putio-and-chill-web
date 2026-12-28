@@ -142,7 +142,7 @@ describe("the PIN pad", () => {
   it("no PIN set: the keys are off while the current one is asked, and the notice points to the apps", () => {
     const e = startPin("check");
     expect(keysEnabled(e, "notSet")).toBe(false);
-    expect(pinNotice(e, "notSet")).toBe("No PIN is set yet. Make one in Putio & Chill on an iPhone, iPad or Mac.");
+    expect(pinNotice(e, "notSet")).toBe("No PIN is set yet. Make one in Arcana on an iPhone, iPad or Mac.");
     // With no PIN there is nothing to forget (native shows Change PIN only when one exists).
     expect(canForget(e, "notSet")).toBe(false);
     // Making one needs no PIN first.
@@ -162,7 +162,7 @@ describe("the PIN pad", () => {
 
   it("the Forgot PIN? text sends the parent to the apps, and never to a put.io sign-in here", () => {
     expect(FORGOT_PIN_HELP).toBe(
-      "To reset the PIN, open Putio & Chill on an iPhone, iPad or Mac, go to Settings → Change PIN and choose Forgot PIN? there. The new PIN works here too once it syncs.",
+      "To reset the PIN, open Arcana on an iPhone, iPad or Mac, go to Settings → Change PIN and choose Forgot PIN? there. The new PIN works here too once it syncs.",
     );
     expect(FORGOT_PIN_HELP).not.toMatch(/put\.io\/link/u);
   });

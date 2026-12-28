@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import { bytes } from "../lib/format";
 import { useAccount } from "../state/hooks";
 import { useProfiles } from "../state/profiles";
-import { ChevronLeft, GearIcon, Logo } from "./Icons";
+import { ChevronLeft, GearIcon, Mark, Wordmark } from "./Icons";
 import { Avatar } from "./profiles/Avatar";
 
 const tabs = [
@@ -44,7 +44,7 @@ export function TopBar({ back = false, overlay = false }: { back?: boolean; over
       {back ? (
         <button type="button" className="icon-button" aria-label="Back" onClick={() => navigate(-1)}><ChevronLeft /></button>
       ) : (
-        <Link to="/" className="brand"><Logo />Putio &amp; Chill</Link>
+        <Link to="/" className="brand"><Mark /><Wordmark /></Link>
       )}
       <nav aria-label="Sections" className="tabs">
         {tabs.map((t) => (

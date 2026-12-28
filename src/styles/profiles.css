@@ -6,7 +6,7 @@
 .avatar-profile .profile-avatar { box-shadow: 0 0 0 2px #fff; }
 
 /* Who's watching?: full page on the dark ambient ground. */
-.profiles-page { position: relative; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 40px 20px; background: radial-gradient(1000px 600px at 50% -10%, rgba(91, 79, 224, 0.22), transparent 65%), radial-gradient(900px 500px at 90% 110%, rgba(255, 138, 76, 0.10), transparent 60%), var(--bg); }
+.profiles-page { position: relative; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 40px 20px; background: radial-gradient(1000px 600px at 50% -10%, rgba(23, 132, 111, 0.28), transparent 65%), radial-gradient(900px 500px at 90% 110%, rgba(232, 161, 71, 0.10), transparent 60%), var(--bg); }
 .profiles-close { position: absolute; top: 20px; right: var(--gutter); }
 .profiles-content { width: min(760px, 100%); display: flex; flex-direction: column; align-items: center; gap: 36px; }
 .profiles-title { font-size: clamp(34px, 4.4vw, 44px); font-weight: 700; text-align: center; }

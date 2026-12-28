@@ -3,7 +3,7 @@
 import { SOURCES_FILE_NAME, type SourceProblem } from "../api/sources/recipes/sourcesFile";
 import type { SourcesStatus } from "./sourcesFile";
 
-export const NO_FILE_TEXT = `Search sources come from a file named ${SOURCES_FILE_NAME} in the top folder of your put.io (Your Files, not inside a folder). The Putio & Chill app on iPhone, iPad, Mac and Apple TV reads the same file. Upload it on put.io's website, then tap Reload.`;
+export const NO_FILE_TEXT = `Search sources come from a file named ${SOURCES_FILE_NAME} in the top folder of your put.io (Your Files, not inside a folder). The Arcana app on iPhone, iPad, Mac and Apple TV reads the same file. Upload it on put.io's website, then tap Reload.`;
 
 /** "just now", "2 min ago", "3 h ago", "1 day ago". */
 export function readAgo(time: number, now = Date.now()): string {

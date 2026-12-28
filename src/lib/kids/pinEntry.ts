@@ -28,12 +28,12 @@ export interface PinActions {
 
 export const WRONG_PIN = "Wrong PIN. Try again.";
 export const PINS_DIFFER = "The PINs didn't match. Try again.";
-export const NO_PIN_YET = "No PIN is set yet. Make one in Putio & Chill on an iPhone, iPad or Mac.";
+export const NO_PIN_YET = "No PIN is set yet. Make one in Arcana on an iPhone, iPad or Mac.";
 export const PIN_NOT_SAVED = "Couldn't save the PIN. Try again.";
 /** "Forgot PIN?" on the web only explains: the reset happens in the native app, whose Forgot PIN? asks for the put.io
  * password. (A browser signed in to put.io would let a child approve a put.io/link code here.) */
 export const FORGOT_PIN_HELP =
-  "To reset the PIN, open Putio & Chill on an iPhone, iPad or Mac, go to Settings → Change PIN and choose Forgot PIN? there. The new PIN works here too once it syncs.";
+  "To reset the PIN, open Arcana on an iPhone, iPad or Mac, go to Settings → Change PIN and choose Forgot PIN? there. The new PIN works here too once it syncs.";
 
 export const lockedText = (seconds: number): string => `Too many tries. Try again in ${seconds} seconds.`;
 

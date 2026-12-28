@@ -155,7 +155,7 @@ describe("Plex server client", () => {
     expect(Object.fromEntries(u.searchParams)).toEqual({
       path: "/library/metadata/501", mediaIndex: "0", partIndex: "0", protocol: "hls", fastSeek: "1", directPlay: "0",
       directStream: "1", directStreamAudio: "1", videoCodec: "h264", audioCodec: "aac", session: "S",
-      "X-Plex-Session-Identifier": "S", "X-Plex-Product": "Putio and Chill", "X-Plex-Platform": "iOS",
+      "X-Plex-Session-Identifier": "S", "X-Plex-Product": "Arcana", "X-Plex-Platform": "iOS",
       "X-Plex-Client-Identifier": "d", "X-Plex-Client-Profile-Extra": PROFILE_EXTRA,
     });
     expect(u.href).not.toContain("TOKEN");
@@ -184,7 +184,7 @@ describe("Plex server client", () => {
       .toMatch(/^https:\/\/host\.example\/plex\/video\//);
   });
   it("headers: the X-Plex headers with the server's token", () => {
-    expect(server().client.headers()).toMatchObject({ "X-Plex-Token": "SRVTOKEN", "X-Plex-Client-Identifier": "dev-1", "X-Plex-Product": "Putio and Chill" });
+    expect(server().client.headers()).toMatchObject({ "X-Plex-Token": "SRVTOKEN", "X-Plex-Client-Identifier": "dev-1", "X-Plex-Product": "Arcana" });
   });
   it("text: a key read with the header", async () => {
     const { client, seen } = server(() => new Response("1\n00:00:01,000 --> 00:00:02,000\nHi\n"));

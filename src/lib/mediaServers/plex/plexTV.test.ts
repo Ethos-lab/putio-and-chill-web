@@ -14,7 +14,7 @@ describe("plex.tv", () => {
     expect(await client.createPin()).toEqual({ id: 7, code: "ABCD" });
     expect(seen[0]!.method).toBe("POST");
     expect(seen[0]!.url).toBe("https://plex.tv/api/v2/pins");
-    expect(seen[0]!.headers.get("x-plex-product")).toBe("Putio and Chill");
+    expect(seen[0]!.headers.get("x-plex-product")).toBe("Arcana");
     expect(seen[0]!.headers.get("x-plex-client-identifier")).toBe("dev-1");
     expect(seen[0]!.headers.get("x-plex-platform")).toBe("Web");
     expect(seen[0]!.headers.get("accept")).toBe("application/json");

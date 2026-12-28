@@ -1,5 +1,5 @@
 /** Stroke icons in the app's style (decorative: buttons carry their own labels). */
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 
 type Props = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -19,7 +19,7 @@ export const PlusIcon = (p: Props) => <Icon {...p}><path d="M12 5v14M5 12h14" />
 export const CheckIcon = (p: Props) => <Icon strokeWidth={2.6} {...p}><path d="M5 12l5 5L20 7" /></Icon>;
 /** Filled marks (DownloadMark): a dark glyph on a disc of the current color. */
 const Disc = ({ children, ...p }: Props) => (
-  <Icon {...p}><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" /><g stroke="#07070b" strokeWidth={2.4}>{children}</g></Icon>
+  <Icon {...p}><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" /><g stroke="#030b0a" strokeWidth={2.4}>{children}</g></Icon>
 );
 export const CheckCircleIcon = (p: Props) => <Disc {...p}><path d="M7.5 12.2l3 3 6-6.2" /></Disc>;
 export const ClockIcon = (p: Props) => <Disc {...p}><path d="M12 7v5.2l3.2 2" /></Disc>;
@@ -56,7 +56,25 @@ export const Back10 = (p: Props) => (
 export const Forward10 = (p: Props) => (
   <Icon strokeWidth={1.8} {...p}><path d="M20 12a8 8 0 1 1-2.4-5.7" /><path d="M20 4v4h-4" /><text x="12" y="15.2" fontSize="7" fontWeight="700" textAnchor="middle" fill="currentColor" stroke="none">10</text></Icon>
 );
-/** The iPhone app's icon (public/icon-192.png, made from its AppIcon), with the iOS corner rounding. */
-export const Logo = ({ size = 32 }: { size?: number }) => (
-  <img src="/icon-192.png" width={size} height={size} alt="" style={{ borderRadius: size * 0.225, flex: "none" }} />
-);
+/** Arcana's hand of three cards, the middle one with the play button; the gap around it is see-through.
+ * The artwork comes from the native app's brand/make.py, like the icons in public/. `size` is its height. */
+export const Mark = ({ size = 28 }: { size?: number }) => {
+  const id = useId();
+  const card = { x: 187.1, y: 118.95, width: 117.2, height: 188.5, rx: 14.3 };
+  return (
+    <svg className="mark" viewBox="79.3 106.9 332.8 231.4" width={(size * 332.8) / 231.4} height={size} aria-hidden="true">
+      <mask id={id}>
+        <rect x="70" y="100" width="352" height="246" fill="#fff" />
+        <rect x="175.2" y="107.05" width="141" height="212.3" rx="26.2" fill="#000" />
+      </mask>
+      <g mask={`url(#${id})`}>
+        <rect {...card} fill="#17846f" transform="translate(-76.3 18.3) rotate(-27 245.7 213.2)" />
+        <rect {...card} fill="#e8a147" transform="translate(76.3 18.3) rotate(27 245.7 213.2)" />
+      </g>
+      <rect {...card} fill="#f5ead8" />
+      <path d="M217.1 175.9 285 213.25 217.1 250.6Z" fill="#e8a147" stroke="#e8a147" strokeWidth="11.8" strokeLinejoin="round" />
+    </svg>
+  );
+};
+/** The name in its own lettering (public/wordmark.svg), in the color of the text around it. */
+export const Wordmark = () => <span className="wordmark" role="img" aria-label="Arcana" />;

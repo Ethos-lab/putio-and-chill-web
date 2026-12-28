@@ -9,17 +9,17 @@
 .surprise-scrim {
   position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(7, 7, 11, 0.85) 0%, rgba(7, 7, 11, 0) 70%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 22%, rgba(0, 0, 0, 0) 40%, rgba(7, 7, 11, 0.92) 78%, var(--bg) 100%);
+    linear-gradient(90deg, rgba(3, 11, 10, 0.85) 0%, rgba(3, 11, 10, 0) 70%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 22%, rgba(0, 0, 0, 0) 40%, rgba(3, 11, 10, 0.92) 78%, var(--bg) 100%);
 }
 
 .surprise-controls { display: flex; flex-direction: column; gap: 14px; padding: 0 var(--gutter); }
 .surprise-controls-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .surprise-label { letter-spacing: 0.25em; }
-.surprise-kind { background: rgba(30, 30, 38, 0.55); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.surprise-kind { background: rgba(14, 34, 31, 0.55); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .mood-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter)); padding: 4px var(--gutter); }
 .mood-chips::-webkit-scrollbar { display: none; }
-.mood-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border-strong); background: rgba(30, 30, 38, 0.5); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.mood-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border-strong); background: rgba(14, 34, 31, 0.5); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .mood-chip:hover { background: rgba(255, 255, 255, 0.2); }
 .mood-chip[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
 

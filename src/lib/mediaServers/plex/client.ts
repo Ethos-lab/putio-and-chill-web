@@ -232,7 +232,7 @@ export class PlexServerClient {
       ["path", p.key], ["mediaIndex", "0"], ["partIndex", "0"], ["protocol", "hls"], ["fastSeek", "1"], ["directPlay", "0"],
       ["directStream", p.directStreamVideo ? "1" : "0"], ["directStreamAudio", "1"], ["videoCodec", "h264"], ["audioCodec", "aac"],
       ...(p.relay ? RELAY_LIMIT : []),
-      ["session", p.session], ["X-Plex-Session-Identifier", p.session], ["X-Plex-Product", "Putio and Chill"], ["X-Plex-Platform", "iOS"],
+      ["session", p.session], ["X-Plex-Session-Identifier", p.session], ["X-Plex-Product", "Arcana"], ["X-Plex-Platform", "iOS"],
       ["X-Plex-Client-Identifier", this.p.deviceID], ["X-Plex-Client-Profile-Extra", PROFILE_EXTRA],
     ]);
   }

@@ -4,7 +4,7 @@
  * shows. */
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { hasTMDB } from "../api/tmdb";
-import { ChevronLeft, Logo } from "../components/Icons";
+import { ChevronLeft, Mark, Wordmark } from "../components/Icons";
 import { addFolder } from "../components/mediaServers/addFolder";
 import { PutioSignInDialog } from "../components/mediaServers/PutioSignInDialog";
 import { MISSING_TMDB_TEXT } from "../components/mediaServers/text";
@@ -50,7 +50,8 @@ function WelcomeScreen({ next, focusStart }: { next: () => void; focusStart: boo
     <section className="welcome-screen">
       <PosterWall />
       <div className="welcome-intro">
-        <h1 className="welcome-wordmark"><Logo size={56} />{T.wordmark}</h1>
+        <Mark size={108} />
+        <h1 className="welcome-wordmark"><Wordmark /></h1>
         <p className="welcome-tagline">{T.tagline}</p>
         {!hasTMDB && <p className="error-text small">{MISSING_TMDB_TEXT}</p>}
         <button ref={start} type="button" className="pill pill-primary welcome-primary" onClick={next}>{T.getStarted}</button>

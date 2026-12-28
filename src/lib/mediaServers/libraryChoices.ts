@@ -54,7 +54,6 @@ export function addedAnnouncement(before: LibraryChoice[], after: LibraryChoice[
 
 /** The welcome flow's other words (spec 2.14, verbatim). */
 export const WELCOME_TEXT = {
-  wordmark: "Putio & Chill",
   tagline: "Your movies and shows, from everywhere.",
   getStarted: "Get started",
   title: "Where are your movies?",

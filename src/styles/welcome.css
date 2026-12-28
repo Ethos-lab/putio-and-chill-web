@@ -3,7 +3,7 @@
 .welcome {
   min-height: 100vh;
   min-height: 100dvh;
-  background: radial-gradient(1200px 600px at 85% -10%, rgba(255, 138, 76, 0.10), transparent 60%), var(--bg);
+  background: radial-gradient(1200px 600px at 85% -10%, rgba(232, 161, 71, 0.10), transparent 60%), var(--bg);
 }
 
 /* Page 1 */
@@ -13,7 +13,7 @@
   padding: 24px max(28px, env(safe-area-inset-right)) max(44px, env(safe-area-inset-bottom)) max(28px, env(safe-area-inset-left));
   animation: welcome-in 0.5s ease-out;
 }
-.welcome-wordmark { display: flex; align-items: center; gap: 16px; margin: 0; font-size: clamp(40px, 8vw, 68px); font-weight: 200; letter-spacing: 0.04em; line-height: 1.05; }
+.welcome-wordmark { margin: 0; font-size: clamp(54px, 9vw, 74px); line-height: 1; color: var(--cream); }
 .welcome-tagline { margin: 0; font-size: clamp(19px, 2.4vw, 22px); color: rgba(255, 255, 255, 0.8); }
 .welcome-intro .error-text { margin: 0; }
 .welcome-primary { width: 100%; justify-content: center; margin-top: 10px; }

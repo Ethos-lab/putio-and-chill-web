@@ -1,4 +1,4 @@
-// Putio & Chill: adds a WebDAV server's sign-in to the video requests the page asked for (a <video> can't send
+// Arcana: adds a WebDAV server's sign-in to the video requests the page asked for (a <video> can't send
 // headers). Rules live in memory only, for a few hours; nothing is cached or logged. Everything else passes untouched.
 const LIFE_MS = 6 * 3_600_000;
 /** prefix → { origin, path, value, until, local } */

@@ -375,7 +375,7 @@ export function AboutPage() {
   return (
     <Group>
       <div className="settings-item settings-prose">
-        <p><span className="strong">Putio & Chill</span> for the web: pick a movie or show, send it to put.io, and watch it in the browser.</p>
+        <p><span className="strong">Arcana</span> for the web: pick a movie or show, send it to put.io, and watch it in the browser.</p>
         <p className="muted small">Movie and show data from TMDB. Versions come from the search sources in search-sources.json in your put.io, turned on in Settings → Search Sources; this site's small proxy asks them for you and reaches only the addresses in your own file. Videos stream from your put.io.</p>
         <p className="muted small">Intro times: TheIntroDB (theintrodb.org), community data, used read-only.</p>
         <p className="muted small">Your put.io sign-in, API keys and settings are kept only in this browser.</p>

@@ -73,4 +73,4 @@ export function detectLocalNetworkAccess(): Promise<boolean> {
 }
 
 export const REACH_BLOCKED = "This browser can't reach http:// addresses from a secure page. Use the server's https:// address.";
-export const REACH_ASKS = "This browser will ask to let Putio & Chill reach devices on your network. Allow it.";
+export const REACH_ASKS = "This browser will ask to let Arcana reach devices on your network. Allow it.";
