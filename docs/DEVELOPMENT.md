@@ -121,6 +121,9 @@ still the real one (it is only read).
   lists to the fake key that fake mode saves; any other key is refused.
 - **Old fake data** from before this part is seeded again, because the saved version moved to 3.
 - **Get** answers that the fake doesn't download anything, and search sources aren't read.
+- **Versions**: `VITE_FAKE_PUTIO=1 VITE_FAKE_PUTIO_VERSIONS=1 npm run dev` makes the two fake sources answer every search
+  with a long made-up list (`fakeVersions.ts`), a CAM and poor sound among them. A browser that ran the fake before keeps
+  its old sources file: clear the site data first.
 - **Failed downloads**: `VITE_FAKE_PUTIO=1 VITE_FAKE_PUTIO_FAILED=1 npm run dev` adds three failed downloads, two of them
   for lack of space, with 1 GB free. Retry All asks once and deletes *Inside Out*; a reload starts the downloads over,
   but the movie stays deleted until the site data is cleared.

@@ -130,8 +130,6 @@ h2 { font-size: 21px; font-weight: 600; }
 .not-available { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 72px 16px; text-align: center; color: var(--muted); }
 .not-available-title { margin: 0; font-size: 22px; color: #fff; }
 .best { color: var(--okay); font-weight: 600; }
-.tag { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); font-size: 12px; font-weight: 600; }
-.tag-strong { background: #fff; color: #000; }
 
 /* Hero */
 .hero { position: relative; height: min(76vh, 680px); min-height: 520px; background: #141a22; overflow: hidden; }
@@ -219,11 +217,6 @@ h2 { font-size: 21px; font-weight: 600; }
 .dialog-small { width: min(440px, 100%); }
 .dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .dialog-head h2 { font-size: 22px; margin-top: 4px; }
-.versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.versions li { display: flex; align-items: center; gap: 14px; padding: 12px; border-radius: 14px; background: var(--surface); }
-.version-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.version-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.version-name { font-size: 13px; overflow-wrap: anywhere; color: rgba(255, 255, 255, 0.85); }
 .trailer { width: min(1100px, 100%); aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #000; }
 .trailer iframe { width: 100%; height: 100%; border: 0; }
 .toast-region { position: fixed; left: 0; right: 0; bottom: 28px; display: flex; justify-content: center; pointer-events: none; z-index: 30; }

@@ -68,6 +68,7 @@ same-origin proxy for the few services that don't allow that.
 | `makeRoom.ts`, `makeRoomRun.ts` | Make Room: whole downloads ordered by last seen, and the deletes (asked once, or without asking) |
 | `retryDownloads.ts` | Retry and Retry All: which failed downloads can be tried again, and trying them |
 | `sizeLimit.ts`, `versionFilter.ts` | The max size bar's scale, and the resolutions Versions lists |
+| `versionText.ts`, `releaseQuality.ts` | A version in plain words and the groups Versions shows; what marks one as CAM or low quality |
 | `folders.ts` | put.io folder layout (`Movies`, `TV Series/<Show>/Season N`), finding or creating folders |
 | `folderMerge.ts`, `folderMergeRun.ts` | The one-time merge of the old `AMDB/…` folders: a pure planner and the runner that calls put.io |
 | `settings.ts` | The settings model and store (the native app's AppSettings, minus what only a device can do); which ones are personal |
@@ -184,8 +185,8 @@ every playlist and segment request instead.
 
 - `pages/`: one file per route (see `App.tsx`). `Browse.tsx` (lazy) is the Movies and TV pages, `MDBListPages.tsx` (lazy) the MDBList pages, and Surprise is lazy too. The player is
   lazy-loaded so hls.js is only fetched when something plays.
-- `components/`: `Hero`, `Shelf` and `Cards` (every row on every page), `GetAndWatch` (the Get & Watch hook and the
-  Versions dialog), `TopBar`, `player/` (subtitle menu and overlay, audio/speed menus, Next Up card, Skip Intro, Go to Time),
+- `components/`: `Hero`, `Shelf` and `Cards` (every row on every page), `GetAndWatch` (the Get & Watch hook), `Versions` (the
+  Versions list), `TopBar`, `player/` (subtitle menu and overlay, audio/speed menus, Next Up card, Skip Intro, Go to Time),
   `RatingHost` and `RatingCard` (the "How was it?" card, shown outside the player; the card loads on demand),
   `files/` (dialogs, menus, folder picker, the pure list logic), `settings/` (the pages, controls, subtitle style
   editor, folder picker), `profiles/` (Who's watching?, the avatar and icons, the profile editor, the PIN pad and the

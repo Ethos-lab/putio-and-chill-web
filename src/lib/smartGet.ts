@@ -9,6 +9,7 @@ import { loadSettings, type AppSettings, type SmartGetRule } from "./settings";
 import type { ReleaseSnapshot } from "../api/sources";
 import { explain, userMessage, type NoMatchReason } from "./getReasons";
 import type { GetTarget } from "./releaseQuery";
+import { qualityIssues } from "./releaseQuality";
 import { isDiscImage, type ReleaseRejection } from "./releaseSafety";
 import { readJSON, writeJSON, writeString } from "./storage";
 import { bytes } from "./format";
@@ -19,7 +20,8 @@ import { coverageOf, transfersToCancel, type Coverage } from "./versionReplacer"
 /** The preferred quality with the most seeders; else the nearest lower one; else the nearest higher one; unknown
  * quality last. Never a camera recording, never one bigger than the size cap (unknown sizes are allowed), never a
  * release nobody seeds (unless no release says how many seed it), never a disc image (put.io can't stream one). "Best"
- * (null) prefers 8K and works down. */
+ * (null) prefers 8K and works down. Another poor copy (an early one, bad sound, far too small: `qualityIssues`) is taken
+ * only when there's nothing better in any resolution. */
 export function pickRelease(releases: Release[], rule: SmartGetRule): Release | undefined {
   const cap = rule.maxSizeGB !== null ? rule.maxSizeGB * 1_000_000_000 : undefined;
   const usable = releases.filter((r) => r.parsed.source !== "CAM" && !isDiscImage(r.name) && (cap === undefined || r.sizeBytes === undefined || r.sizeBytes <= cap));
@@ -32,7 +34,8 @@ export function pickRelease(releases: Release[], rule: SmartGetRule): Release | 
     if (res === 0) return 10_000;
     return res < preferred ? 10 + (preferred - res) : 5_000 + (res - preferred);
   };
-  return [...pool].sort((a, b) => priority(a) - priority(b) || (b.seeders ?? 0) - (a.seeders ?? 0))[0];
+  const poor = (r: Release) => (qualityIssues(r).length ? 1 : 0);
+  return [...pool].sort((a, b) => poor(a) - poor(b) || priority(a) - priority(b) || (b.seeders ?? 0) - (a.seeders ?? 0))[0];
 }
 
 /** `pickRelease`, then a look at the winner's files (`check`); a fake is set aside and the next best taken, up to

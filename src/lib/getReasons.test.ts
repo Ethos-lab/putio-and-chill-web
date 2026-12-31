@@ -9,6 +9,12 @@ const release = (name: string, seeders: number | undefined, gb = 2): Release => 
 const rule = { resolution: 1080, maxSizeGB: 10 };
 
 describe("explain", () => {
+  it("says when only cinema recordings were found", () => {
+    const counts = explain([release("X.2024.1080p.HDCAM", 900), release("X.2024.TS", 5)], { resolution: 1080, maxSizeGB: null }, 0);
+    expect(counts).toEqual({ found: 2, dead: 0, tooBig: 0, discImage: 0, fake: 0, camera: 2 });
+    expect(reasonMessage({ kind: "noneUsable", failed: [], ...counts }, "X")).toBe("Found 2 versions of X, but none can be used: 2 are cinema recordings.");
+  });
+
   it("counts why releases were left out", () => {
     const releases = [
       release("X.2024.1080p.WEB", 0), release("X.2024.720p.WEB", 0), release("X.2024.2160p.WEB", 40, 30),

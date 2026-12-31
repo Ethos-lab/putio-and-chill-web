@@ -87,17 +87,17 @@ export function mergeReleases(existing: Release[], incoming: Release[]): Release
   return [...byKey.values()];
 }
 
-export type ReleaseSort = "seeders" | "size" | "quality";
+export type ReleaseSort = "seeders" | "largest" | "smallest";
 
 /** Most seeders (then quality), biggest, or best quality (then seeders); unknowns last. */
 export function sortReleases(list: Release[], sort: ReleaseSort): Release[] {
   const seeds = (r: Release) => r.seeders ?? -1;
-  const size = (r: Release) => r.sizeBytes ?? -1;
   return [...list].sort((a, b) => {
     switch (sort) {
       case "seeders": return seeds(b) - seeds(a) || b.parsed.resolution - a.parsed.resolution;
-      case "size": return size(b) - size(a);
-      case "quality": return b.parsed.resolution - a.parsed.resolution || seeds(b) - seeds(a);
+      // An unknown size goes last either way.
+      case "largest": return (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1);
+      case "smallest": return (a.sizeBytes ?? Number.MAX_SAFE_INTEGER) - (b.sizeBytes ?? Number.MAX_SAFE_INTEGER);
     }
   });
 }

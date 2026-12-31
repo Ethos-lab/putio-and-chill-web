@@ -8,7 +8,8 @@
  * Media servers (Jellyfin, Plex and plex.tv, WebDAV) and a folder picker are faked in fakeMediaServers.ts; their
  * requests come through here. A search-sources.json with two made-up sources is added once, so Get shows and the Get
  * gate can be closed by turning both off in Settings.
- * `VITE_FAKE_PUTIO_FAILED=1` adds three failed downloads, two of them for lack of space, with put.io nearly full. */
+ * `VITE_FAKE_PUTIO_FAILED=1` adds three failed downloads, two of them for lack of space, with put.io nearly full.
+ * `VITE_FAKE_PUTIO_VERSIONS=1` makes the search sources answer with made-up versions, for the Versions list. */
 import { PutioClient, type PutioAccount, type PutioFile, type PutioTransfer } from "../api/putio";
 import { makePin } from "../lib/kids/kidsPin";
 import { defaultPersonalSettings, encodeProfile, newProfile, type Profile } from "../lib/profiles/profileFile";
@@ -20,6 +21,7 @@ import { loadSettings, updateSettings } from "../lib/settings";
 import { savePendingTransfers, type PendingTransfer } from "../lib/smartGet";
 import { keys } from "../lib/storage";
 import { FAKE_IMDB_LINK, FAKE_MDBLIST_KEY, handleDiscovery, ownsDiscovery } from "./fakeDiscovery";
+import { fakeVersions } from "./fakeVersions";
 import { handleMediaServer, installFakeMediaServers, ownsMediaServer } from "./fakeMediaServers";
 
 /** Found in this module only: a production build must not contain it (see docs/DEVELOPMENT.md). */
@@ -42,12 +44,14 @@ const DOWNLOAD_HOST = "fake-putio.invalid";
 const STATE_KEY = "pc.fakePutio.v1";
 /** Set once the fake search sources were added, so a file deleted afterwards stays deleted. */
 const SOURCES_ADDED_KEY = "pc.fakePutio.sourcesAdded.v1";
-/** Two made-up search sources at `.invalid` hosts. They're never read: the fake answers the source proxy with 503. */
+/** Two made-up search sources at `.invalid` hosts. The fake answers the source proxy itself: with 503, or
+ * with made-up versions (fakeVersions.ts) when `VITE_FAKE_PUTIO_VERSIONS=1`. */
 export const FAKE_SEARCH_SOURCES = JSON.stringify({
   version: 1,
   sources: ["A", "B"].map((x) => ({
     id: `fake-${x.toLowerCase()}`, name: `Fake Source ${x}`, type: "json",
-    request: { url: `https://source-${x.toLowerCase()}.fake.invalid/search?q={query}` }, fields: { name: "title" },
+    request: { url: `https://source-${x.toLowerCase()}.fake.invalid/search?q={query}` },
+    results: "results[]", fields: { name: "title", infoHash: "hash", size: "size", seeders: "seeders" },
   })),
 }, null, 2);
 /** A code shown by sign-in counts as entered at put.io/link after this long. */
@@ -156,6 +160,9 @@ export class FakePutio {
     if (ownsMediaServer(url)) return handleMediaServer(request, Date.now);
     if (url.hostname === "api.mdblist.com" || url.pathname === "/proxy/imdb/") return handleDiscovery(request);
     if (url.hostname === DOWNLOAD_HOST) return this.download(url, request);
+    if (url.pathname.startsWith("/proxy/source/") && import.meta.env.VITE_FAKE_PUTIO_VERSIONS === "1") {
+      return Response.json(fakeVersions(url.pathname.split("/")[3]!, url.searchParams.get("url")!));
+    }
     if (url.pathname.startsWith("/proxy/source/")) return failure(503, "Search sources aren't read with the fake put.io.");
     if (url.hostname === "upload.put.io" && url.pathname === "/v2/files/upload" && request.method === "POST") {
       return this.authorized(request) ? this.upload(request) : failure(401, "Invalid token");

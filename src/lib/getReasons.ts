@@ -8,17 +8,18 @@ import type { SmartGetRule } from "./settings";
 export type NoMatchReason =
   | { kind: "sourcesDidNotAnswer"; names: string[] }
   | { kind: "nothingFound"; failed: string[] }
-  | { kind: "noneUsable"; found: number; dead: number; tooBig: number; discImage: number; fake: number; failed: string[] };
+  | { kind: "noneUsable"; found: number; dead: number; tooBig: number; discImage: number; fake: number; camera?: number; failed: string[] };
 
 type NoneUsable = Extract<NoMatchReason, { kind: "noneUsable" }>;
 
 /** Counts why releases were left out. `found` includes the `hiddenFake` releases the search set aside. A release
- * counts once: a disc image first, then no seeders, then too big (as the iPhone app does). */
+ * counts once: a disc image first, then a cinema recording (never sent), then no seeders, then too big. */
 export function explain(releases: Release[], rule: SmartGetRule, hiddenFake: number): Omit<NoneUsable, "kind" | "failed"> {
   const cap = rule.maxSizeGB !== null ? rule.maxSizeGB * 1_000_000_000 : undefined;
-  const counts = { found: releases.length + hiddenFake, dead: 0, tooBig: 0, discImage: 0, fake: hiddenFake };
+  const counts: Omit<NoneUsable, "kind" | "failed"> = { found: releases.length + hiddenFake, dead: 0, tooBig: 0, discImage: 0, fake: hiddenFake };
   for (const r of releases) {
     if (isDiscImage(r.name)) counts.discImage += 1;
+    else if (r.parsed.source === "CAM") counts.camera = (counts.camera ?? 0) + 1;
     else if ((r.seeders ?? 0) <= 0) counts.dead += 1;
     else if (cap !== undefined && r.sizeBytes !== undefined && r.sizeBytes > cap) counts.tooBig += 1;
   }
@@ -49,6 +50,7 @@ export function reasonMessage(reason: NoMatchReason, what: string, options: { li
     case "noneUsable": {
       const limit = options.limitGB ? `${options.limitGB} GB` : "size";
       const why = [
+        plural(reason.camera ?? 0, "is a cinema recording", "are cinema recordings"),
         plural(reason.dead, "has no seeders", "have no seeders"),
         plural(reason.tooBig, `is over your ${limit} limit`, `are over your ${limit} limit`),
         plural(reason.discImage, "is a disc image put.io can't stream", "are disc images put.io can't stream"),

@@ -1,18 +1,58 @@
-/* Versions: quality chips, sort, and each release's size, seeders and where it was found. */
+/* Versions: the recommended one, resolution chips, sort, and the rest by resolution (components/Versions.tsx). */
+.dialog.versions-dialog { gap: 18px; scroll-padding: 90px 0 16px; }
+/* The title and Close stay while the list scrolls. */
+.versions-dialog .dialog-head { position: sticky; top: -22px; z-index: 1; margin: -22px -22px -6px; padding: 22px 22px 12px; background: #0a1b19; }
+/* The live line stays in the page while empty (or it isn't read out), without its gap. */
+.versions-dialog > [role="status"]:empty { margin-bottom: -18px; }
 .versions-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .versions-chips { flex: 1 1 260px; }
-.versions-chips .chip[aria-pressed="true"] { background: #fff; color: #000; font-weight: 700; }
+.versions-chips .chip { font-weight: 600; }
+.versions-chips .chip[aria-pressed="true"] { background: var(--cream); color: var(--ink); }
+.versions-sort { margin-left: auto; }
 .versions-sort .select { height: 36px; }
-.versions-status { min-height: 18px; }
-.version-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); }
-.version-seeders { color: var(--good); }
-.version-dead { color: var(--poor); }
-.version-source { padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border-strong); font-size: 11px; }
-.versions-section { font-size: 16px; margin: 18px 0 8px; }
+.version-best { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 20px; background: rgba(232, 161, 71, 0.1); border: 1px solid rgba(232, 161, 71, 0.35); }
+.version-best-title { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--amber); font-weight: 700; }
+.version-best .version-headline { font-size: 20px; font-weight: 700; }
+.version-searching { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 20px; background: var(--surface); }
+.version-spinner { flex: none; width: 20px; height: 20px; border-radius: 999px; border: 2px solid var(--border-strong); border-top-color: var(--amber); animation: version-spin 0.8s linear infinite; }
+@keyframes version-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .version-spinner { animation-duration: 2.4s; } }
+.version-section { display: flex; flex-direction: column; gap: 10px; }
+.version-section h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.version-panel { flex: none; border-radius: 18px; background: var(--surface); overflow: hidden; }
+.versions { list-style: none; margin: 0; padding: 0; }
+.versions li + li, .version-more { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.version-open { background: rgba(255, 255, 255, 0.05); }
+.version-summary { display: flex; align-items: center; gap: 12px; }
+.version-row { width: 100%; padding: 12px 16px; border: none; background: none; text-align: left; cursor: pointer; }
+.version-row:hover { background: rgba(255, 255, 255, 0.04); }
+/* Inside the panel, which cuts off anything past its edge. */
+.version-row:focus-visible, .version-more:focus-visible { outline-offset: -3px; border-radius: 18px; }
+.version-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.version-headline { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.version-detail { color: var(--muted); overflow-wrap: anywhere; }
+.version-facts { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.version-seeders { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.version-seeders::before { content: ""; width: 7px; height: 7px; border-radius: 999px; background: var(--poor); }
+.version-seeders.level-good::before { background: var(--good); }
+.version-seeders.level-okay::before { background: var(--okay); }
+.version-chevron { flex: none; color: rgba(255, 255, 255, 0.4); transition: transform 0.2s; }
+.version-open .version-chevron { transform: rotate(180deg); }
+.version-issues { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.version-issue { padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 700; color: var(--okay); background: rgba(250, 204, 21, 0.16); }
+.version-issue.issue-camera { color: var(--poor); background: rgba(248, 113, 113, 0.16); }
+.issue-text-camera { color: var(--poor); }
+.issue-text-lowPicture, .issue-text-lowSound { color: var(--okay); }
+.version-more-info { display: flex; flex-direction: column; gap: 6px; padding: 2px 16px 16px; }
+.version-name { font-size: 13px; overflow-wrap: anywhere; color: rgba(255, 255, 255, 0.85); }
+.version-get { justify-content: center; }
+.version-more-info > .version-get, .version-more-info > .download-mark { margin-top: 8px; }
+.version-more { display: block; width: 100%; padding: 13px 16px; border-width: 1px 0 0; background: none; color: var(--amber); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.versions-ending { display: flex; flex-direction: column; gap: 6px; text-align: center; }
 /* The season question (components/SeasonQuestion.tsx). */
 .season-question-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 .link-button { padding: 0; border: none; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 @media (max-width: 520px) {
-  .versions li { flex-direction: column; align-items: stretch; }
-  .versions li .pill { justify-content: center; }
+  .dialog.versions-dialog { padding: 18px 14px; }
+  .versions-dialog .dialog-head { top: -18px; margin: -18px -14px -6px; padding: 18px 14px 12px; }
 }

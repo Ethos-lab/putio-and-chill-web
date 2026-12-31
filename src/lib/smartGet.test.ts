@@ -36,6 +36,13 @@ describe("pickRelease", () => {
     expect(pickRelease([all[4], all[0]], rule(720))?.name).toBe("Dune.Part.Two.2024.2160p.WEB-DL");
   });
 
+  it("takes another poor copy only when there's nothing better, and never a recording", () => {
+    const line = release("X.2024.1080p.HDRip.LiNE", 900), web = release("X.2024.720p.WEB", 5), cam = release("X.2024.HDCAM.1080p.WEB-DL", 9000);
+    expect(pickRelease([cam, line, web], rule(1080))).toBe(web);
+    expect(pickRelease([cam, line], rule(1080))).toBe(line);
+    expect(pickRelease([cam], rule(1080))).toBeUndefined();
+  });
+
   it("Best takes the highest quality there is", () => {
     expect(pickRelease(all, rule(null))?.name).toBe("Dune.Part.Two.2024.2160p.WEB-DL");
   });

@@ -1,34 +1,27 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
+import { StrictMode, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useNavigate } from "react-router-dom";
-import { enabledProviders, releaseKey, searchReleases, sortReleases, sourceName, type ReleaseSnapshot, type ReleaseSort } from "../api/sources";
+import { enabledProviders, searchReleases, sourceName, type ReleaseSnapshot } from "../api/sources";
 import { fileListReader, fileRejection } from "../api/sources/fileLists";
-import { normalizeHash } from "../api/sources/magnet";
 import { proxyFetcher, type RecipeFetcher } from "../api/sources/recipes/fetcher";
-import type { Release, ReleaseQuery } from "../api/sources/types";
+import type { Release } from "../api/sources/types";
 import type { PutioTransfer } from "../api/putio";
 import { hasTMDB, tmdb } from "../api/tmdb";
 import { getGateOpen } from "../lib/getGate";
-import { bytes } from "../lib/format";
 import { resolutionLabel } from "../lib/releaseName";
-import { noProvidersMessage, noQueryMessage, noVersionsMessage, releaseQuery, type GetTarget } from "../lib/releaseQuery";
-import { loadSettings, qualityName, useSettings } from "../lib/settings";
+import { noProvidersMessage, noQueryMessage, releaseQuery, type GetTarget } from "../lib/releaseQuery";
+import { loadSettings, useSettings } from "../lib/settings";
 import { badReleases, isBlocked } from "../lib/badReleases";
-import { andHigher, inResolutions, resolutionsIn, toggleResolution } from "../lib/versionFilter";
 import { sourcesStatus, sourcesVersionHeader, useSearchSources, type SourcesStatus } from "../lib/sourcesFile";
 import { reasonMessage, userMessage } from "../lib/getReasons";
 import { AlreadyAdded, displayPath, ensureNotAlreadyAdded, placeRelease, sendRelease, smartGet, type GetTargetForSend, type SeasonOffer } from "../lib/smartGet";
-import { hashOf, isDone, isRunning, markFor, type MarkState } from "../lib/transfers";
 import { catalogSeasonEpisodes, useToast } from "../state/hooks";
 import { useKids } from "../state/kids";
 import { useSession } from "../state/session";
-import { useTransfers } from "../state/transfers";
-import { DownloadMark } from "./DownloadMark";
-import { CloseIcon } from "./Icons";
 import { makeRoomFor, NotEnoughSpace, roomOffer } from "./MakeRoom";
 import { askSeasonQuestion } from "./SeasonQuestion";
-import "../styles/versions.css";
+import { VersionsPanel, type SearchResult, type VersionsDeps } from "./Versions";
 
 export type { GetTarget } from "../lib/releaseQuery";
 
@@ -52,18 +45,8 @@ const forSend = ({ item, season, episode }: GetTarget): GetTargetForSend =>
 
 const label = (t: GetTarget) => (t.episode !== undefined ? `S${t.season} E${t.episode}` : t.season !== undefined ? `Season ${t.season}` : t.item.title);
 
-/** A finished search, with the query it ran (for the "no versions" explanation) and how many sources it asked. */
-type SearchResult = ReleaseSnapshot & { query: ReleaseQuery; asked: number };
-
 /** How file lists of the file's sources are read. */
 const readerFor = (status: SourcesStatus, fetcher: RecipeFetcher) => fileListReader(status.state === "loaded" ? status.file : undefined, fetcher);
-
-/** What the Versions list needs from the page that opened it. */
-interface VersionsDeps {
-  search: (target: GetTarget, onUpdate: (s: ReleaseSnapshot) => void, signal: AbortSignal) => Promise<SearchResult>;
-  send: (target: GetTarget, release: Release) => Promise<void>;
-  openSettings: (page: string) => void;
-}
 
 /** Whether Get can work now, for pages that only show or hide Get (no search machinery). */
 export function useGetGate(): { canGet: boolean } {
@@ -216,167 +199,9 @@ function openVersions(target: GetTarget, deps: VersionsDeps) {
   root.render(<StrictMode><VersionsPanel target={target} deps={deps} onClose={close} /></StrictMode>);
 }
 
-/** Every version the sources find, each one click to put.io. */
+/** Every version the sources find (components/Versions.tsx). */
 export function VersionsDialog({ target, onClose }: { target: GetTarget; onClose: () => void }) {
   const { deps } = useGetAndWatch();
   if (useKids().active) return null;
   return <VersionsPanel target={target} deps={deps} onClose={onClose} />;
-}
-
-const sorts: { id: ReleaseSort; name: string }[] = [{ id: "seeders", name: "Most seeders" }, { id: "quality", name: "Best quality" }, { id: "size", name: "Largest" }];
-
-function VersionsPanel({ target, deps, onClose }: { target: GetTarget; deps: VersionsDeps; onClose: () => void }) {
-  const settings = useSettings();
-  const sources = useSearchSources();
-  const [snapshot, setSnapshot] = useState<ReleaseSnapshot>({ releases: [], failures: [], pending: [] });
-  // An episode's season is searched alongside: its packs go under Whole season, and send for the episode.
-  const forEpisode = !target.text && target.season !== undefined && target.episode !== undefined;
-  const [packs, setPacks] = useState<Release[]>([]);
-  const [packsDone, setPacksDone] = useState(!forEpisode);
-  // Known once the search ends (a movie's IMDb id may be looked up first).
-  const [query, setQuery] = useState<ReleaseQuery>();
-  const [started, setStarted] = useState(false);
-  const [error, setError] = useState<string>();
-  // The resolutions listed; empty = all of them.
-  const [picked, setPicked] = useState(() => andHigher(settings.defaultResolution));
-  const [sort, setSort] = useState<ReleaseSort>("seeders");
-  const [sending, setSending] = useState<string>();
-  const closeButton = useRef<HTMLButtonElement>(null);
-  // A version put.io already has (by hash): finished gets the check, downloading the clock.
-  const { byHash, stalled } = useTransfers();
-  const markOf = (r: Release): MarkState | undefined => {
-    const hash = normalizeHash(r.infoHash) ?? hashOf(r.link);
-    const t = hash ? byHash.get(hash) : undefined;
-    return t && (isDone(t) || isRunning(t)) ? markFor(t, stalled.has(t.id)) : undefined;
-  };
-
-  useEffect(() => {
-    const controller = new AbortController();
-    deps.search(target, (s) => { setStarted(true); setSnapshot(s); }, controller.signal)
-      .then((result) => setQuery(result.query))
-      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Search failed."); });
-    if (forEpisode) {
-      deps.search({ ...target, episode: undefined }, (s) => setPacks(s.releases), controller.signal)
-        .then((result) => setPacks(result.releases), () => {})
-        .finally(() => { if (!controller.signal.aborted) setPacksDone(true); });
-    }
-    return () => controller.abort();
-    // One search per opened dialog.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    closeButton.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const everything = useMemo(() => [...snapshot.releases, ...packs], [snapshot.releases, packs]);
-  const resolutions = useMemo(() => resolutionsIn(everything), [everything]);
-  const count = (r: number) => everything.filter((x) => x.parsed.resolution === r).length;
-  const shown = (list: Release[]) => sortReleases(inResolutions(list, picked), sort);
-  const showAll = () => setPicked(new Set());
-  const rows = shown(snapshot.releases);
-  const packRows = shown(packs);
-
-  const searching = !error && (!started || snapshot.pending.length > 0 || Boolean(snapshot.checkingFiles));
-  const allFailed = !searching && !everything.length && snapshot.failures.length > 0;
-  // "No versions" only once both the episode and its season came back empty.
-  const nothing = !searching && packsDone && !error && !allFailed && !everything.length;
-  const heading = target.text ? `“${target.text}”` : target.episode !== undefined ? `${target.item.title} · S${target.season} E${target.episode}` : target.season !== undefined ? `${target.item.title} · Season ${target.season}` : target.item.title;
-
-  async function get(release: Release) {
-    setSending(releaseKey(release));
-    try {
-      await deps.send(target, release);
-      onClose();
-    } catch {
-      setSending(undefined);
-    }
-  }
-
-  const row = (r: Release) => {
-    const key = releaseKey(r);
-    const mark = markOf(r);
-    return (
-      <li key={key}>
-        <div className="version-main">
-          <div className="version-tags">
-            {resolutionLabel(r.parsed.resolution) && <span className="tag tag-strong">{resolutionLabel(r.parsed.resolution)}</span>}
-            {r.parsed.source && <span className="tag">{r.parsed.source}</span>}
-            {r.parsed.codec && <span className="tag">{r.parsed.codec}</span>}
-            {r.parsed.hdr.map((h) => <span key={h} className="tag">{h}</span>)}
-            {r.parsed.audio && <span className="tag">{r.parsed.audio}</span>}
-          </div>
-          <div className="version-name">{r.name}</div>
-          <div className="version-meta small">
-            {r.sizeBytes !== undefined && <span>{bytes(r.sizeBytes)}</span>}
-            {r.seeders !== undefined && <span className={r.seeders > 0 ? "version-seeders" : "version-dead"}>{r.seeders} seeders</span>}
-            {r.sources.map((s) => <span key={s} className="version-source">{s}</span>)}
-          </div>
-        </div>
-        {mark?.kind === "ready" && <span className="in-putio small"><DownloadMark state={mark} /><span aria-hidden="true">In put.io</span></span>}
-        {mark?.kind === "downloading" && <DownloadMark state={mark} withText />}
-        <button type="button" className="pill pill-primary pill-small" disabled={sending !== undefined} aria-label={`Get ${r.name}`} onClick={() => void get(r)}>
-          {sending === key ? "Sending…" : "Get"}
-        </button>
-      </li>
-    );
-  };
-
-  const settingsLink = (page: string, text: string) => (
-    <a href={`/settings?page=${page}`} onClick={(e) => { e.preventDefault(); onClose(); deps.openSettings(page); }}>{text}</a>
-  );
-
-  return (
-    <div className="dialog-backdrop" role="presentation" onClick={onClose}>
-      <div className="dialog versions-dialog" role="dialog" aria-modal="true" aria-label={`Versions of ${heading}`} onClick={(e) => e.stopPropagation()}>
-        <div className="dialog-head">
-          <div>
-            <div className="eyebrow">CHOOSE A VERSION</div>
-            <h2>{heading}</h2>
-          </div>
-          <button ref={closeButton} type="button" className="icon-button" aria-label="Close" onClick={onClose}><CloseIcon /></button>
-        </div>
-
-        <div className="versions-controls">
-          <div className="chips versions-chips" role="group" aria-label="Resolutions shown">
-            <button type="button" className="chip" aria-pressed={picked.size === 0} onClick={showAll}>All{everything.length ? ` · ${everything.length}` : ""}</button>
-            {resolutions.map((r) => (
-              <button key={r} type="button" className="chip" aria-pressed={picked.has(r)} onClick={() => setPicked(toggleResolution(picked, r, resolutions))}>{qualityName(r)} · {count(r)}</button>
-            ))}
-          </div>
-          <label className="versions-sort">
-            <span className="visually-hidden">Sort versions</span>
-            <select className="select" value={sort} onChange={(e) => setSort(e.target.value as ReleaseSort)}>
-              {sorts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
-        </div>
-
-        <div className="versions-status muted small" role="status" aria-live="polite">
-          {searching && <span>{snapshot.checkingFiles ? "Checking files…" : `Searching ${snapshot.pending.length ? snapshot.pending.map((id) => sourceName(sources, id)).join(", ") : "every source"}…`}</span>}
-          {!searching && !error && !packsDone && <span>Searching for the whole season… </span>}
-          {!searching && (snapshot.hidden ?? 0) > 0 && <span>{snapshot.hidden === 1 ? "1 version that looks fake is hidden." : `${snapshot.hidden} versions that look fake are hidden.`} </span>}
-          {!searching && snapshot.failures.length > 0 && !allFailed && <span>{snapshot.failures.map((f) => f.message).join(" ")}</span>}
-        </div>
-
-        {error && <p className="error-text">{error} {settingsLink("sources", "Open Settings")}</p>}
-        {allFailed && <p className="error-text">{snapshot.failures.map((f) => f.message).join(" ")} {settingsLink("sources", "Check sources")}</p>}
-        {nothing && <p className="muted">{noVersionsMessage(query)}</p>}
-        {!searching && picked.size > 0 && everything.length > 0 && !rows.length && !packRows.length && (
-          <p className="muted">Nothing in these resolutions, {everything.length} in others. <button type="button" className="link-button" onClick={showAll}>Show all</button></p>
-        )}
-
-        <ul className="versions">{rows.map(row)}</ul>
-        {packRows.length > 0 && (
-          <>
-            <h3 className="versions-section">Whole season</h3>
-            <ul className="versions" aria-label={`Whole season ${target.season}`}>{packRows.map(row)}</ul>
-          </>
-        )}
-      </div>
-    </div>
-  );
 }

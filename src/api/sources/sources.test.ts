@@ -129,11 +129,11 @@ describe("merging and ranking", () => {
     const merged = mergeReleases([row("X", { link: "https://example.com/x" })], [row("X")]);
     expect(merged[0].link.startsWith("magnet:")).toBe(true);
   });
-  it("sorts by seeders, size or quality", () => {
-    const list = [row("A.720p", { infoHash: "1", seeders: 9, sizeBytes: 1 }), row("B.2160p", { infoHash: "2", seeders: 1, sizeBytes: 9 })];
+  it("sorts by seeders or size, an unknown size last", () => {
+    const list = [row("A.720p", { infoHash: "1", seeders: 9, sizeBytes: 1 }), row("B.2160p", { infoHash: "2", seeders: 1, sizeBytes: 9 }), row("C.1080p", { infoHash: "3", seeders: 2 })];
     expect(sortReleases(list, "seeders")[0].name).toBe("A.720p");
-    expect(sortReleases(list, "size")[0].name).toBe("B.2160p");
-    expect(sortReleases(list, "quality")[0].name).toBe("B.2160p");
+    expect(sortReleases(list, "largest").map((r) => r.name)).toEqual(["B.2160p", "A.720p", "C.1080p"]);
+    expect(sortReleases(list, "smallest").map((r) => r.name)).toEqual(["A.720p", "B.2160p", "C.1080p"]);
   });
 });
 

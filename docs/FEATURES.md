@@ -207,7 +207,7 @@ lists what the web version leaves out.
 - **No file, no sources**: Get, Smart Get and Versions say "No search sources are set up. Add search-sources.json to
   your put.io."
 - **Get & Watch**: searches every source that is on at once, picks the best version by your Smart Get rule
-  (resolution, largest size, most seeders; never a camera copy, never one nobody seeds), and sends it to put.io.
+  (resolution, largest size, most seeders; never a cinema recording, never one nobody seeds), and sends it to put.io.
   With **One-tap Get** off, it opens Versions instead so you pick.
 - **Get says why**: when nothing is sent, it says why in plain words: no source answered, nothing was found, or the
   versions found were all unusable (no seeders, too big, a disc image or fake). Sources that failed are named only
@@ -218,10 +218,15 @@ lists what the web version leaves out.
   Anyway (when the episode is only weak), Choose Version and Cancel. The season is sent for that episode, so
   Continue Watching and Up Next find it, and Play opens that episode when it finishes. The player's Next Episode
   never asks.
-- **Versions**: every version found, best first, with a button for each resolution found (4K, 1080p, 720p, …). Pick
-  any number of them, or All; it opens with the lowest one set in Settings and everything above it. Each row has
-  seeders, size and source; the same version found on several sources is one row with the most seeders any of them
-  reports. For an episode, season packs are listed under **Whole season**, and sending one uses the episode.
+- **Versions**: the recommended one on top (what Get & Watch would take), the rest grouped by resolution in plain words
+  ("Web · Dolby Vision"), a few of each until Show More. A click opens one with its file name, where it was found and
+  Get. The buttons for each resolution found (4K, 1080p, 720p, …) take any number of them, or All; the list opens with
+  the lowest one set in Settings and everything above it. The same version found on several sources is one row with the
+  most seeders any of them reports. For an episode, season packs are listed under **Whole Season**, and sending one uses
+  the episode.
+- **CAM and low quality**: cinema recordings (CAM, TS), early copies, films far too small for their resolution and line or
+  microphone sound are marked and listed last. Get & Watch never takes a cinema recording, and another poor copy only
+  when there is nothing better.
 - **Marks**: a green check means it is in put.io, an orange clock means it is downloading (with the percent and speed,
   or "Stalled: no peers"), a red exclamation means it failed. They show on episode rows, season buttons and Versions
   rows. A season button shows the check when every episode is in put.io, and a line under the buttons follows a

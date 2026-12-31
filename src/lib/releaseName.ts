@@ -1,5 +1,7 @@
 /** What a release or file name says about itself ("Severance.S02E04.1080p.WEB.H264-NTb.mkv"). Port of the
  * iPhone app's ReleaseNameParser. Scene names use "." as a word separator, so word boundaries are ASCII ones. */
+import { isCameraName } from "./releaseQuality";
+
 export type Resolution = 4320 | 2160 | 1080 | 720 | 480 | 0;
 
 export interface ParsedRelease {
@@ -25,7 +27,7 @@ const sourceRules: [RegExp, string][] = [
   [/\bREMUX\b/i, "REMUX"], [/\bWEB[ .-]?DL\b/i, "WEB-DL"], [/\bWEB[ .-]?Rip\b/i, "WEBRip"],
   [/\b(?:Blu[ .-]?Ray|BDRip|BRRip)\b/i, "BluRay"], [/\bHDTV\b/i, "HDTV"],
   [/\bDVD[ .-]?Rip\b/i, "DVDRip"], [/\bHDRip\b/i, "HDRip"],
-  [/\b(?:CAM|HDCAM|TS|TELESYNC|HDTS)\b/i, "CAM"], [/\bWEB\b/i, "WEB"],
+  [/\bWEB\b/i, "WEB"], [/\b(?:CAM(?:[ .-]?RIP)?|H[DQ][ .-]?CAM(?:[ .-]?RIP)?|TS|TELE[ .-]?SYNC|HD[ .-]?TS)\b/i, "CAM"],
 ];
 const codecRules: [RegExp, string][] = [
   [/\b(?:x265|HEVC|H[ .]?265)\b/i, "H.265"], [/\b(?:x264|AVC|H[ .]?264)\b/i, "H.264"],
@@ -76,6 +78,8 @@ export function parseReleaseName(raw: string): ParsedRelease {
     return undefined;
   };
   r.source = firstRule(sourceRules);
+  // "HDCAM.WEB-DL": where a recording was passed on doesn't make it a web copy.
+  if (isCameraName(name)) r.source = "CAM";
   r.codec = firstRule(codecRules);
   r.audio = firstRule(audioRules);
 
