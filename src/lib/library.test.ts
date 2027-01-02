@@ -653,6 +653,110 @@ describe("seen per title, other devices' plays, files gone, and only main follow
     expect(index.titleMarks()["e:1396:1:2"]).toEqual({ watched: true, at: T + 3 * DAY });
   });
 
+  const unwatchedLog = (fileID: number, when: number): WatchLogEntry => {
+    const entry = logged(fileID, { at: when, unwatched: true });
+    delete entry.watched;
+    return entry;
+  };
+
+  it("Mark as Unwatched on another device, through its watch log: the title and every copy here", () => {
+    const index = withLibrary([ep(1, 2), ep(2, 2), ep(3, 3)]);
+    index.noteWatched(1);
+    index.noteWatched(3);
+    at(10_000);
+    index.noteWatched(2);
+    const log = [unwatchedLog(1, T + DAY), logged(2, { at: T + 10_000 })];
+    index.noteOtherDevices(log);
+    expect([index.isWatched(1), index.isWatched(2)]).toEqual([false, false]);
+    expect(index.titleMarks()["e:1396:1:2"]).toEqual({ watched: false, at: T + DAY });
+    expect([...index.watchedEpisodes(1396, 1)]).toEqual([3]);
+    // Read again: nothing changes.
+    const before = JSON.stringify(index.exportWatchState());
+    index.noteOtherDevices(log);
+    expect(JSON.stringify(index.exportWatchState())).toBe(before);
+    // Watched again later, anywhere: watched.
+    index.noteOtherDevices([logged(2, { at: T + 2 * DAY })]);
+    expect(index.isWatched(2)).toBe(true);
+    expect(index.titleMarks()["e:1396:1:2"]).toEqual({ watched: true, at: T + 2 * DAY });
+  });
+
+  it("Mark as Unwatched on another device, through its profile copy: a cleared position with its title's mark", () => {
+    const index = withLibrary([ep(1, 2), ep(2, 2)]);
+    index.noteWatched(1);
+    index.noteProgress(2, 600);
+    index.noteProfileCopy({
+      positions: { 1: { seconds: 0, at: T + DAY, source: "device", watchedAt: T, pending: false } },
+      hiddenCards: {},
+      seen: { "e:1396:1:2": { watched: false, at: T + DAY } },
+    });
+    expect([index.isWatched(1), index.isWatched(2)]).toEqual([false, false]);
+    expect(index.position(2)).toEqual({ seconds: 0, at: T + DAY, source: "otherDevice", watchedAt: T, pending: false });
+    expect(index.titleMarks()["e:1396:1:2"]).toEqual({ watched: false, at: T + DAY });
+  });
+
+  it("a plain 0 from another device is no unwatch, and a video played since one keeps its place", () => {
+    const index = withLibrary([ep(1, 2), ep(2, 2)]);
+    index.noteWatched(1);
+    index.noteProfileCopy({ positions: { 1: { seconds: 0, at: T + 60_000, source: "otherDevice", pending: false } }, hiddenCards: {}, seen: {} });
+    expect(index.isWatched(1)).toBe(true);
+    at(2 * DAY);
+    index.noteProgress(2, 600);
+    index.noteOtherDevices([unwatchedLog(1, T + DAY)]);
+    expect(index.isWatched(1)).toBe(false);
+    expect(index.position(2)?.seconds).toBe(600);
+  });
+
+  it("put.io read between the unwatch and the profile: its reset position doesn't keep the video watched", () => {
+    const index = withLibrary([ep(1, 2), ep(3, 3)]);
+    index.noteWatched(1); // Watched here…
+    index.noteProgress(3, 600); // …and another one started.
+    index.markSent(1, T);
+    index.markSent(3, T);
+    at(2 * DAY);
+    // Both finished and marked unwatched on the iPhone a day later. put.io says 0 for both; the second looks finished.
+    index.notePutioPosition(1, 0, T + 2 * DAY);
+    index.notePutioPosition(3, 0, T + 2 * DAY);
+    expect([index.isWatched(1), index.isWatched(3)]).toEqual([true, true]);
+    index.noteOtherDevices([unwatchedLog(1, T + DAY), { ...unwatchedLog(3, T + DAY), episode: 3 }]);
+    expect([index.isWatched(1), index.isWatched(3)]).toEqual([false, false]);
+    expect(index.titleMarks()["e:1396:1:3"]).toEqual({ watched: false, at: T + DAY });
+    index.notePutioPosition(3, 0, T + 3 * DAY);
+    expect(index.isWatched(3)).toBe(false);
+  });
+
+  it("a card removed from Continue Watching stays out until the title is played again", () => {
+    const index = withLibrary([heat(1), ep(2, 2)]);
+    const cards = () => index.continueWatchingItems().map((i) => (i.kind === "resume" ? `resume ${i.entry.id}` : `next after ${i.finished.id}`));
+    index.noteProgress(1, 600);
+    at(10_000);
+    index.noteWatched(2);
+    expect(cards()).toEqual(["next after 2", "resume 1"]);
+    // What native writes: the position the card showed, or -1 for an episode watched to the end.
+    index.noteProfileCopy({ positions: {}, hiddenCards: { 1: 600, 2: -1 }, seen: {} });
+    expect(cards()).toEqual([]);
+    expect(index.continueWatching()).toEqual([]);
+    at(20_000);
+    index.noteProgress(1, 700);
+    at(30_000);
+    index.noteProgress(2, 300);
+    expect(cards()).toEqual(["resume 2", "resume 1"]);
+  });
+
+  it("a removed title doesn't come back as another of its copies or episodes", () => {
+    const index = withLibrary([heat(1), heat(2), ep(3, 2), ep(4, 3)]);
+    index.noteProgress(1, 300);
+    index.noteProgress(3, 300);
+    at(10_000);
+    index.noteProgress(2, 600);
+    index.noteProgress(4, 900);
+    index.noteProfileCopy({ positions: {}, hiddenCards: { 2: 600, 4: 900 }, seen: {} });
+    expect(index.continueWatching()).toEqual([]);
+    // Another episode played: the show is back.
+    at(20_000);
+    index.noteProgress(3, 400);
+    expect(index.continueWatching().map((e) => e.id)).toEqual([3]);
+  });
+
   it("confirmGone: a 404 starts the clock, 30 days on the position goes (unless pending), a file still there stops it", async () => {
     const index = withLibrary([heat(1)]);
     index.adoptWatchState({ positions: {

@@ -18,7 +18,7 @@ import { clearRatings } from "../ratings";
 import { mergeChanges, mergeRatings, mergeWatchLog, setOwn } from "./logs";
 import { applied, capture, hasOwnHistory, personalFrom, withPersonal, type Applied, type PersonIO, type PersonState } from "./personState";
 import {
-  asSaved, clearedPin, defaultPersonalSettings, hasKidsPin, isKidsProfile, kidsAge, newProfile, sameContent, type KidsInfo, type Profile,
+  asSaved, clearedPin, defaultPersonalSettings, hasKidsPin, isKidsProfile, kidsAge, mergeHiddenCards, newProfile, sameContent, type KidsInfo, type Profile,
   type ProfileIconName, type TitleMark, type WatchProgressRecord,
 } from "./profileFile";
 import { SAVE_PROBLEM, type Profiles, type ProfilesSnapshot, type ProfileStoreLike } from "./profiles";
@@ -162,7 +162,16 @@ export class ProfileController {
    * (its history held) is known now, before Who's watching? can be used. */
   private readonly onMerged = () => {
     if (this.starting && !this.started && !this.stopped()) this.holdIfJoining();
+    this.followUnwatched();
   };
+
+  /** What another device marked unwatched in the profile the browser holds is cleared here before anything is captured:
+   * put.io confirming a watched video's 0 makes its position here the newer one, and a save would mark it watched again. */
+  private followUnwatched(): void {
+    if (this.appliedID === undefined || this.unclaimed || this.applying > 0 || this.stopped() || this.heldElsewhere()) return;
+    const profile = this.find(this.appliedID);
+    if (profile) this.deps.person.followUnwatched(profile);
+  }
 
   get account(): string | undefined {
     return this.acct;
@@ -563,8 +572,7 @@ export class ProfileController {
         const theirs = own(positions, id) ? positions[id] : undefined;
         if ((theirs?.at ?? -Infinity) <= mine.at + 1) setOwn(positions, id, { ...mine });
       }
-      hiddenCards = { ...hiddenCards };
-      for (const [id, card] of Object.entries(here.hiddenCards)) setOwn(hiddenCards, id, card);
+      hiddenCards = mergeHiddenCards(here.hiddenCards, hiddenCards, positions);
       for (const [key, mine] of Object.entries(here.seen)) {
         const theirs = own(seen, key) ? seen[key] : undefined;
         if (!theirs || mine.at >= theirs.at) setOwn(seen, key, { ...mine });

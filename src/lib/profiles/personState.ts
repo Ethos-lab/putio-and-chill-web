@@ -210,6 +210,8 @@ export function hasOwnHistory(state: PersonState): boolean {
 export interface PersonIO {
   read(): PersonState;
   write(a: Applied, profile: Profile): void;
+  /** Clears what `profile`'s other devices marked unwatched since it was watched here. */
+  followUnwatched(profile: Profile): void;
   /** Empties the person. What stays of the media servers' watch state (lib/personClear.ts): "current" (default: the
    * main profile was in use), "none" (the defaults), or main's copy (`Profile`) when another profile was in use. */
   clear(keep?: "current" | "none" | Profile): void;
@@ -244,6 +246,10 @@ export const browserPerson: PersonIO = {
     replaceChoices(choices);
     replaceRatings(a.ratings);
     resetChanges();
+  },
+  followUnwatched(profile) {
+    library.noteOtherDevices(profile.watch.log.filter((entry) => entry.unwatched));
+    library.noteUnwatchedCopies(profile.watch.positions, profile.seen);
   },
   holdShared(held) {
     library.holdSharedWatchState(held);

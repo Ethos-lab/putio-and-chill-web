@@ -3,10 +3,12 @@
  * `refresh`. Also knows which one is active here and enforces the name rules. */
 import { DELETED_FOR_MS } from "./forgetCopies";
 import { browserKeyValue, type KeyValue } from "./keyValue";
-import { asSaved, decodeProfile, encodeProfile, mergeProfiles, newestPin, sameContent, type KidsPinRecord, type Profile } from "./profileFile";
+import { asSaved, decodeProfile, encodeProfile, isKidsProfile, mergeProfiles, newestPin, sameContent, type KidsPinRecord, type Profile } from "./profileFile";
 import { ProfileGone, type ProfileStore } from "./profileStore";
 
 export const MAX_NAME_LENGTH = 20;
+/** The native apps' built-in profile (native `Profile.guestName`). */
+const GUEST_NAME = "Guest";
 export const SAVE_PROBLEM = "Couldn't reach put.io to save profiles.";
 export const READ_PROBLEM = "Couldn't read profiles from put.io.";
 /** How long a deletion here is remembered. */
@@ -405,11 +407,15 @@ export class Profiles {
   }
 
   /** "Give the profile a name.", "Names can be up to 20 characters.", "There's already a profile called X." or
-   * undefined. */
+   * undefined. "Guest" is the native apps' own: they delete any other profile with that name but the main one and a
+   * Kids one (native `isOldGuest`), which keep it. */
   nameProblem(name: string, excludingID?: string): string | undefined {
     const trimmed = name.trim();
     if (trimmed === "") return "Give the profile a name.";
     if (letterCount(trimmed) > MAX_NAME_LENGTH) return `Names can be up to ${MAX_NAME_LENGTH} characters.`;
+    const current = excludingID === undefined ? undefined : this.find(excludingID);
+    const keepsGuest = current !== undefined && sameName(current.name.trim(), GUEST_NAME) && (current.isMain || isKidsProfile(current));
+    if (sameName(trimmed, GUEST_NAME) && !keepsGuest) return "Guest is built into the Apple apps. Pick another name.";
     const other = this.all.find((p) => p.id !== excludingID && sameName(p.name.trim(), trimmed));
     return other ? `There's already a profile called ${other.name}.` : undefined;
   }

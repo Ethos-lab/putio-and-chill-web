@@ -499,6 +499,33 @@ describe("names", () => {
     expect(here.nameProblem("Sára")).toBeUndefined();
   });
 
+  it("refuses Guest, the native apps' built-in profile", async () => {
+    const here = device(new FakeStore());
+    const taken = "Guest is built into the Apple apps. Pick another name.";
+    for (const name of ["Guest", "guest", " GUEST "]) expect(here.nameProblem(name)).toBe(taken);
+    expect(here.nameProblem("Guests")).toBeUndefined();
+    const sara = make("Sara");
+    await here.add(sara);
+    expect(here.nameProblem("Guest", sara.id)).toBe(taken);
+  });
+
+  it("a Guest the native apps keep (main, a Kids profile) keeps its name; one they delete is asked for another", () => {
+    const here: Profiles[] = [];
+    const main = make("guest", { isMain: true });
+    const kid = make("Guest");
+    kid.kids = { birthYear: 2019, birthMonth: 5 };
+    const old = make("Guest");
+    for (const p of [main, kid, old]) {
+      const one = device(new FakeStore());
+      one.keep(p);
+      here.push(one);
+    }
+    expect(here[0]!.nameProblem("guest", main.id)).toBeUndefined();
+    expect(here[1]!.nameProblem("Guest", kid.id)).toBeUndefined();
+    expect(here[2]!.nameProblem("Guest", old.id)).toBe("Guest is built into the Apple apps. Pick another name.");
+    expect(here[2]!.nameProblem("Visitors", old.id)).toBeUndefined();
+  });
+
   it("counts letters as people see them", () => {
     const here = new Profiles({ kv: memoryKeyValue() });
     expect(here.nameProblem("👩‍👩‍👧".repeat(20))).toBeUndefined();

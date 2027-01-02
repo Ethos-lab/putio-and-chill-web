@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PutioAccount, PutioFile } from "../../api/putio";
+import type { PutioAccount, PutioClient, PutioFile } from "../../api/putio";
+import { library } from "../library";
 import { defaultSettings, withoutPerson } from "../settings";
 import { rate, ratingFor } from "../ratings";
 import { memoryLocalStorage } from "../testStorage";
@@ -8,7 +9,7 @@ import {
 } from "./controller";
 import { memoryKeyValue } from "./keyValue";
 import { savedTitles } from "./logs";
-import type { Applied, PersonIO, PersonState } from "./personState";
+import { browserPerson, type Applied, type PersonIO, type PersonState } from "./personState";
 import {
   decodeProfile, defaultPersonalSettings, encodeProfile, isClearedPin, newProfile, type MyListChange, type Profile, type ProfileIconName,
   type WatchProgressRecord,
@@ -126,6 +127,7 @@ class FakePerson implements PersonIO {
     this.follows = true;
     this.held = false;
   }
+  followUnwatched() {}
   holdShared(held: boolean) { this.held = held; }
   /** A play here (pending while main, as the library saves). */
   play(fileID: number, seconds: number, at: number) {
@@ -141,7 +143,7 @@ class FakePerson implements PersonIO {
 const profile = (name: string, options: { isMain?: boolean; icon?: ProfileIconName; now?: number } = {}) =>
   newProfile({ name, icon: options.icon ?? "film", isMain: options.isMain ?? false, settings: defaultPersonalSettings, now: options.now ?? t0 - 10 * MIN });
 
-function setup(options: { kv?: ReturnType<typeof memoryKeyValue> } = {}) {
+function setup(options: { kv?: ReturnType<typeof memoryKeyValue>; person?: PersonIO } = {}) {
   const putio = new FakePutio();
   const kv = options.kv ?? memoryKeyValue();
   const person = new FakePerson();
@@ -152,7 +154,7 @@ function setup(options: { kv?: ReturnType<typeof memoryKeyValue> } = {}) {
   });
   const profiles = new Profiles({ kv });
   const make = () => new ProfileController({
-    profiles, store: new ProfileStore(putio), person, putio, sendPending, isPlaying: () => clock.playing, kv, now: () => clock.now,
+    profiles, store: new ProfileStore(putio), person: options.person ?? person, putio, sendPending, isPlaying: () => clock.playing, kv, now: () => clock.now,
   });
   const controller = make();
   return { putio, kv, person, clock, sendPending, profiles, controller, make };
@@ -849,6 +851,95 @@ describe("saving and reading", () => {
     expect(controller.activeProfile()?.id).toBe(main.id);
     expect(putio.named("Sara")).toBeUndefined();
     expect(putio.named("Amir")?.watch.positions["9"]).toBeUndefined();
+  });
+});
+
+describe("what the Apple apps mark and remove, over the real library", () => {
+  const MOVIE = 40;
+  const DAY = 24 * 60 * MIN;
+
+  /** This browser holding main, with The Matrix in its library. */
+  async function asMain(main: Profile) {
+    library.clear();
+    const putioFiles = { list: async () => ({ files: [{ id: MOVIE, name: "The.Matrix.1999.mkv", file_type: "VIDEO" }] }) } as unknown as PutioClient;
+    await library.refresh(putioFiles, async () => [{ tmdbID: 603, title: "The Matrix", year: 1999 }]);
+    const s = setup({ person: browserPerson });
+    s.putio.put(main);
+    await s.controller.start();
+    await s.controller.pick(main.id);
+    return s;
+  }
+
+  /** Main as an iPhone saved it, The Matrix watched at `at`. */
+  function watchedOnIPhone(at: number): Profile {
+    const main = profile("Amir", { isMain: true });
+    main.watch.positions[MOVIE] = { seconds: 0, at, source: "device", watchedAt: at, pending: false, finishedAt: at };
+    main.watch.log = [{ fileID: MOVIE, tmdbID: 603, kind: "movie", title: "The Matrix", seconds: 0, at, device: "iPhone", watched: true }];
+    main.seen = { "m:603": { watched: true, at } };
+    return main;
+  }
+
+  /** The same profile after Mark as Unwatched on the iPhone at `at` (native's `setWatched(false)`). */
+  function markedUnwatched(before: Profile, at: number): Profile {
+    const after = structuredClone(before);
+    after.watch.positions[MOVIE] = { seconds: 0, at, source: "device", watchedAt: before.watch.positions[MOVIE]?.watchedAt, pending: false };
+    after.watch.log = [{ fileID: MOVIE, tmdbID: 603, kind: "movie", title: "The Matrix", seconds: 0, at, device: "iPhone", unwatched: true }];
+    after.seen = { "m:603": { watched: false, at } };
+    after.updatedAt = at;
+    return after;
+  }
+
+  it("Mark as Unwatched clears the web's Watched, and the web's save keeps it", async () => {
+    const s = await asMain(watchedOnIPhone(t0 - DAY));
+    expect(library.isWatched(MOVIE)).toBe(true);
+    s.putio.put(markedUnwatched(s.putio.named("Amir")!, t0 + MIN));
+    // The tab comes back: put.io's reset position is read before the profile is.
+    s.clock.now = t0 + 5 * MIN;
+    library.notePutioPosition(MOVIE, 0, s.clock.now);
+    await s.controller.refresh({ force: true });
+    expect(library.isWatched(MOVIE)).toBe(false);
+    // Something else changes here, so the web saves the profile.
+    library.markTitleSeen("m:1", s.clock.now);
+    await s.controller.saveIfChanged();
+    const saved = s.putio.named("Amir")!;
+    expect(saved.seen).toEqual({ "m:603": { watched: false, at: t0 + MIN }, "m:1": { watched: true, at: t0 + 5 * MIN } });
+    expect(saved.watch.positions[MOVIE]).toMatchObject({ seconds: 0, at: t0 + MIN });
+    expect(saved.watch.positions[MOVIE]?.finishedAt).toBeUndefined();
+    expect(saved.watch.log[0]).toMatchObject({ fileID: MOVIE, at: t0 + MIN, unwatched: true });
+  });
+
+  it("a page opened after the unwatch follows it too, before it saves anything", async () => {
+    const first = await asMain(watchedOnIPhone(t0 - DAY));
+    first.controller.dispose();
+    first.putio.put(markedUnwatched(first.putio.named("Amir")!, t0 + MIN));
+    first.clock.now = t0 + 5 * MIN;
+    library.notePutioPosition(MOVIE, 0, first.clock.now);
+    await first.make().start();
+    expect(library.isWatched(MOVIE)).toBe(false);
+    expect(first.putio.named("Amir")?.watch.positions[MOVIE]?.finishedAt).toBeUndefined();
+    expect(first.putio.named("Amir")?.seen["m:603"]).toEqual({ watched: false, at: t0 + MIN });
+  });
+
+  it("a card removed on the iPhone leaves Continue Watching, also when it's removed a second time", async () => {
+    const main = profile("Amir", { isMain: true });
+    main.watch.positions[MOVIE] = { seconds: 600, at: t0 - DAY, source: "device", watchedAt: t0 - DAY, pending: false };
+    const s = await asMain(main);
+    expect(library.continueWatching().map((e) => e.id)).toEqual([MOVIE]);
+    const removeOnIPhone = async (seconds: number, at: number) => {
+      const copy = structuredClone(s.putio.named("Amir")!);
+      copy.watch.positions[MOVIE] = { seconds, at, source: "device", watchedAt: at, pending: false };
+      copy.watch.hiddenCards[MOVIE] = seconds;
+      copy.updatedAt = at;
+      s.putio.put(copy);
+      s.clock.now = at + MIN;
+      await s.controller.refresh({ force: true });
+      await s.controller.saveIfChanged();
+    };
+    await removeOnIPhone(600, t0 + MIN);
+    expect(library.continueWatching()).toEqual([]);
+    await removeOnIPhone(900, t0 + 5 * MIN);
+    expect(library.continueWatching()).toEqual([]);
+    expect(s.putio.named("Amir")?.watch.hiddenCards).toEqual({ [MOVIE]: 900 });
   });
 });
 

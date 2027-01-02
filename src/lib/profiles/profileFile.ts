@@ -33,7 +33,9 @@ export const defaultPersonalSettings: PersonalSettings = {
   episodeAlerts: true, episodeAlertHour: 9, askForRating: true, skipIntros: false,
 };
 export interface WatchProgressRecord { seconds: number; at: number; source: "device" | "putio" | "otherDevice"; watchedAt?: number; pending: boolean; finishedAt?: number }
-export interface WatchLogEntry { fileID: number; name?: string; tmdbID?: number; kind?: "movie" | "tv" | "person"; season?: number; episode?: number; title?: string; posterPath?: string; seconds: number; duration?: number; at: number; device?: string; watched?: boolean }
+export interface WatchLogEntry { fileID: number; name?: string; tmdbID?: number; kind?: "movie" | "tv" | "person"; season?: number; episode?: number; title?: string; posterPath?: string; seconds: number; duration?: number; at: number; device?: string; watched?: boolean;
+  /** "Mark as Unwatched" by hand at `at`, not a play: every device clears its copies of the title watched or started before then. */
+  unwatched?: boolean }
 export interface TitleMark { watched: boolean; at: number }
 export interface TitleRating { value: number | null; at: number }
 export interface SavedTitle { tmdbID: number; kind: "movie" | "tv" | "person"; title: string; posterPath?: string; backdropPath?: string; year?: number }
@@ -148,7 +150,7 @@ function readLogEntry(v: unknown): WatchLogEntry {
     kind: kind === undefined ? undefined : only(kind, KINDS, "kind"),
     season: optInt(o, "season"), episode: optInt(o, "episode"), title: optStr(o, "title"), posterPath: optStr(o, "posterPath"),
     seconds: int(o, "seconds"), duration: optInt(o, "duration"), at: date(o, "at"), device: optStr(o, "device"),
-    watched: optBool(o, "watched"),
+    watched: optBool(o, "watched"), unwatched: optBool(o, "unwatched"),
   });
 }
 
@@ -518,6 +520,19 @@ function mergePositions(a: Record<string, WatchProgressRecord>, b: Record<string
   return out;
 }
 
+/** The removed cards of two copies. The file doesn't date them: of two marks of one card, the one that says where the
+ * video is now (its merged position, or -1 once watched) is the later removal; otherwise `a`'s stays, as in native. */
+export function mergeHiddenCards(a: Record<string, number>, b: Record<string, number>, positions: Record<string, WatchProgressRecord>): Record<string, number> {
+  const merged: Record<string, number> = {};
+  for (const [id, card] of Object.entries(a)) setOwn(merged, id, card);
+  for (const [id, card] of Object.entries(b)) {
+    const position = has(positions, id) ? positions[id] : undefined;
+    const cardNow = position?.finishedAt !== undefined ? -1 : position?.seconds;
+    if (!has(merged, id) || card === cardNow) setOwn(merged, id, card);
+  }
+  return merged;
+}
+
 /** Two copies of one profile as one: per part, the newest wins. Ties keep `a`'s. */
 export function mergeProfiles(a: Profile, b: Profile, now: number): Profile {
   const [newer, older] = b.updatedAt > a.updatedAt ? [b, a] : [a, b];
@@ -543,9 +558,7 @@ export function mergeProfiles(a: Profile, b: Profile, now: number): Profile {
   if (b.settingsAt > a.settingsAt) { m.settings = structuredClone(b.settings); m.settingsAt = b.settingsAt; }
   if (b.imdbLinkAt > a.imdbLinkAt) { setOptional(m, "imdbLink", b.imdbLink); m.imdbLinkAt = b.imdbLinkAt; }
   m.watch.positions = mergePositions(a.watch.positions, b.watch.positions);
-  const hidden: Record<string, number> = {};
-  for (const source of [a.watch.hiddenCards, b.watch.hiddenCards]) for (const [k, v] of Object.entries(source)) if (!has(hidden, k)) setOwn(hidden, k, v);
-  m.watch.hiddenCards = hidden;
+  m.watch.hiddenCards = mergeHiddenCards(a.watch.hiddenCards, b.watch.hiddenCards, m.watch.positions);
   m.watch.log = mergeWatchLog(a.watch.log, b.watch.log);
   m.seen = mergeMarks(a.seen, b.seen, now);
   m.ratings = mergeRatings(a.ratings, b.ratings);
