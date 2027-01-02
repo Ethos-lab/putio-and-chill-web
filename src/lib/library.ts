@@ -406,18 +406,33 @@ export class LibraryIndex {
 
   /** Continue Watching, latest first, one card per movie or show. A show's card is its latest activity: an episode
    * to resume, or the one after an episode just finished (worked out with TMDB: upNext.ts). A finished movie, file
-   * or special leaves. */
+   * or special leaves. So does a title whose latest card was removed (`hiddenCards`), until it's played again. */
   continueWatchingItems(): ContinueItem[] {
     const seen = new Set<string>();
+    const removedTitles = new Set<string>();
     return this.activity().filter((item) => {
       const e = item.kind === "resume" ? item.entry : item.finished;
       const m = e.match;
       if (item.kind === "upNext" && !(m?.kind === "tv" && m.season !== undefined && m.season > 0 && m.episode !== undefined)) return false;
       const key = m?.kind === "tv" ? `tv-${m.tmdbID}` : `f-${e.id}`;
-      if (seen.has(key)) return false;
+      const title = m ? `${m.kind}-${m.tmdbID}` : key;
+      if (seen.has(key) || removedTitles.has(title)) return false;
       seen.add(key);
+      if (this.hiddenCards[e.id] === this.cardMark(e)) {
+        removedTitles.add(title);
+        return false;
+      }
       return true;
     });
+  }
+
+  /** What a file's card shows, as native keeps it for a removed one: its position, or -1 once watched. Playing the
+   * file again changes it, so the card comes back. */
+  private cardMark(entry: LibraryEntry): number {
+    const seconds = this.resumeSeconds(entry);
+    // Native also counts a position past the watched point.
+    const atTheEnd = seconds >= STARTED_SECONDS && reachedWatched(seconds, this.durations[entry.id] ?? entry.duration);
+    return this.isWatched(entry.id) || atTheEnd ? -1 : seconds;
   }
 
   /** The videos to resume in Continue Watching (shows whose latest episode was finished are left out). */
@@ -537,13 +552,18 @@ export class LibraryIndex {
   }
 
   /** Plays from the person's other devices (the profile's watch log): newer positions win, watched plays mark their
-   * titles (also of files the library doesn't have). A file gone long ago (`longGone`) stays out. */
+   * titles (also of files the library doesn't have), and "Mark as Unwatched" clears them (`followUnwatched`). A file
+   * gone long ago (`longGone`) stays out. */
   noteOtherDevices(log: readonly WatchLogEntry[], now = Date.now()): void {
     if (!log.length) return;
     const gone = this.longGone(now);
     this.batch(() => {
       for (const item of log) {
         if (gone.has(item.fileID)) continue;
+        if (item.unwatched) {
+          this.followUnwatched(this.titleKeyOf(item.fileID, logTitle(item)), item.fileID, item.at);
+          continue;
+        }
         const incoming = otherDevicePosition(item.seconds, item.at, item.at);
         const { position, mark } = mergeOtherDevice(this.positions[item.fileID], this.watched[item.fileID], incoming, item.watched ? item.at : undefined);
         if (position) this.commit(item.fileID, position, mark, { play: true, title: logTitle(item) });
@@ -561,11 +581,65 @@ export class LibraryIndex {
     });
   }
 
+  /** "Mark as Unwatched" on another device as a profile's copy carries it: a cleared position with its title's
+   * unwatched mark of the same moment. (A plain 0, put.io's say, has no such mark and leaves a watched video watched.) */
+  noteUnwatchedCopies(positions: PersonWatch["positions"], seen: PersonWatch["seen"], now = Date.now()): void {
+    const gone = this.longGone(now);
+    this.batch(() => {
+      for (const [fileKey, position] of Object.entries(positions)) {
+        const id = Number(fileKey);
+        if (gone.has(id) || position.seconds !== 0 || position.finishedAt !== undefined) continue;
+        const key = this.titleKeyOf(id);
+        const mark = key !== undefined && Object.prototype.hasOwnProperty.call(seen, key) ? seen[key] : undefined;
+        if (mark && !mark.watched && mark.at === position.at) this.followUnwatched(key, id, position.at);
+      }
+    });
+  }
+
+  /** Another device marked the title `key` unwatched at `at` (port of native `followUnwatched`): its mark, when nothing
+   * newer is known, and the positions of `fileID` and every copy of the title watched or started before then. */
+  private followUnwatched(key: string | undefined, fileID: number, at: number): void {
+    const ids = new Set([fileID]);
+    for (const entry of this.entries) {
+      if (key !== undefined && entry.match && titleKey(entry.match) === key) ids.add(entry.id);
+    }
+    this.batch(() => {
+      for (const id of ids) this.clearWatchedBefore(at, id, key);
+      if (key !== undefined) this.noteMark(key, { watched: false, at });
+    });
+  }
+
+  /** Clears a file watched or started before `at`. Native compares the position's `at`; here it's when the file was
+   * played, because the web can read put.io before the profile: put.io confirming a 0 makes a position newer, and its
+   * 0 after a started one (the unwatch's own reset) reads as finished as of the read. */
+  private clearWatchedBefore(at: number, id: number, key: string | undefined): void {
+    const position = this.positions[id];
+    const finished = this.watched[id];
+    const started = position !== undefined && position.seconds > 0;
+    if (finished === undefined && !started) {
+      if (!this.playedOnlyOnServer(id)) return;
+      this.sourcePlayed.delete(id);
+      this.dirty.add("sourcePlayed");
+    }
+    const finishedByPutio = finished !== undefined && position?.source === "putio" && position.seconds === 0;
+    const playedAt = finishedByPutio ? Math.min(finished, position.watchedAt ?? finished) : finished ?? position?.watchedAt ?? position?.at;
+    if (playedAt !== undefined && playedAt >= at) return;
+    // The title's mark made from put.io's 0 goes with it, though it's dated later.
+    const mark = key === undefined ? undefined : this.markOf(key);
+    if (key !== undefined && finishedByPutio && mark?.watched && mark.at === finished) {
+      this.marks = { ...this.marks };
+      delete this.marks[key];
+      this.dirty.add("marks");
+    }
+    this.commit(id, otherDevicePosition(0, at, position?.watchedAt), undefined);
+  }
+
   /** Positions, removed cards and title marks a profile's copy brought from another device: per file the newer
    * position wins (as another device's plays), per title the newer mark. Files gone long ago stay out. */
   noteProfileCopy(state: Pick<PersonWatch, "positions" | "hiddenCards" | "seen">, now = Date.now()): void {
     const gone = this.longGone(now);
     this.batch(() => {
+      this.noteUnwatchedCopies(state.positions, state.seen, now);
       for (const [key, record] of Object.entries(state.positions)) {
         const id = Number(key);
         if (gone.has(id)) continue;

@@ -66,6 +66,15 @@ describe("native files", () => {
     expect(p.version).toBe(1);
     expect(p.extra).toBeUndefined();
   });
+  it("keeps the log's Mark as Unwatched note (native's `unwatched`) through a save and a merge", () => {
+    const text = fixture("sara.json").replace('"watched":false', '"unwatched":true');
+    const p = decodeProfile(text);
+    expect(p.watch.log[0]?.unwatched).toBe(true);
+    expect("watched" in p.watch.log[0]!).toBe(false);
+    expect(encodeProfile(p)).toBe(text);
+    expect(mergeProfiles(decodeProfile(fixture("sara.json")), { ...p, watch: { ...p.watch, log: [{ ...p.watch.log[0]!, at: t0 + 500 }] } }, t0).watch.log)
+      .toEqual([{ ...p.watch.log[0]!, at: t0 + 500 }]);
+  });
   it("the constants", () => {
     expect(PROFILE_VERSION).toBe(1);
     expect(PROFILE_MAX_BYTES).toBe(5_000_000);
@@ -436,6 +445,20 @@ describe("mergeProfiles", () => {
       expect(m.watch.positions["1"]).toEqual({ seconds: 100, at: t0 + 50_000, source: "otherDevice", watchedAt: t0 + 80_000, pending: false });
       expect(m.watch.positions["2"]).toEqual({ seconds: 50, at: t0, source: "otherDevice", pending: false });
     }
+  });
+  it("hidden cards: of two marks of one card, the one of where the video is now", () => {
+    const base = decodeProfile(fixture("sara.json"));
+    const removedAt = (seconds: number, at: number, finishedAt?: number): Profile => ({
+      ...base,
+      watch: {
+        ...base.watch, hiddenCards: { "1": finishedAt === undefined ? seconds : -1 },
+        positions: { "1": { seconds, at, source: "device", pending: false, ...(finishedAt === undefined ? {} : { finishedAt }) } },
+      },
+    });
+    // Removed at 600, played on and removed again at 900, then finished and its Up Next card removed.
+    const first = removedAt(600, t0), second = removedAt(900, t0 + 1000), third = removedAt(0, t0 + 2000, t0 + 2000);
+    for (const m of [mergeProfiles(first, second, t0), mergeProfiles(second, first, t0)]) expect(m.watch.hiddenCards).toEqual({ "1": 900 });
+    for (const m of [mergeProfiles(second, third, t0), mergeProfiles(third, second, t0)]) expect(m.watch.hiddenCards).toEqual({ "1": -1 });
   });
   it("hidden cards: a's then b's new keys; subtitle choices: the newer copy's", () => {
     const base = newProfile({ name: "S", icon: "star", isMain: false, settings: defaultPersonalSettings, now: t0 });

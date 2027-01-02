@@ -57,7 +57,8 @@ lists what the web version leaves out.
   profile first sends any position put.io doesn't have yet (for up to 5 seconds).
 - **Seen per title**: a watched mark belongs to the movie or the episode, not to one file. Another copy or a new
   version of something you watched counts as watched too. Plays here go into the profile's watch history marked
-  "Web", so the native apps' Continue Watching sees them, and plays on other devices show here.
+  "Web", so the native apps' Continue Watching sees them, and plays on other devices show here. Mark as Unwatched in a
+  native app clears the title here too, on every copy.
 - **Photos and icons**: Choose Photo crops a picture to a 512 × 512 square and saves it in put.io with the profile.
   Or pick one of 12 icons, each on its own colour.
 - **Names**: 1 to 20 characters, and no two profiles with the same name (capitals don't count). "Guest" is refused:
@@ -131,7 +132,8 @@ lists what the web version leaves out.
   own in the main profile). A video
   watched to its last 10% (at most its last 10 minutes; a found credits start at 80% or later lowers it) counts as watched and leaves the row; for a show, its next
   aired episode comes up instead as **Up Next · S2 E5**, played from the start, or opening the show on that episode
-  when it isn't in put.io yet. Watched episodes and movies are marked ✓ Watched on the title page and in Library.
+  when it isn't in put.io yet. A card removed in a native app stays out here too, until the title is played again.
+  Watched episodes and movies are marked ✓ Watched on the title page and in Library.
 - **My List**: save anything with ＋; See All page.
 - **Recently Added to put.io**, on Home and per kind on Movies and TV.
 - **Trending Now**, **Popular Movies**, **Popular TV**, and **Because you watched …**: recommendations from the last
