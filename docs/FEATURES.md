@@ -60,7 +60,8 @@ lists what the web version leaves out.
   "Web", so the native apps' Continue Watching sees them, and plays on other devices show here.
 - **Photos and icons**: Choose Photo crops a picture to a 512 × 512 square and saves it in put.io with the profile.
   Or pick one of 12 icons, each on its own colour.
-- **Names**: 1 to 20 characters, and no two profiles with the same name (capitals don't count).
+- **Names**: 1 to 20 characters, and no two profiles with the same name (capitals don't count). "Guest" is refused:
+  it's built into the native apps, which delete any other profile called that (the main one and Kids profiles aside).
 - **No limit** on how many profiles there are.
 - **Joining with your own history**: when this browser first signs in to an account that already has profiles, the
   history it has of its own (videos played here, watched marks, My List, recent searches) is held aside. Picking the
